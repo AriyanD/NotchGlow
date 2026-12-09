@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">NotchGlow</string>
+    <string name="a11y_description">Used only to draw the notification ring around the camera cutout. NotchGlow does not read or store anything on your screen.</string>
+</resources>
