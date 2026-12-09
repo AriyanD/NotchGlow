@@ -1,4 +1,4 @@
-name: Build debug APK
+name: Build debug and release APKs
 
 on:
   push:
@@ -13,12 +13,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: android-debug-${{ github.ref }}
+  group: android-apk-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   build:
-    name: Assemble debug APK
+    name: Assemble debug and release APKs
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -35,13 +35,21 @@ jobs:
         with:
           gradle-version: "8.11.1"
 
-      - name: Build debug APK
-        run: gradle --no-daemon :app:assembleDebug
+      - name: Build debug + release APKs
+        run: gradle --no-daemon :app:assembleDebug :app:assembleRelease
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
           name: delaram-debug-apk
           path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload release APK (non-debuggable, recommended for installing)
+        uses: actions/upload-artifact@v4
+        with:
+          name: delaram-release-apk
+          path: app/build/outputs/apk/release/*.apk
           if-no-files-found: error
           retention-days: 14
