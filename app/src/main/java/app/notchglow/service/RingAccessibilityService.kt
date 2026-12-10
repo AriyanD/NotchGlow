@@ -54,7 +54,7 @@ class RingAccessibilityService : AccessibilityService() {
                 thicknessPx = s.thicknessDp * dm.density
                 gapPx = s.gapDp * dm.density
                 segmentCount = s.segmentCount
-                segmentColors = (0 until s.segmentCount).map { s.segmentColor(it) }
+                segmentColors = if (s.segmentCount > 1) (0 until s.segmentCount).map { s.segmentColor(it) } else emptyList()
                 nestedColors = (0 until s.nestedRingCount).map { s.nestedColor(it) }
                 showIcon = s.showAppIcon
                 appIcon = icon
