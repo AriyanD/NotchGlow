@@ -10,6 +10,7 @@ import android.util.Log
 import app.notchglow.data.RingSettings
 import app.notchglow.service.RingAccessibilityService
 import app.notchglow.service.RingNotificationListener
+import app.notchglow.service.KeepAliveService
 
 object ServiceHealth {
     private const val TAG = "NotchGlow"
@@ -46,7 +47,16 @@ object ServiceHealth {
     }
 
     fun check(ctx: Context) {
+        val settings = RingSettings(ctx)
         ensureAccessibilityEnabled(ctx)
         requestListenerRebindIfNeeded(ctx)
+        if (settings.enabled &&
+            Permissions.isAccessibilityEnabled(ctx) &&
+            Permissions.isNotificationListenerEnabled(ctx)
+        ) {
+            KeepAliveService.start(ctx)
+        } else {
+            KeepAliveService.stop(ctx)
+        }
     }
 }

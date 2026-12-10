@@ -1,0 +1,33 @@
+package app.notchglow.receiver
+
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.util.Log
+import app.notchglow.data.RingSettings
+import app.notchglow.util.ServiceHealth
+
+/**
+ * Re-check system-bound service access after boot or an app update.
+ * It cannot revive an app that the user explicitly force-stopped.
+ */
+class BackgroundRecoveryReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent?) {
+        if (intent?.action !in setOf(
+                Intent.ACTION_BOOT_COMPLETED,
+                Intent.ACTION_MY_PACKAGE_REPLACED,
+                Intent.ACTION_USER_UNLOCKED
+            )
+        ) return
+        if (!RingSettings(context).enabled) return
+
+        runCatching {
+            ServiceHealth.ensureAccessibilityEnabled(context)
+            ServiceHealth.requestListenerRebindIfNeeded(context)
+        }.onFailure { Log.w(TAG, "Background service recovery check failed", it) }
+    }
+
+    companion object {
+        private const val TAG = "NotchGlow"
+    }
+}

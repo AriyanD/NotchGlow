@@ -63,6 +63,7 @@ import app.notchglow.ring.RingStyle
 import app.notchglow.service.RingAccessibilityService
 import app.notchglow.util.Permissions
 import app.notchglow.util.ServiceHealth
+import app.notchglow.service.KeepAliveService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -195,16 +196,16 @@ fun MainScreen(settings: RingSettings) {
                             "Open settings"
                         ) { Permissions.openAccessibilitySettings(ctx) }
                         PermissionRow(
-                            "Xiaomi autostart",
-                            "Recommended on MIUI / HyperOS so NotchGlow can restart after reboot. Path: Security → Manage apps → NotchGlow → Autostart.",
+                            "Auto-start / background launch",
+                            "Recommended on Xiaomi / HyperOS, OPPO, Realme, vivo and Huawei. Allow NotchGlow to start automatically and run in the background. The button opens the closest startup manager available on this phone.",
                             "Recommended",
                             "Open settings"
-                        ) { Permissions.openXiaomiAutostart(ctx) }
+                        ) { Permissions.openAutoStartSettings(ctx) }
                         PermissionRow(
-                            "Battery restrictions",
-                            "Recommended to reduce background restrictions. Choose No restrictions or Don't optimize for NotchGlow in battery settings.",
-                            "Recommended",
-                            "Open settings"
+                            "Unrestricted battery use",
+                            "Recommended for reliable background monitoring. Allow NotchGlow to ignore battery optimization, or set Battery usage to Unrestricted / No restrictions in App info.",
+                            if (Permissions.isIgnoringBatteryOptimizations(ctx)) "Unrestricted" else "Recommended",
+                            if (Permissions.isIgnoringBatteryOptimizations(ctx)) "Battery settings" else "Allow"
                         ) { Permissions.openBatterySettings(ctx) }
                         PermissionRow(
                             "App permissions",
@@ -222,15 +223,15 @@ fun MainScreen(settings: RingSettings) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("Service keeps turning off?", style = MaterialTheme.typography.titleMedium)
                         Text(
-                            "On Xiaomi, swiping NotchGlow away in Recents can force-stop it and Android may disable its Accessibility service. Lock the app in Recents and keep Autostart on and Battery on No restrictions.",
+                            "NotchGlow now uses an ongoing foreground notification while notification rings are enabled, so dismissing its app screen from Recents does not normally stop background monitoring. Also allow unrestricted battery use and Auto-start where your phone provides it. On Xiaomi / HyperOS, lock NotchGlow in Recents. On Samsung, add it to Never sleeping apps; on OPPO / Realme / vivo / Huawei, allow background and auto-launch.",
                             style = MaterialTheme.typography.bodySmall
                         )
                         if (autoRecovery) {
-                            Text("Auto-recovery: ON. NotchGlow can re-enable its service when it restarts.", style = MaterialTheme.typography.labelLarge)
+                            Text("Accessibility auto-recovery: available. Background monitoring also shows an ongoing notification while enabled.", style = MaterialTheme.typography.labelLarge)
                         } else {
                             Text("Optional auto-recovery: connect the phone to a PC once and run", style = MaterialTheme.typography.labelLarge)
                             Text("adb shell pm grant app.notchglow android.permission.WRITE_SECURE_SETTINGS", style = MaterialTheme.typography.bodySmall)
-                            Text("(Xiaomi: also enable USB debugging (Security settings) in Developer options.)", style = MaterialTheme.typography.bodySmall)
+                            Text("This extra permission is optional; the foreground notification and system-bound listeners do not require ADB.", style = MaterialTheme.typography.bodySmall)
                         }
                     }
                 }
@@ -240,7 +241,11 @@ fun MainScreen(settings: RingSettings) {
                 Card(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("General", style = MaterialTheme.typography.titleMedium)
-                        SwitchRow("Enable notification rings", enabled) { enabled = it; settings.enabled = it }
+                        SwitchRow("Enable notification rings", enabled) {
+                            enabled = it
+                            settings.enabled = it
+                            if (it) ServiceHealth.check(ctx) else KeepAliveService.stop(ctx)
+                        }
                         SwitchRow("Show app icon below the ring", showIcon) { showIcon = it; settings.showAppIcon = it }
                         SwitchRow("Use notification app's accent color", useNotifColor) {
                             useNotifColor = it; settings.useNotificationColor = it
