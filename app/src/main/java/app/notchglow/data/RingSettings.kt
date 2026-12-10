@@ -119,7 +119,17 @@ class RingSettings(context: Context) {
     fun isAppMultiColorEnabled(pkg: String): Boolean =
         prefs.getBoolean("app_multi_color_enabled_$pkg", false)
     fun setAppMultiColorEnabled(pkg: String, enabled: Boolean) {
-        prefs.edit().putBoolean("app_multi_color_enabled_$pkg", enabled).apply()
+        prefs.edit().apply {
+            putBoolean("app_multi_color_enabled_$pkg", enabled)
+            if (enabled) {
+                if (!prefs.contains("app_segment_count_$pkg")) putInt("app_segment_count_$pkg", segmentCount)
+                if (!prefs.contains("app_blend_segments_$pkg")) putBoolean("app_blend_segments_$pkg", blendSegments)
+                for (index in 0 until segmentCount) {
+                    val key = "app_segment_color_${pkg}_$index"
+                    if (!prefs.contains(key)) putInt(key, segmentColor(index))
+                }
+            }
+        }.apply()
     }
     fun appSegmentCount(pkg: String): Int =
         prefs.getInt("app_segment_count_$pkg", segmentCount).coerceIn(1, 8)
@@ -140,7 +150,16 @@ class RingSettings(context: Context) {
     fun isAppNestedRingsEnabled(pkg: String): Boolean =
         prefs.getBoolean("app_nested_rings_enabled_$pkg", false)
     fun setAppNestedRingsEnabled(pkg: String, enabled: Boolean) {
-        prefs.edit().putBoolean("app_nested_rings_enabled_$pkg", enabled).apply()
+        prefs.edit().apply {
+            putBoolean("app_nested_rings_enabled_$pkg", enabled)
+            if (enabled) {
+                if (!prefs.contains("app_nested_ring_count_$pkg")) putInt("app_nested_ring_count_$pkg", nestedRingCount)
+                for (index in 0 until nestedRingCount) {
+                    val key = "app_nested_color_${pkg}_$index"
+                    if (!prefs.contains(key)) putInt(key, nestedColor(index))
+                }
+            }
+        }.apply()
     }
     fun appNestedRingCount(pkg: String): Int =
         prefs.getInt("app_nested_ring_count_$pkg", nestedRingCount).coerceIn(1, 4)
