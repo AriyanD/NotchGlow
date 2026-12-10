@@ -140,8 +140,6 @@ class RingAccessibilityService : AccessibilityService() {
                 } else emptyList()
                 showIcon = settings.showAppIcon
                 appIcon = icon
-                positionOffsetXPx = settings.offsetXDp * dm.density
-                positionOffsetYPx = settings.offsetYDp * dm.density
                 if (settings.manualCutout) {
                     manualCenterX = dm.widthPixels * settings.manualXFraction
                     manualCenterY = settings.manualYDp * dm.density
