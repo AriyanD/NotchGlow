@@ -45,6 +45,11 @@ jobs:
       - name: Prepare temporary test signing key
         if: env.KS_B64 == ''
         run: |
+          if [ -f app/debug.keystore ]; then
+            echo "Using committed app/debug.keystore (stable signature)."
+            exit 0
+          fi
+          echo "::warning title=Unstable signing key::app/debug.keystore is missing, so this APK is signed with a TEMPORARY random key. Every build then has a different signature: it cannot update the previous install (uninstall needed, all permissions reset). Run the Generate stable signing key workflow once and commit the file to app/."
           mkdir -p "$HOME/.android"
           if [ ! -f "$HOME/.android/debug.keystore" ]; then
             keytool -genkeypair -noprompt -v \
