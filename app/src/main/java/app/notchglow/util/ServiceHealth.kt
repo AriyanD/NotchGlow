@@ -52,7 +52,7 @@ object ServiceHealth {
         val settings = RingSettings(ctx)
         ensureAccessibilityEnabled(ctx)
         requestListenerRebindIfNeeded(ctx)
-        if ((settings.enabled || settings.pixelArtMode == PixelArtMode.ALONE) &&
+        if ((settings.enabled || settings.pixelArtMode != PixelArtMode.OFF) &&
             Permissions.isAccessibilityEnabled(ctx) &&
             Permissions.isNotificationListenerEnabled(ctx)
         ) {
