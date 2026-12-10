@@ -424,6 +424,11 @@ fun MainScreen(settings: RingSettings) {
     dialogApp?.let { app ->
         var appOn by remember(app.pkg) { mutableStateOf(settings.isAppEnabled(app.pkg)) }
         var color by remember(app.pkg) { mutableStateOf(settings.appColor(app.pkg)) }
+        var appMultiColorEnabled by remember(app.pkg, rulesVersion) { mutableStateOf(settings.isAppMultiColorEnabled(app.pkg)) }
+        var appSegmentCount by remember(app.pkg, rulesVersion) { mutableIntStateOf(settings.appSegmentCount(app.pkg)) }
+        var appBlendSegments by remember(app.pkg, rulesVersion) { mutableStateOf(settings.appBlendSegments(app.pkg)) }
+        var appNestedRingsEnabled by remember(app.pkg, rulesVersion) { mutableStateOf(settings.isAppNestedRingsEnabled(app.pkg)) }
+        var appNestedRingCount by remember(app.pkg, rulesVersion) { mutableIntStateOf(settings.appNestedRingCount(app.pkg)) }
         AlertDialog(
             onDismissRequest = { dialogApp = null; rulesVersion++ },
             title = { Text(app.label) },
@@ -440,6 +445,65 @@ fun MainScreen(settings: RingSettings) {
                     SwitchRow("Show ring for this app", appOn) { appOn = it; settings.setAppEnabled(app.pkg, it) }
                     Text("Default color for this app")
                     ColorPalette(color ?: 0) { color = it; settings.setAppColor(app.pkg, it) }
+
+                    Text("Multi-color for this app", style = MaterialTheme.typography.titleSmall)
+                    SwitchRow("Use app-specific multi-color sections", appMultiColorEnabled) {
+                        appMultiColorEnabled = it
+                        settings.setAppMultiColorEnabled(app.pkg, it)
+                    }
+                    if (appMultiColorEnabled) {
+                        Text("Number of sections: $appSegmentCount")
+                        Slider(
+                            appSegmentCount.toFloat(),
+                            {
+                                appSegmentCount = it.roundToInt().coerceIn(1, 8)
+                                settings.setAppSegmentCount(app.pkg, appSegmentCount)
+                            },
+                            valueRange = 1f..8f,
+                            steps = 6
+                        )
+                        if (appSegmentCount > 1) {
+                            SwitchRow("Blend this app's section colors", appBlendSegments) {
+                                appBlendSegments = it
+                                settings.setAppBlendSegments(app.pkg, it)
+                            }
+                            for (index in 0 until appSegmentCount) {
+                                Text("Section ${index + 1} color")
+                                ColorPalette(remember(index, colorRefresh) { settings.appSegmentColor(app.pkg, index) }) {
+                                    settings.setAppSegmentColor(app.pkg, index, it)
+                                    colorRefresh++
+                                }
+                            }
+                        }
+                    }
+
+                    Text("Nested rings for this app", style = MaterialTheme.typography.titleSmall)
+                    SwitchRow("Use app-specific nested rings", appNestedRingsEnabled) {
+                        appNestedRingsEnabled = it
+                        settings.setAppNestedRingsEnabled(app.pkg, it)
+                    }
+                    if (appNestedRingsEnabled) {
+                        Text("Number of rings: $appNestedRingCount")
+                        Slider(
+                            appNestedRingCount.toFloat(),
+                            {
+                                appNestedRingCount = it.roundToInt().coerceIn(1, 4)
+                                settings.setAppNestedRingCount(app.pkg, appNestedRingCount)
+                            },
+                            valueRange = 1f..4f,
+                            steps = 2
+                        )
+                        if (appNestedRingCount > 1) {
+                            for (index in 0 until appNestedRingCount) {
+                                Text("Ring ${index + 1} color")
+                                ColorPalette(remember(index, colorRefresh) { settings.appNestedColor(app.pkg, index) }) {
+                                    settings.setAppNestedColor(app.pkg, index, it)
+                                    colorRefresh++
+                                }
+                            }
+                        }
+                    }
+
                     Text("Contact-specific colors", style = MaterialTheme.typography.titleSmall)
                     Text("Enter the sender name as it appears in notifications. Sender matching depends on what the messaging app exposes to Android.", style = MaterialTheme.typography.bodySmall)
                     OutlinedTextField(
