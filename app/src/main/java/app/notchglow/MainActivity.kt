@@ -11,6 +11,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import app.notchglow.data.RingSettings
 import app.notchglow.ui.MainScreen
+import app.notchglow.util.ServiceHealth
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -22,5 +23,9 @@ class MainActivity : ComponentActivity() {
                 Surface { MainScreen(settings) }
             }
         }
+    }
+    override fun onResume() {
+        super.onResume()
+        ServiceHealth.check(this)
     }
 }
