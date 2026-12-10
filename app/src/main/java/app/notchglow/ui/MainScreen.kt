@@ -62,6 +62,7 @@ import app.notchglow.data.RingSettings
 import app.notchglow.ring.RingStyle
 import app.notchglow.service.RingAccessibilityService
 import app.notchglow.util.Permissions
+import app.notchglow.util.ServiceHealth
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -212,6 +213,26 @@ fun MainScreen(settings: RingSettings) {
                             "Optional",
                             "Open settings"
                         ) { Permissions.openXiaomiAppPermissions(ctx) }
+                    }
+                }
+            }
+
+            item {
+                val autoRecovery = remember(a11yOk, notifOk) { ServiceHealth.canWriteSecureSettings(ctx) }
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Service keeps turning off?", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            "On Xiaomi, swiping NotchGlow away in Recents can force-stop it and Android may disable its Accessibility service. Lock the app in Recents and keep Autostart on and Battery on No restrictions.",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        if (autoRecovery) {
+                            Text("Auto-recovery: ON. NotchGlow can re-enable its service when it restarts.", style = MaterialTheme.typography.labelLarge)
+                        } else {
+                            Text("Optional auto-recovery: connect the phone to a PC once and run", style = MaterialTheme.typography.labelLarge)
+                            Text("adb shell pm grant app.notchglow android.permission.WRITE_SECURE_SETTINGS", style = MaterialTheme.typography.bodySmall)
+                            Text("(Xiaomi: also enable USB debugging (Security settings) in Developer options.)", style = MaterialTheme.typography.bodySmall)
+                        }
                     }
                 }
             }
