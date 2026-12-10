@@ -17,8 +17,6 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.exp
 import kotlin.math.floor
-import kotlin.math.cos
-import kotlin.math.sin
 
 class RingView(context: Context) : View(context) {
     var ringColor: Int = Color.CYAN
@@ -376,6 +374,10 @@ class RingView(context: Context) : View(context) {
         }
         paint.style = Paint.Style.STROKE
         paint.strokeCap = Paint.Cap.ROUND
+        if (motionStyle == RingStyle.SWEEP) {
+            val sweepRadius = r + gapPx + 28f * resources.displayMetrics.density
+            drawSweepTrail(canvas, sweepRadius, ringColor, alpha)
+        }
     }
 
     private fun drawSweepTrail(canvas: Canvas, radius: Float, color: Int, alpha: Float) {
