@@ -148,6 +148,8 @@ class RingSettings(context: Context) {
     }
 
     fun savePixelArtDesign(name: String, rows: Int, columns: Int, colors: List<Int>, existingId: String? = null): String {
+        // App/contact assignments point to this ID. Editing a gallery item updates the same
+        // record in place so every assignment continues following the edited artwork.
         val id = existingId ?: System.currentTimeMillis().toString()
         val safeRows = rows.coerceIn(3, 60)
         val safeColumns = columns.coerceIn(3, 60)
