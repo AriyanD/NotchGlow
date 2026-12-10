@@ -86,17 +86,22 @@ class RingAccessibilityService : AccessibilityService() {
         showOverlay(color, sourcePackage, preview = false)
     }
 
+    private var previewActive = false
+    private var previewRequested = false
+    private var previewColor = Color.CYAN
+
     fun showPreviewRing(color: Int) {
+        previewRequested = true
+        previewColor = color
         showOverlay(color, packageName, preview = true)
     }
 
     fun hidePreviewRing() {
         handler.post {
+            previewRequested = false
             if (previewActive) hideRing()
         }
     }
-
-    private var previewActive = false
 
     private fun showOverlay(color: Int, sourcePackage: String?, preview: Boolean) {
         handler.post {
@@ -174,6 +179,8 @@ class RingAccessibilityService : AccessibilityService() {
         if (keepBlackUntilScreenOff) {
             // Leave only the black surface on OLED; the ring has faded out.
             releaseWake()
+        } else if (previewRequested) {
+            showPreviewRing(previewColor)
         } else {
             hideRing()
         }
