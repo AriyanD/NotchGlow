@@ -14,7 +14,7 @@ android {
         targetSdk = 35
         // Release tags use a monotonic SemVer-derived code; branch CI builds use the workflow run number.
         val releaseVersion = System.getenv("GITHUB_REF_NAME")
-            ?.takeIf { it.matches(Regex("""v\\d+\\.\\d+\\.\\d+""")) }
+            ?.takeIf { it.matches(Regex("^v[0-9]+[.][0-9]+[.][0-9]+$")) }
             ?.removePrefix("v")
         val versionParts = releaseVersion?.split(".")?.mapNotNull { it.toIntOrNull() }
         versionCode = if (versionParts?.size == 3) {
