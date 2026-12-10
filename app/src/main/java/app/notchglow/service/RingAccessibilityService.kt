@@ -27,7 +27,6 @@ data class RingRequest(
     val keepUntilUnlock: Boolean,
     val blinkCycleMs: Long,
     val notificationColors: List<Int> = emptyList(),
-    val arrivedWhileScreenOff: Boolean = false,
     val createdAt: Long = SystemClock.elapsedRealtime()
 )
 
@@ -42,11 +41,7 @@ class RingAccessibilityService : AccessibilityService() {
     // The first SCREEN_ON after a notification wake belongs to our own wake lock,
     // not to the user. Consume it so the persistent overlay remains visible.
     @Volatile private var ignoreNextScreenOn = false
-    @Volatile private var blackNotificationSessionActive = false
     @Volatile private var userWakePending = false
-
-    /** True only while our own black notification canvas, rather than a normal keyguard, is visible. */
-    fun hasBlackNotificationSession(): Boolean = blackNotificationSessionActive && !userWakePending
 
     private val hideRunnable = Runnable { finishRingAnimation() }
     private val screenOffReceiver = object : BroadcastReceiver() {
@@ -91,7 +86,7 @@ class RingAccessibilityService : AccessibilityService() {
             registerReceiver(screenOffReceiver, filter)
         }
         screenOffReceiverRegistered = true
-        takePending()?.let { showRing(it.color, it.sourcePackage, it.keepUntilUnlock, it.blinkCycleMs, it.notificationColors, it.arrivedWhileScreenOff) }
+        takePending()?.let { showRing(it.color, it.sourcePackage, it.keepUntilUnlock, it.blinkCycleMs, it.notificationColors) }
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
@@ -139,7 +134,6 @@ class RingAccessibilityService : AccessibilityService() {
         keepUntilUnlock: Boolean = false,
         blinkCycleMs: Long = 0L,
         notificationColors: List<Int> = emptyList(),
-        arrivedWhileScreenOff: Boolean = false
     ) {
         showOverlay(
             color = color,
@@ -147,8 +141,7 @@ class RingAccessibilityService : AccessibilityService() {
             preview = false,
             keepUntilUnlock = keepUntilUnlock,
             blinkCycleMs = blinkCycleMs,
-            notificationColors = notificationColors,
-            arrivedWhileScreenOff = arrivedWhileScreenOff
+            notificationColors = notificationColors
         )
     }
 
@@ -173,7 +166,7 @@ class RingAccessibilityService : AccessibilityService() {
     fun updateNotificationColors(colors: List<Int>) {
         handler.post {
             val view = ringView ?: return@post
-            if (!blackNotificationSessionActive || userWakePending) return@post
+            if (previewActive || userWakePending) return@post
             when (colors.size) {
                 1 -> {
                     val settings = RingSettings(this)
@@ -203,25 +196,20 @@ class RingAccessibilityService : AccessibilityService() {
         keepUntilUnlock: Boolean = false,
         blinkCycleMs: Long = 0L,
         notificationColors: List<Int> = emptyList(),
-        arrivedWhileScreenOff: Boolean = false
     ) {
         postGuarded {
             if (!::wm.isInitialized) return@postGuarded
             val settings = RingSettings(this)
             val powerManager = getSystemService(POWER_SERVICE) as PowerManager
-            // Use the display state captured when Android posted the notification.
-            // Android may already have changed OFF to DOZE/ON by the time this main-thread
-            // overlay task runs; the listener snapshot distinguishes that from a screen
-            // that was already showing content before the notification arrived.
+            // Preserve the original behavior: show notifications whenever the keyguard
+            // is locked, whether the display was already on or had to be woken.
             val screenWasOff = !powerManager.isInteractive
-            val updatingBlackSession = !preview && blackNotificationSessionActive &&
+            val updatingBlackSession = !preview && keepBlackUntilScreenOff &&
                 !userWakePending && ringView != null
-            val startBlackSession = !preview && arrivedWhileScreenOff && !userWakePending
             val keyguardLocked = (getSystemService(KEYGUARD_SERVICE) as android.app.KeyguardManager).isKeyguardLocked
 
-            // Re-check at display time: queued notifications must not appear after
-            // unlock, and must never cover an already-visible lock screen.
-            if (!preview && (!keyguardLocked || (!startBlackSession && !updatingBlackSession))) return@postGuarded
+            // Re-check at display time so queued notifications never appear after unlock.
+            if (!preview && !keyguardLocked) return@postGuarded
 
             // A settings preview is only shown while the app is visible.
             if (preview && screenWasOff) return@postGuarded
@@ -229,17 +217,15 @@ class RingAccessibilityService : AccessibilityService() {
             // a stale black-screen state over from the previous ring.
             removeOverlay(clearBlackSession = true)
             previewActive = preview
-            persistentUntilUnlock = !preview && keepUntilUnlock && keyguardLocked &&
-                (startBlackSession || updatingBlackSession)
-            // Keep the black backing only for notifications that arrived while the
-            // display was non-interactive, or updates to that same app-owned session.
-            if (startBlackSession || updatingBlackSession) keepBlackUntilScreenOff = true
-            blackNotificationSessionActive = !preview && keepBlackUntilScreenOff
+            persistentUntilUnlock = !preview && keepUntilUnlock && keyguardLocked
+            // Keep the OLED backing only when the display was off, or when updating
+            // an existing black-screen notification session.
+            if (!preview && (screenWasOff || updatingBlackSession)) keepBlackUntilScreenOff = true
             userWakePending = false
             // acquireWake() below causes the initial SCREEN_ON. Do not mistake it
             // for the user's later action to reveal the actual lock screen.
-            ignoreNextScreenOn = !preview && screenWasOff && (startBlackSession || updatingBlackSession)
-            if (!preview && (startBlackSession || updatingBlackSession)) {
+            ignoreNextScreenOn = !preview && screenWasOff
+            if (!preview && screenWasOff) {
                 acquireWake(
                     if (persistentUntilUnlock) 2000L else settings.durationMs.toLong() + 1500L,
                     dim = persistentUntilUnlock
@@ -353,7 +339,6 @@ class RingAccessibilityService : AccessibilityService() {
         if (clearBlackSession) {
             keepBlackUntilScreenOff = false
             persistentUntilUnlock = false
-            blackNotificationSessionActive = false
             userWakePending = false
             ignoreNextScreenOn = false
         }
