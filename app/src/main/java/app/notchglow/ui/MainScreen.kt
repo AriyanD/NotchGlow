@@ -283,6 +283,7 @@ fun MainScreen(settings: RingSettings) {
                                     steps = 8
                                 )
                             }
+                            Text("The persistent black canvas keeps the display awake at very low brightness until you wake the phone. This is an AOD-like fallback, not hardware Always-On Display, and it can use more battery.", style = MaterialTheme.typography.bodySmall)
                         }
                     }
                 }
