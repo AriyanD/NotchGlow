@@ -18,6 +18,7 @@ import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import androidx.core.graphics.drawable.toBitmap
 import app.notchglow.data.RingSettings
+import app.notchglow.data.PixelArtMode
 import app.notchglow.ring.RingView
 
 /** A notification ring queued briefly while Android reconnects the overlay service. */
@@ -305,6 +306,11 @@ class RingAccessibilityService : AccessibilityService() {
                 manualCenterX = dm.widthPixels * settings.manualXFraction
                 manualCenterY = settings.manualYDp * dm.density
                 manualRadiusPx = settings.manualRadiusDp * dm.density
+                pixelArtEnabled = settings.pixelArtMode != PixelArtMode.OFF
+                showRingEffect = settings.pixelArtMode != PixelArtMode.ALONE
+                pixelArtRows = settings.pixelArtRows
+                pixelArtColumns = settings.pixelArtColumns
+                pixelArtColors = settings.pixelArtColors()
             }
 
             val layoutParams = WindowManager.LayoutParams(
