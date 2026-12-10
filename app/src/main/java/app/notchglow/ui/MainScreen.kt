@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -474,7 +475,7 @@ fun MainScreen(settings: RingSettings) {
                 AppRow(app, color, appOn) { dialogApp = app }
             }
             }
-            MainTab.PIXEL_ART -> PixelArtScreen(settings, Modifier.padding(padding))
+            MainTab.PIXEL_ART -> PixelArtScreen(settings, apps, Modifier.padding(padding))
             MainTab.ABOUT_APP -> AboutAppScreen(Modifier.padding(padding))
         }
     }
@@ -603,7 +604,7 @@ fun MainScreen(settings: RingSettings) {
 }
 
 @Composable
-private fun PixelArtScreen(settings: RingSettings, modifier: Modifier = Modifier) {
+private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     var mode by remember { mutableStateOf(settings.pixelArtMode) }
     fun setMode(next: PixelArtMode) {
@@ -615,44 +616,117 @@ private fun PixelArtScreen(settings: RingSettings, modifier: Modifier = Modifier
     var columns by remember { mutableIntStateOf(settings.pixelArtColumns) }
     var selectedColor by remember { mutableIntStateOf(settings.pixelArtSelectedColor) }
     var cells by remember { mutableStateOf(settings.pixelArtColors()) }
+    var undoStack by remember { mutableStateOf<List<List<Int>>>(emptyList()) }
+    var designName by remember { mutableStateOf("") }
+    var editingId by remember { mutableStateOf<String?>(null) }
+    var locked by remember { mutableStateOf(false) }
+    var designs by remember { mutableStateOf(settings.pixelArtDesigns()) }
+    var deleteDesign by remember { mutableStateOf<String?>(null) }
+    var pixelDuration by remember { mutableStateOf(settings.pixelArtDurationMs / 1000f) }
+    var keepPixelUntilUnlock by remember { mutableStateOf(settings.pixelArtKeepUntilUnlock) }
+    var blinkPixel by remember { mutableStateOf(settings.pixelArtBlink) }
+    var blinkCycle by remember { mutableIntStateOf(settings.pixelArtBlinkCycleSeconds) }
+    var compact by remember { mutableStateOf(settings.pixelArtCompact) }
+    var selectedApp by remember { mutableStateOf(apps.firstOrNull()?.pkg.orEmpty()) }
+    var assignmentRefresh by remember { mutableIntStateOf(0) }
 
+    fun snapshot() {
+        undoStack = (undoStack + listOf(cells.toList())).takeLast(40)
+    }
     fun paintCell(index: Int, color: Int) {
-        if (index !in cells.indices) return
+        if (locked || index !in cells.indices || cells[index] == color) return
         cells = cells.toMutableList().also { it[index] = color }
-        settings.setPixelArtCell(index, color)
+        settings.setPixelArtColors(cells)
+    }
+    fun undo() {
+        val previous = undoStack.lastOrNull() ?: return
+        undoStack = undoStack.dropLast(1)
+        cells = previous
+        settings.setPixelArtColors(cells)
+    }
+    fun resizeGrid(nextRows: Int, nextColumns: Int) {
+        if (nextRows == rows && nextColumns == columns) return
+        settings.resizePixelArtGrid(nextRows, nextColumns)
+        rows = nextRows
+        columns = nextColumns
+        cells = settings.pixelArtColors()
+        undoStack = emptyList()
+    }
+    fun saveDesign() {
+        val id = settings.savePixelArtDesign(designName, rows, columns, cells, editingId)
+        editingId = id
+        designs = settings.pixelArtDesigns()
+        locked = true
+        Toast.makeText(context, "Pixel Art saved", Toast.LENGTH_SHORT).show()
+    }
+    fun loadDesign(id: String) {
+        val design = settings.pixelArtDesign(id) ?: return
+        editingId = design.id
+        designName = design.name
+        rows = design.rows
+        columns = design.columns
+        cells = design.colors
+        settings.resizePixelArtGrid(rows, columns)
+        settings.setPixelArtColors(cells)
+        settings.selectedPixelArtDesignId = design.id
+        undoStack = emptyList()
+        locked = false
     }
 
     Column(
         modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text("Pixel Art", style = MaterialTheme.typography.headlineMedium)
-        Text("Create a glowing pixel display. Your drawing is saved automatically and appears in the notification overlay according to the display mode.",
-            style = MaterialTheme.typography.bodyMedium)
+        Text("Designs are saved in your gallery. After saving, a design is protected from accidental edits; tap Edit to change it.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
         Card(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                 Text("Display mode", style = MaterialTheme.typography.titleMedium)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    FilterChip(selected = mode == PixelArtMode.WITH_RING,
-                        onClick = { setMode(PixelArtMode.WITH_RING) },
-                        label = { Text("With ring") })
-                    FilterChip(selected = mode == PixelArtMode.ALONE,
-                        onClick = { setMode(PixelArtMode.ALONE) },
-                        label = { Text("Pixel art alone") })
-                    FilterChip(selected = mode == PixelArtMode.OFF,
-                        onClick = { setMode(PixelArtMode.OFF) },
-                        label = { Text("Off") })
+                    FilterChip(selected = mode == PixelArtMode.WITH_RING, onClick = { setMode(PixelArtMode.WITH_RING) }, label = { Text("With ring") })
+                    FilterChip(selected = mode == PixelArtMode.ALONE, onClick = { setMode(PixelArtMode.ALONE) }, label = { Text("Pixel Art alone") })
+                    FilterChip(selected = mode == PixelArtMode.OFF, onClick = { setMode(PixelArtMode.OFF) }, label = { Text("Off") })
                 }
-                Text(
-                    when (mode) {
-                        PixelArtMode.WITH_RING -> "The pixel display and camera ring appear together."
-                        PixelArtMode.ALONE -> "Only the pixel display appears; the camera ring is hidden."
-                        PixelArtMode.OFF -> "Pixel Art is disabled. The normal camera ring works as usual."
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Text(when (mode) {
+                    PixelArtMode.WITH_RING -> "Pixel Art and the camera ring work together, with independent display timing."
+                    PixelArtMode.ALONE -> "Only Pixel Art is shown; the camera ring remains independent and hidden for this mode."
+                    PixelArtMode.OFF -> "Pixel Art is disabled. The camera ring works normally."
+                }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Pixel Art display", style = MaterialTheme.typography.titleMedium)
+                Text("Display duration: ${"%.1f".format(pixelDuration)} s")
+                Slider(pixelDuration, {
+                    pixelDuration = it
+                    settings.pixelArtDurationMs = (it * 1000).roundToInt()
+                }, valueRange = 1f..30f)
+                SwitchRow("Keep Pixel Art visible until unlock", keepPixelUntilUnlock) {
+                    keepPixelUntilUnlock = it
+                    settings.pixelArtKeepUntilUnlock = it
+                }
+                SwitchRow("Blink Pixel Art independently", blinkPixel) {
+                    blinkPixel = it
+                    settings.pixelArtBlink = it
+                }
+                if (blinkPixel) {
+                    Text("Blink cycle: $blinkCycle s")
+                    Slider(blinkCycle.toFloat(), {
+                        blinkCycle = it.roundToInt().coerceIn(1, 10)
+                        settings.pixelArtBlinkCycleSeconds = blinkCycle
+                    }, valueRange = 1f..10f, steps = 8)
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Overlay size", Modifier.weight(1f))
+                    FilterChip(selected = !compact, onClick = { compact = false; settings.pixelArtCompact = false }, label = { Text("Full screen") })
+                    FilterChip(selected = compact, onClick = { compact = true; settings.pixelArtCompact = true }, label = { Text("Compact") })
+                }
+                Text("The Pixel Art timer, blink and keep-until-unlock options do not change the ring's settings.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
 
@@ -660,82 +734,81 @@ private fun PixelArtScreen(settings: RingSettings, modifier: Modifier = Modifier
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("LED matrix · ${columns} × ${rows}", style = MaterialTheme.typography.titleMedium)
                 Text("Rows: $rows")
-                Slider(
-                    value = rows.toFloat(),
-                    onValueChange = {
-                        val next = it.roundToInt().coerceIn(6, 40)
-                        if (next != rows) {
-                            settings.resizePixelArtGrid(next, columns)
-                            rows = next
-                            cells = settings.pixelArtColors()
-                        }
-                    },
-                    valueRange = 6f..40f,
-                    steps = 33
-                )
+                Slider(rows.toFloat(), { resizeGrid(it.roundToInt().coerceIn(6, 40), columns) }, valueRange = 6f..40f, steps = 33)
                 Text("Columns: $columns")
-                Slider(
-                    value = columns.toFloat(),
-                    onValueChange = {
-                        val next = it.roundToInt().coerceIn(3, 24)
-                        if (next != columns) {
-                            settings.resizePixelArtGrid(rows, next)
-                            columns = next
-                            cells = settings.pixelArtColors()
-                        }
-                    },
-                    valueRange = 3f..24f,
-                    steps = 20
-                )
-                Text("The default 9 × 20 grid follows a tall phone-screen proportion. Changing the size keeps the overlapping part of your drawing.")
+                Slider(columns.toFloat(), { resizeGrid(rows, it.roundToInt().coerceIn(3, 24)) }, valueRange = 3f..24f, steps = 20)
+                fun gcd(a: Int, b: Int): Int = if (b == 0) a else gcd(b, a % b)
+                val divisor = gcd(columns, rows).coerceAtLeast(1)
+                Text("Canvas ratio: ${columns / divisor}:${rows / divisor}. The drawing surface follows the selected row and column counts. New installations start at 16:9.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
 
         Card(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Light color", style = MaterialTheme.typography.titleMedium)
-                ColorPalette(selectedColor) {
-                    selectedColor = it
-                    settings.pixelArtSelectedColor = it
-                }
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(selected = selectedColor == 0, onClick = { selectedColor = 0; settings.pixelArtSelectedColor = 0 },
-                        label = { Text("Eraser") })
-                    Box(Modifier.size(24.dp).clip(CircleShape)
-                        .background(if (selectedColor == 0) MaterialTheme.colorScheme.surfaceVariant else Color(selectedColor)))
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Drawing tools", style = MaterialTheme.typography.titleMedium)
+                ColorPalette(selectedColor) { selectedColor = it; settings.pixelArtSelectedColor = it }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilterChip(selected = selectedColor == 0, onClick = { selectedColor = 0; settings.pixelArtSelectedColor = 0 }, label = { Text("Eraser") })
                     Text(if (selectedColor == 0) "Erase cells" else "#%06X".format(0xFFFFFF and selectedColor),
-                        style = MaterialTheme.typography.labelMedium)
-                    Spacer(Modifier.weight(1f))
+                        style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { snapshot(); cells = List(rows * columns) { 0 }; settings.setPixelArtColors(cells) }, enabled = !locked) { Text("Clear") }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = { undo() }, enabled = undoStack.isNotEmpty() && !locked) { Text("↶ Undo") }
                     TextButton(onClick = {
                         cells = List(rows * columns) { 0 }
                         settings.setPixelArtColors(cells)
-                    }) { Text("Clear") }
+                        undoStack = emptyList()
+                        editingId = null
+                        designName = ""
+                        locked = false
+                    }) { Text("＋ New") }
+                    Spacer(Modifier.weight(1f))
+                    if (locked) {
+                        Button(onClick = { locked = false }) { Text("✎ Edit") }
+                    } else {
+                        Button(onClick = { saveDesign() }) { Text("Save") }
+                    }
                 }
+                OutlinedTextField(
+                    value = designName,
+                    onValueChange = { if (!locked) designName = it },
+                    label = { Text("Design name") },
+                    singleLine = true,
+                    enabled = !locked,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (locked) Text("Saved and locked. Choose Edit to make changes, or New to start another design.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
             }
         }
 
-        Text("Draw on the display", style = MaterialTheme.typography.titleMedium)
+        Text("Design canvas", style = MaterialTheme.typography.titleMedium)
         Canvas(
             Modifier.fillMaxWidth()
                 .aspectRatio(columns.toFloat() / rows.toFloat())
                 .clip(RoundedCornerShape(10.dp))
+                .background(Color.Black)
                 .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(10.dp))
-                .pointerInput(rows, columns, selectedColor) {
+                .pointerInput(rows, columns, selectedColor, locked) {
                     fun paintAt(point: Offset) {
+                        if (locked) return
                         val column = (point.x / size.width * columns).toInt().coerceIn(0, columns - 1)
                         val row = (point.y / size.height * rows).toInt().coerceIn(0, rows - 1)
                         paintCell(row * columns + column, selectedColor)
                     }
-                    detectTapGestures { paintAt(it) }
+                    detectTapGestures { point -> if (!locked) { snapshot(); paintAt(point) } }
                 }
-                .pointerInput(rows, columns, selectedColor) {
+                .pointerInput(rows, columns, selectedColor, locked) {
                     fun paintAt(point: Offset) {
+                        if (locked) return
                         val column = (point.x / size.width * columns).toInt().coerceIn(0, columns - 1)
                         val row = (point.y / size.height * rows).toInt().coerceIn(0, rows - 1)
                         paintCell(row * columns + column, selectedColor)
                     }
                     detectDragGestures(
-                        onDragStart = { paintAt(it) },
+                        onDragStart = { if (!locked) { snapshot(); paintAt(it) } },
                         onDrag = { change, _ -> paintAt(change.position); change.consume() }
                     )
                 }
@@ -744,61 +817,152 @@ private fun PixelArtScreen(settings: RingSettings, modifier: Modifier = Modifier
             val cellHeight = size.height / rows
             val gap = minOf(3.dp.toPx(), minOf(cellWidth, cellHeight) * 0.12f)
             val corner = CornerRadius(minOf(4.dp.toPx(), cellWidth * 0.18f))
-            for (row in 0 until rows) {
-                for (column in 0 until columns) {
-                    val index = row * columns + column
-                    val left = column * cellWidth + gap
-                    val top = row * cellHeight + gap
-                    val cellWidthPx = cellWidth - gap * 2f
-                    val cellHeightPx = cellHeight - gap * 2f
-                    val color = cells.getOrElse(index) { 0 }
-                    val cellTopLeft = Offset(left, top)
-                    val cellSize = androidx.compose.ui.geometry.Size(cellWidthPx, cellHeightPx)
-                    drawRoundRect(
-                        color = Color(0xFF080A0E),
-                        topLeft = cellTopLeft,
-                        size = cellSize,
-                        cornerRadius = corner
-                    )
-                    if (color != 0) {
-                        val light = Color(color)
-                        drawRoundRect(
-                            color = light.copy(alpha = 0.16f),
-                            topLeft = Offset(left - gap * 0.35f, top - gap * 0.35f),
-                            size = androidx.compose.ui.geometry.Size(cellWidthPx + gap * 0.7f, cellHeightPx + gap * 0.7f),
-                            cornerRadius = corner
-                        )
-                        drawRoundRect(
-                            brush = Brush.radialGradient(
-                                colors = listOf(Color.White.copy(alpha = 0.98f), light.copy(alpha = 0.98f), light.copy(alpha = 0.72f)),
-                                center = Offset(left + cellWidthPx * 0.46f, top + cellHeightPx * 0.42f),
-                                radius = maxOf(cellWidthPx, cellHeightPx) * 0.82f
-                            ),
-                            topLeft = cellTopLeft,
-                            size = cellSize,
-                            cornerRadius = corner
-                        )
-                        drawRoundRect(
-                            color = Color.White.copy(alpha = 0.38f),
-                            topLeft = Offset(left + gap, top + gap),
-                            size = androidx.compose.ui.geometry.Size(cellWidthPx - gap * 2f, cellHeightPx - gap * 2f),
-                            cornerRadius = corner,
-                            style = Stroke(width = 0.7.dp.toPx())
-                        )
-                    }
-                    drawRoundRect(
-                        color = Color.Black.copy(alpha = 0.88f),
-                        topLeft = cellTopLeft,
-                        size = cellSize,
-                        cornerRadius = corner,
-                        style = Stroke(width = 1.dp.toPx())
-                    )
+            for (row in 0 until rows) for (column in 0 until columns) {
+                val index = row * columns + column
+                val left = column * cellWidth + gap
+                val top = row * cellHeight + gap
+                val w = cellWidth - gap * 2f
+                val h = cellHeight - gap * 2f
+                val color = cells.getOrElse(index) { 0 }
+                if (color == 0) {
+                    drawRoundRect(Color.Black, Offset(left, top), androidx.compose.ui.geometry.Size(w, h), corner)
+                } else {
+                    val light = Color(color)
+                    drawRoundRect(light.copy(alpha = 0.16f), Offset(left - gap * 0.35f, top - gap * 0.35f),
+                        androidx.compose.ui.geometry.Size(w + gap * 0.7f, h + gap * 0.7f), corner)
+                    drawRoundRect(Brush.radialGradient(
+                        colors = listOf(Color.White.copy(alpha = 0.98f), light.copy(alpha = 0.98f), light.copy(alpha = 0.72f)),
+                        center = Offset(left + w * 0.46f, top + h * 0.42f), radius = maxOf(w, h) * 0.82f
+                    ), Offset(left, top), androidx.compose.ui.geometry.Size(w, h), corner)
+                    drawRoundRect(Color.White.copy(alpha = 0.38f), Offset(left + gap, top + gap),
+                        androidx.compose.ui.geometry.Size(w - gap * 2f, h - gap * 2f), corner, style = Stroke(width = 0.7.dp.toPx()))
                 }
             }
         }
-        Text("Tap or drag across cells to paint. Each lit pixel has a bright center, a soft glow and a dark bezel between neighboring cells.",
-            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+        Text("Saved gallery · ${designs.size}", style = MaterialTheme.typography.titleMedium)
+        if (designs.isEmpty()) {
+            Text("Saved designs will appear here as numbered thumbnails.", style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        } else {
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                designs.forEachIndexed { index, design ->
+                    Column(Modifier.width(112.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Box(Modifier.fillMaxWidth()) {
+                            Canvas(Modifier.fillMaxWidth().height(64.dp).clip(RoundedCornerShape(8.dp))
+                                .background(Color.Black).border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(8.dp))) {
+                                val cw = size.width / design.columns
+                                val ch = size.height / design.rows
+                                design.colors.forEachIndexed { cellIndex, cellColor ->
+                                    if (cellColor != 0) {
+                                        val col = cellIndex % design.columns
+                                        val row = cellIndex / design.columns
+                                        drawRoundRect(Color(cellColor), Offset(col * cw + 1.dp.toPx(), row * ch + 1.dp.toPx()),
+                                            androidx.compose.ui.geometry.Size((cw - 2.dp.toPx()).coerceAtLeast(1f), (ch - 2.dp.toPx()).coerceAtLeast(1f)),
+                                            CornerRadius(2.dp.toPx()))
+                                    }
+                                }
+                            }
+                            TextButton(onClick = { deleteDesign = design.id }, modifier = Modifier.align(Alignment.TopEnd)) { Text("×") }
+                        }
+                        Text("${index + 1}. ${design.name}", style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                        TextButton(onClick = { loadDesign(design.id) }, modifier = Modifier.fillMaxWidth()) { Text("✎ Edit") }
+                    }
+                }
+            }
+        }
+
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("App and contact assignments", style = MaterialTheme.typography.titleMedium)
+                Text("Choose a saved design for an app. A contact-specific design overrides that app's design.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                var appMenu by remember { mutableStateOf(false) }
+                val currentApp = apps.firstOrNull { it.pkg == selectedApp } ?: apps.firstOrNull()
+                Box {
+                    TextButton(onClick = { appMenu = true }) { Text(currentApp?.label ?: "Choose app") }
+                    androidx.compose.material3.DropdownMenu(expanded = appMenu, onDismissRequest = { appMenu = false }) {
+                        apps.forEach { app ->
+                            androidx.compose.material3.DropdownMenuItem(text = { Text(app.label) }, onClick = {
+                                selectedApp = app.pkg
+                                appMenu = false
+                                assignmentRefresh++
+                            })
+                        }
+                    }
+                }
+                if (currentApp != null) {
+                    val appDesign = remember(currentApp.pkg, assignmentRefresh) { settings.appPixelArtDesign(currentApp.pkg) }
+                    PixelArtDesignDropdown("Design for this app", designs, appDesign) {
+                        settings.setAppPixelArtDesign(currentApp.pkg, it)
+                        assignmentRefresh++
+                    }
+                    val contacts = settings.contactNames(currentApp.pkg)
+                    if (contacts.isNotEmpty()) {
+                        Text("Contact overrides", style = MaterialTheme.typography.titleSmall)
+                        contacts.forEach { contact ->
+                            val contactDesign = remember(currentApp.pkg, contact, assignmentRefresh) {
+                                settings.contactPixelArtDesign(currentApp.pkg, contact)
+                            }
+                            PixelArtDesignDropdown(contact, designs, contactDesign) {
+                                settings.setContactPixelArtDesign(currentApp.pkg, contact, it)
+                                assignmentRefresh++
+                            }
+                        }
+                    } else {
+                        Text("No saved contacts for this app yet. Add contact names in Notch Glow → app settings.",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+        }
         Spacer(Modifier.height(8.dp))
+    }
+
+    deleteDesign?.let { id ->
+        val design = designs.firstOrNull { it.id == id }
+        AlertDialog(
+            onDismissRequest = { deleteDesign = null },
+            title = { Text("Delete design?") },
+            text = { Text("Delete \"${design?.name ?: "this design"}\" from the gallery? This cannot be undone.") },
+            confirmButton = { TextButton(onClick = {
+                settings.deletePixelArtDesign(id)
+                designs = settings.pixelArtDesigns()
+                if (editingId == id) { editingId = null; locked = false; designName = "" }
+                deleteDesign = null
+                assignmentRefresh++
+            }) { Text("Delete") } },
+            dismissButton = { TextButton(onClick = { deleteDesign = null }) { Text("Cancel") } }
+        )
+    }
+}
+
+@Composable
+private fun PixelArtDesignDropdown(
+    label: String,
+    designs: List<app.notchglow.data.PixelArtDesign>,
+    selectedId: String?,
+    onSelect: (String?) -> Unit
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val selectedName = designs.firstOrNull { it.id == selectedId }?.name ?: "Use default design"
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+        Box {
+            TextButton(onClick = { expanded = true }) { Text(selectedName, maxLines = 1) }
+            androidx.compose.material3.DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                androidx.compose.material3.DropdownMenuItem(text = { Text("Use default design") }, onClick = {
+                    onSelect(null)
+                    expanded = false
+                })
+                designs.forEach { design ->
+                    androidx.compose.material3.DropdownMenuItem(text = { Text(design.name) }, onClick = {
+                        onSelect(design.id)
+                        expanded = false
+                    })
+                }
+            }
+        }
     }
 }
 
