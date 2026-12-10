@@ -6,6 +6,7 @@ on:
       - feature/persistent-screen-and-multi-notification-colors
       - feature/black-screen-user-brightness
       - NEW1
+      - New2
   workflow_dispatch:
 
 permissions:
