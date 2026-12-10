@@ -24,6 +24,9 @@ class RingSettings(context: Context) {
     var blinkCycleSeconds: Int
         get() = prefs.getInt("blink_cycle_seconds", 2).coerceIn(1, 10)
         set(v) { prefs.edit().putInt("blink_cycle_seconds", v.coerceIn(1, 10)).apply() }
+    var alwaysOnBrightnessPercent: Int
+        get() = prefs.getInt("always_on_brightness_percent", 5).coerceIn(1, 30)
+        set(v) { prefs.edit().putInt("always_on_brightness_percent", v.coerceIn(1, 30)).apply() }
     var thicknessDp: Float
         get() = prefs.getFloat("thickness_dp", 3f)
         set(v) { prefs.edit().putFloat("thickness_dp", v).apply() }
