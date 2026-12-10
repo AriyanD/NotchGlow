@@ -58,7 +58,7 @@ class RingNotificationListener : NotificationListenerService() {
 
     private fun handle(sbn: StatusBarNotification) {
         val settings = RingSettings(this)
-        if (!settings.enabled && settings.pixelArtMode != PixelArtMode.ALONE) return
+        if (!settings.enabled && settings.pixelArtMode == PixelArtMode.OFF) return
         val pkg = sbn.packageName
         if (pkg == packageName || !settings.isAppEnabled(pkg)) return
         val keyguard = getSystemService(KEYGUARD_SERVICE) as KeyguardManager
