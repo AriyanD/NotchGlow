@@ -217,7 +217,7 @@ class RingAccessibilityService : AccessibilityService() {
                 visualStyle = settings.visualStyle
                 thicknessPx = settings.thicknessDp * dm.density
                 gapPx = settings.gapDp * dm.density
-                val appColors = notificationColors.distinct().take(5)
+                val appColors = notificationColors.take(5)
                 val useAppSplit = appColors.size >= 2
                 segmentCount = if (useAppSplit) appColors.size else settings.segmentCount
                 segmentColors = if (useAppSplit) appColors else if (settings.segmentCount > 1) {
