@@ -1,13 +1,6 @@
 name: Build debug and release APKs
 
 on:
-  push:
-    branches:
-      - main
-      - "ci/**"
-      - "fix/**"
-      - "feature/**"
-  pull_request:
   workflow_dispatch:
 
 permissions:
