@@ -16,10 +16,10 @@ class RingSettings(context: Context) {
         get() = prefs.getInt("duration_ms", 3000)
         set(v) { prefs.edit().putInt("duration_ms", v).apply() }
     var keepUntilUnlock: Boolean
-        get() = prefs.getBoolean("keep_until_unlock", false)
+        get() = prefs.getBoolean("keep_until_unlock", true)
         set(v) { prefs.edit().putBoolean("keep_until_unlock", v).apply() }
     var blinkWhileLocked: Boolean
-        get() = prefs.getBoolean("blink_while_locked", false)
+        get() = prefs.getBoolean("blink_while_locked", true)
         set(v) { prefs.edit().putBoolean("blink_while_locked", v).apply() }
     var blinkCycleSeconds: Int
         get() = prefs.getInt("blink_cycle_seconds", 2).coerceIn(1, 10)
