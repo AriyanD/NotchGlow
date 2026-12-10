@@ -29,8 +29,11 @@ class RingAccessibilityService : AccessibilityService() {
     private val hideRunnable = Runnable { finishRingAnimation() }
     private val screenOffReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
-            if (intent?.action == Intent.ACTION_SCREEN_OFF) {
-                handler.post { hideRing() }
+            when (intent?.action) {
+                Intent.ACTION_SCREEN_OFF -> handler.post { hideRing() }
+                Intent.ACTION_USER_PRESENT -> handler.post {
+                    if (keepBlackUntilScreenOff) hideRing()
+                }
             }
         }
     }
@@ -39,7 +42,10 @@ class RingAccessibilityService : AccessibilityService() {
         super.onServiceConnected()
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
         instance = this
-        val filter = IntentFilter(Intent.ACTION_SCREEN_OFF)
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_USER_PRESENT)
+        }
         if (Build.VERSION.SDK_INT >= 33) {
             registerReceiver(screenOffReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
         } else {
@@ -49,7 +55,14 @@ class RingAccessibilityService : AccessibilityService() {
         screenOffReceiverRegistered = true
     }
 
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        if (event?.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
+            keepBlackUntilScreenOff &&
+            !(getSystemService(KEYGUARD_SERVICE) as android.app.KeyguardManager).isKeyguardLocked
+        ) {
+            handler.post { hideRing() }
+        }
+    }
     override fun onInterrupt() = Unit
 
     override fun onDestroy() {
@@ -63,26 +76,42 @@ class RingAccessibilityService : AccessibilityService() {
     }
 
     fun showRing(color: Int, sourcePackage: String? = null) {
+        showOverlay(color, sourcePackage, preview = false)
+    }
+
+    fun showPreviewRing(color: Int) {
+        showOverlay(color, packageName, preview = true)
+    }
+
+    fun hidePreviewRing() {
+        handler.post {
+            if (previewActive) hideRing()
+        }
+    }
+
+    private var previewActive = false
+
+    private fun showOverlay(color: Int, sourcePackage: String?, preview: Boolean) {
         handler.post {
             if (!::wm.isInitialized) return@post
             val settings = RingSettings(this)
             val powerManager = getSystemService(POWER_SERVICE) as PowerManager
             val screenWasOff = !powerManager.isInteractive
-            if (screenWasOff && !settings.wakeScreen) return@post
 
-            // A screen-off notification starts a black-screen session. Keep that
-            // background after the ring animation ends, until Android turns the
-            // display off again; otherwise the normal keyguard becomes visible.
-            if (screenWasOff) keepBlackUntilScreenOff = true
+            // A settings preview is only shown while the app is visible. A real
+            // notification always wakes the display, with a black OLED background.
+            if (preview && screenWasOff) return@post
+            if (!preview && screenWasOff) keepBlackUntilScreenOff = true
             removeOverlay(clearBlackSession = false)
-            if (screenWasOff) acquireWake(settings.durationMs + 500L)
+            previewActive = preview
+            if (!preview && screenWasOff) acquireWake(2500L)
 
             val dm = resources.displayMetrics
             val icon = if (settings.showAppIcon && !sourcePackage.isNullOrBlank()) {
                 runCatching { packageManager.getApplicationIcon(sourcePackage).toBitmap(96, 96) }.getOrNull()
             } else null
             val view = RingView(this).apply {
-                setBackgroundColor(if (keepBlackUntilScreenOff) Color.BLACK else Color.TRANSPARENT)
+                setBackgroundColor(if (keepBlackUntilScreenOff && !preview) Color.BLACK else Color.TRANSPARENT)
                 ringColor = color or (0xFF shl 24)
                 ringStyle = settings.style
                 thicknessPx = settings.thicknessDp * dm.density
@@ -121,8 +150,12 @@ class RingAccessibilityService : AccessibilityService() {
             try {
                 wm.addView(view, layoutParams)
                 ringView = view
-                view.start(settings.durationMs.toLong())
-                handler.postDelayed(hideRunnable, settings.durationMs.toLong())
+                if (preview) {
+                    view.setPreview()
+                } else {
+                    view.start(settings.durationMs.toLong())
+                    handler.postDelayed(hideRunnable, settings.durationMs.toLong())
+                }
             } catch (_: Exception) {
                 removeOverlay(clearBlackSession = true)
             }
@@ -141,6 +174,7 @@ class RingAccessibilityService : AccessibilityService() {
 
     private fun hideRing() {
         handler.removeCallbacks(hideRunnable)
+        previewActive = false
         removeOverlay(clearBlackSession = true)
     }
 
