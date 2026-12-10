@@ -120,15 +120,10 @@ fun MainScreen(settings: RingSettings) {
         }
     }
 
-    LaunchedEffect(appResumed, a11yOk, selectedTab, settings.pixelArtMode) {
+    LaunchedEffect(appResumed, a11yOk) {
         if (appResumed && a11yOk) {
             delay(1200)
             a11yRunning = RingAccessibilityService.instance != null
-            if (selectedTab == MainTab.NOTCH_GLOW && settings.pixelArtMode == PixelArtMode.OFF) {
-                RingAccessibilityService.instance?.showPreviewRing(defaultColor)
-            } else {
-                RingAccessibilityService.instance?.hidePreviewRing()
-            }
         }
     }
 
@@ -165,11 +160,12 @@ fun MainScreen(settings: RingSettings) {
 
 
     LaunchedEffect(
-        appResumed, a11yOk, defaultColor, showIcon, segmentCount, nestedCount,
-        thickness, motionStyle, visualStyle, manualX, manualY,
+        appResumed, a11yOk, selectedTab, settings.pixelArtMode, defaultColor, showIcon,
+        segmentCount, nestedCount, thickness, motionStyle, visualStyle, manualX, manualY,
         manualRadius, blendSegments, colorRefresh
     ) {
-        if (appResumed && a11yOk) {
+        if (appResumed && a11yOk && selectedTab == MainTab.NOTCH_GLOW &&
+            settings.pixelArtMode == PixelArtMode.OFF) {
             repeat(12) {
                 val service = RingAccessibilityService.instance
                 if (service != null) {
