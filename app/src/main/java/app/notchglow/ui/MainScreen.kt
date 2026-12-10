@@ -116,6 +116,7 @@ fun MainScreen(settings: RingSettings) {
     var keepUntilUnlock by remember { mutableStateOf(settings.keepUntilUnlock) }
     var blinkWhileLocked by remember { mutableStateOf(settings.blinkWhileLocked) }
     var blinkCycleSeconds by remember { mutableIntStateOf(settings.blinkCycleSeconds) }
+    var alwaysOnBrightnessPercent by remember { mutableIntStateOf(settings.alwaysOnBrightnessPercent) }
     var thickness by remember { mutableStateOf(settings.thicknessDp) }
     var motionStyle by remember { mutableStateOf(settings.motionStyle) }
     var visualStyle by remember { mutableStateOf(settings.visualStyle) }
@@ -288,7 +289,17 @@ fun MainScreen(settings: RingSettings) {
                                     steps = 8
                                 )
                             }
-                            Text("The persistent black canvas keeps the display awake at very low brightness until you wake the phone. This is an AOD-like fallback, not hardware Always-On Display, and it can use more battery.", style = MaterialTheme.typography.bodySmall)
+                            Text("Always-on screen brightness: $alwaysOnBrightnessPercent%")
+                            Slider(
+                                alwaysOnBrightnessPercent.toFloat(),
+                                {
+                                    alwaysOnBrightnessPercent = it.roundToInt().coerceIn(1, 30)
+                                    settings.alwaysOnBrightnessPercent = alwaysOnBrightnessPercent
+                                },
+                                valueRange = 1f..30f,
+                                steps = 28
+                            )
+                            Text("Controls the phone display brightness while the black screen is kept on until unlock. This is an AOD-like fallback, not hardware Always-On Display, and it can use more battery.", style = MaterialTheme.typography.bodySmall)
                         }
                     }
                 }
