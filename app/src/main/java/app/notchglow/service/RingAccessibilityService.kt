@@ -275,14 +275,6 @@ class RingAccessibilityService : AccessibilityService() {
 
             // A settings preview is only shown while the app is visible.
             if (preview && screenWasOff) return@postGuarded
-            // A new notification starts a fresh overlay session; do not carry
-            // a stale black-screen state over from the previous ring.
-            removeOverlay(clearBlackSession = true)
-            previewActive = preview
-            currentSourcePackage = sourcePackage
-            currentSenderName = senderName
-            currentBaseColor = color
-            currentNotificationColors = notificationColors
             val pixelArtEnabledForSource =
                 (sourcePackage == null || settings.isAppPixelArtEnabled(sourcePackage)) &&
                 (sourcePackage == null || senderName.isNullOrBlank() ||
@@ -293,6 +285,14 @@ class RingAccessibilityService : AccessibilityService() {
                 settings.resolvePixelArtDesign(sourcePackage, senderName) else null
             val ringActive = preview || (settings.enabled && settings.pixelArtMode != PixelArtMode.ALONE)
             if (!preview && !ringActive && !pixelArtActive) return@postGuarded
+            // A new notification starts a fresh overlay session; do not carry
+            // a stale black-screen state over from the previous ring.
+            removeOverlay(clearBlackSession = true)
+            previewActive = preview
+            currentSourcePackage = sourcePackage
+            currentSenderName = senderName
+            currentBaseColor = color
+            currentNotificationColors = notificationColors
             persistentUntilUnlock = !preview && ringActive && keepUntilUnlock && keyguardLocked
             pixelArtPersistentUntilUnlock = pixelArtActive && settings.pixelArtKeepUntilUnlock && keyguardLocked
             val keepOverlayUntilUnlock = persistentUntilUnlock || pixelArtPersistentUntilUnlock
