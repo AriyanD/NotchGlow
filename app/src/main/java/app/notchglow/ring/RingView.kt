@@ -17,6 +17,8 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.exp
 import kotlin.math.floor
+import kotlin.math.cos
+import kotlin.math.sin
 
 class RingView(context: Context) : View(context) {
     var ringColor: Int = Color.CYAN
@@ -203,15 +205,19 @@ class RingView(context: Context) : View(context) {
         if (r <= 0f) return
         val env = envelope(t) * blinkAlpha
         val pulse = heartbeat(t)
-        val count = nestedColors.size.coerceIn(1, 4)
-        for (ringIndex in 0 until count) {
-            val radius = r + gapPx + thicknessPx / 2f + ringIndex * (thicknessPx + gapPx * 0.85f)
-            oval.set(cx - radius, cy - radius, cx + radius, cy + radius)
-            var alpha = if (previewMode) 1f else env
-            if (motionStyle == RingStyle.PULSE) alpha *= pulse
-            if (!previewMode && visualStyle == RingStyle.SOFT) alpha *= 0.72f
-            val baseColor = if (nestedColors.isNotEmpty()) nestedColors[ringIndex] else ringColor
-            drawLayer(canvas, radius, baseColor, alpha, ringIndex)
+        if (visualStyle == RingStyle.CRYSTAL) {
+            drawCrystal(canvas, env * if (motionStyle == RingStyle.PULSE) pulse else 1f)
+        } else {
+            val count = nestedColors.size.coerceIn(1, 4)
+            for (ringIndex in 0 until count) {
+                val radius = r + gapPx + thicknessPx / 2f + ringIndex * (thicknessPx + gapPx * 0.85f)
+                oval.set(cx - radius, cy - radius, cx + radius, cy + radius)
+                var alpha = if (previewMode) 1f else env
+                if (motionStyle == RingStyle.PULSE) alpha *= pulse
+                if (!previewMode && visualStyle == RingStyle.SOFT) alpha *= 0.72f
+                val baseColor = if (nestedColors.isNotEmpty()) nestedColors[ringIndex] else ringColor
+                drawLayer(canvas, radius, baseColor, alpha, ringIndex)
+            }
         }
         if (showIcon) drawAppIcon(canvas)
     }
@@ -265,6 +271,7 @@ class RingView(context: Context) : View(context) {
                     canvas.drawArc(oval, start, sweep, false, paint)
                     paint.clearShadowLayer()
                 }
+                RingStyle.TUNGSTEN -> drawTungstenArc(canvas, radius, start, sweep, segmentColor, alpha)
                 RingStyle.SOFT -> {
                     paint.strokeWidth = thicknessPx * 1.25f
                     paint.color = ColorUtils.setAlphaComponent(segmentColor, (alpha * 170).toInt().coerceIn(0,255))
@@ -282,6 +289,93 @@ class RingView(context: Context) : View(context) {
             }
         }
         if (motionStyle == RingStyle.SWEEP) drawSweepTrail(canvas, radius, color, alpha)
+    }
+
+    private fun drawTungstenArc(canvas: Canvas, radius: Float, start: Float, sweep: Float, color: Int, alpha: Float) {
+        val warm = ColorUtils.blendARGB(color, Color.rgb(255, 139, 43), 0.72f)
+        val hot = ColorUtils.blendARGB(warm, Color.WHITE, 0.78f)
+        oval.set(cx - radius, cy - radius, cx + radius, cy + radius)
+        paint.style = Paint.Style.STROKE
+        paint.strokeCap = Paint.Cap.ROUND
+
+        // Broad amber bloom, a compact orange filament glow, then the hair-thin hot wire.
+        paint.strokeWidth = max(2f, thicknessPx * 1.65f)
+        paint.color = ColorUtils.setAlphaComponent(warm, (alpha * 48f).toInt().coerceIn(0, 255))
+        paint.setShadowLayer(thicknessPx * 5.5f, 0f, 0f,
+            ColorUtils.setAlphaComponent(Color.rgb(255, 112, 24), (alpha * 125f).toInt().coerceIn(0, 255)))
+        canvas.drawArc(oval, start, sweep, false, paint)
+        paint.clearShadowLayer()
+
+        paint.strokeWidth = max(1.5f, thicknessPx * 0.62f)
+        paint.color = ColorUtils.setAlphaComponent(warm, (alpha * 205f).toInt().coerceIn(0, 255))
+        paint.setShadowLayer(thicknessPx * 2.4f, 0f, 0f,
+            ColorUtils.setAlphaComponent(warm, (alpha * 235f).toInt().coerceIn(0, 255)))
+        canvas.drawArc(oval, start, sweep, false, paint)
+        paint.clearShadowLayer()
+
+        paint.strokeWidth = max(0.8f, thicknessPx * 0.16f)
+        paint.color = ColorUtils.setAlphaComponent(hot, (alpha * 255f).toInt().coerceIn(0, 255))
+        paint.setShadowLayer(thicknessPx * 1.1f, 0f, 0f,
+            ColorUtils.setAlphaComponent(Color.WHITE, (alpha * 180f).toInt().coerceIn(0, 255)))
+        canvas.drawArc(oval, start, sweep, false, paint)
+        paint.clearShadowLayer()
+    }
+
+    private fun drawCrystal(canvas: Canvas, alpha: Float) {
+        val shardCount = 11
+        val lengths = floatArrayOf(20f, 34f, 26f, 43f, 23f, 38f, 29f, 47f, 25f, 36f, 21f)
+        val widths = floatArrayOf(3.2f, 4.5f, 2.8f, 5.1f, 3.5f, 4.2f, 2.6f, 4.8f, 3.1f, 4.4f, 2.9f)
+        val base = (if (segmentColors.isNotEmpty()) segmentColors else listOf(ringColor))
+        for (index in 0 until shardCount) {
+            val angle = index * (360f / shardCount) + floatArrayOf(-11f, 7f, -4f, 13f, -8f, 3f, -14f, 9f, -2f, 12f, -6f)[index]
+            val length = lengths[index] * resources.displayMetrics.density
+            val width = widths[index] * resources.displayMetrics.density
+            val start = r * 0.52f
+            val color = base[index % base.size]
+            val warmEdge = ColorUtils.blendARGB(color, Color.WHITE, 0.52f)
+            canvas.save()
+            canvas.rotate(angle, cx, cy)
+
+            val shard = Path().apply {
+                moveTo(cx + start, cy)
+                lineTo(cx + start + length * 0.28f, cy - width * 0.52f)
+                lineTo(cx + start + length * 0.66f, cy - width * 0.22f)
+                lineTo(cx + start + length, cy - width * 0.035f)
+                lineTo(cx + start + length * 0.76f, cy + width * 0.28f)
+                lineTo(cx + start + length * 0.34f, cy + width * 0.46f)
+                close()
+            }
+            paint.style = Paint.Style.FILL
+            paint.color = ColorUtils.setAlphaComponent(color, (alpha * 105f).toInt().coerceIn(0, 255))
+            paint.setShadowLayer(width * 2.4f, 0f, 0f,
+                ColorUtils.setAlphaComponent(color, (alpha * 220f).toInt().coerceIn(0, 255)))
+            canvas.drawPath(shard, paint)
+            paint.clearShadowLayer()
+            paint.color = ColorUtils.setAlphaComponent(warmEdge, (alpha * 225f).toInt().coerceIn(0, 255))
+            canvas.drawPath(shard, paint)
+
+            // Uneven side branches make the growth look crystalline rather than radial rays.
+            paint.style = Paint.Style.STROKE
+            paint.strokeCap = Paint.Cap.SQUARE
+            paint.strokeWidth = max(0.8f, width * 0.28f)
+            paint.color = ColorUtils.setAlphaComponent(Color.WHITE, (alpha * 210f).toInt().coerceIn(0, 255))
+            val branch = Path().apply {
+                moveTo(cx + start + length * 0.38f, cy)
+                lineTo(cx + start + length * 0.52f, cy - width * 1.35f)
+                lineTo(cx + start + length * 0.77f, cy - width * 1.62f)
+                moveTo(cx + start + length * 0.62f, cy + width * 0.12f)
+                lineTo(cx + start + length * 0.75f, cy + width * 0.9f)
+                lineTo(cx + start + length * 0.91f, cy + width * 1.12f)
+            }
+            canvas.drawPath(branch, paint)
+            paint.strokeWidth = max(0.6f, width * 0.13f)
+            paint.color = ColorUtils.setAlphaComponent(Color.WHITE, (alpha * 150f).toInt().coerceIn(0, 255))
+            canvas.drawLine(cx + start + length * 0.14f, cy - width * 0.12f,
+                cx + start + length * 0.78f, cy + width * 0.12f, paint)
+            canvas.restore()
+        }
+        paint.style = Paint.Style.STROKE
+        paint.strokeCap = Paint.Cap.ROUND
     }
 
     private fun drawSweepTrail(canvas: Canvas, radius: Float, color: Int, alpha: Float) {
@@ -306,6 +400,10 @@ class RingView(context: Context) : View(context) {
 
     private fun drawBlendedLayer(canvas: Canvas, radius: Float, baseColor: Int, alpha: Float, ringIndex: Int) {
         val blended = if (nestedColors.size > 1) segmentColors.map { ColorUtils.blendARGB(it, baseColor, 0.35f) } else segmentColors
+        if (visualStyle == RingStyle.TUNGSTEN) {
+            drawTungstenArc(canvas, radius, -90f, 360f, blended.firstOrNull() ?: baseColor, alpha)
+            return
+        }
         val colors = (blended.map { it or (0xFF shl 24) } + blended.first()).toIntArray()
         paint.style = Paint.Style.STROKE
         paint.strokeWidth = if (visualStyle == RingStyle.NEON) thicknessPx * 0.82f else thicknessPx
