@@ -44,10 +44,11 @@ class RingAccessibilityService : AccessibilityService() {
     // not to the user. Consume it so the persistent overlay remains visible.
     @Volatile private var ignoreNextScreenOn = false
     @Volatile private var persistentBlackSessionActive = false
+    @Volatile private var blackNotificationSessionActive = false
     @Volatile private var userWakePending = false
 
-    /** True only while our own black persistent overlay, rather than a normal keyguard, is visible. */
-    fun hasPersistentBlackSession(): Boolean = persistentBlackSessionActive && !userWakePending
+    /** True only while our own black notification canvas, rather than a normal keyguard, is visible. */
+    fun hasBlackNotificationSession(): Boolean = blackNotificationSessionActive && !userWakePending
 
     private val hideRunnable = Runnable { finishRingAnimation() }
     private val screenOffReceiver = object : BroadcastReceiver() {
@@ -172,7 +173,7 @@ class RingAccessibilityService : AccessibilityService() {
     fun updateNotificationColors(colors: List<Int>) {
         handler.post {
             val view = ringView ?: return@post
-            if (!persistentBlackSessionActive || userWakePending) return@post
+            if (!blackNotificationSessionActive || userWakePending) return@post
             when (colors.size) {
                 1 -> {
                     val settings = RingSettings(this)
@@ -210,13 +211,13 @@ class RingAccessibilityService : AccessibilityService() {
             val display = (getSystemService(DISPLAY_SERVICE) as DisplayManager)
                 .getDisplay(Display.DEFAULT_DISPLAY)
             val screenWasOff = display?.state?.let { it == Display.STATE_OFF } ?: !powerManager.isInteractive
-            val updatingPersistent = !preview && persistentBlackSessionActive &&
-                !userWakePending && persistentUntilUnlock && ringView != null
+            val updatingBlackSession = !preview && blackNotificationSessionActive &&
+                !userWakePending && ringView != null
             val keyguardLocked = (getSystemService(KEYGUARD_SERVICE) as android.app.KeyguardManager).isKeyguardLocked
 
             // Re-check at display time: queued notifications must not appear after
             // unlock, and must never cover an already-visible lock screen.
-            if (!preview && (!keyguardLocked || (!screenWasOff && !updatingPersistent))) return@postGuarded
+            if (!preview && (!keyguardLocked || (!screenWasOff && !updatingBlackSession))) return@postGuarded
 
             // A settings preview is only shown while the app is visible.
             if (preview && screenWasOff) return@postGuarded
@@ -227,8 +228,9 @@ class RingAccessibilityService : AccessibilityService() {
             persistentUntilUnlock = !preview && keepUntilUnlock && keyguardLocked
             // Keep the OLED backing for both timed and persistent notifications
             // while the display is being woken from its off state.
-            if (!preview && (screenWasOff || updatingPersistent)) keepBlackUntilScreenOff = true
+            if (!preview && (screenWasOff || updatingBlackSession)) keepBlackUntilScreenOff = true
             persistentBlackSessionActive = !preview && persistentUntilUnlock && keepBlackUntilScreenOff
+            blackNotificationSessionActive = !preview && keepBlackUntilScreenOff
             userWakePending = false
             // acquireWake() below causes the initial SCREEN_ON. Do not mistake it
             // for the user's later action to reveal the actual lock screen.
@@ -348,6 +350,7 @@ class RingAccessibilityService : AccessibilityService() {
             keepBlackUntilScreenOff = false
             persistentUntilUnlock = false
             persistentBlackSessionActive = false
+            blackNotificationSessionActive = false
             userWakePending = false
             ignoreNextScreenOn = false
         }
