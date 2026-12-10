@@ -26,6 +26,7 @@ data class RingRequest(
     val sourcePackage: String?,
     val keepUntilUnlock: Boolean,
     val blinkCycleMs: Long,
+    val notificationColors: List<Int> = emptyList(),
     val createdAt: Long = SystemClock.elapsedRealtime()
 )
 
@@ -82,7 +83,7 @@ class RingAccessibilityService : AccessibilityService() {
             registerReceiver(screenOffReceiver, filter)
         }
         screenOffReceiverRegistered = true
-        takePending()?.let { showRing(it.color, it.sourcePackage, it.keepUntilUnlock, it.blinkCycleMs) }
+        takePending()?.let { showRing(it.color, it.sourcePackage, it.keepUntilUnlock, it.blinkCycleMs, it.notificationColors) }
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
@@ -128,14 +129,16 @@ class RingAccessibilityService : AccessibilityService() {
         color: Int,
         sourcePackage: String? = null,
         keepUntilUnlock: Boolean = false,
-        blinkCycleMs: Long = 0L
+        blinkCycleMs: Long = 0L,
+        notificationColors: List<Int> = emptyList()
     ) {
         showOverlay(
             color = color,
             sourcePackage = sourcePackage,
             preview = false,
             keepUntilUnlock = keepUntilUnlock,
-            blinkCycleMs = blinkCycleMs
+            blinkCycleMs = blinkCycleMs,
+            notificationColors = notificationColors
         )
     }
 
@@ -161,7 +164,8 @@ class RingAccessibilityService : AccessibilityService() {
         sourcePackage: String?,
         preview: Boolean,
         keepUntilUnlock: Boolean = false,
-        blinkCycleMs: Long = 0L
+        blinkCycleMs: Long = 0L,
+        notificationColors: List<Int> = emptyList()
     ) {
         postGuarded {
             if (!::wm.isInitialized) return@postGuarded
@@ -170,12 +174,11 @@ class RingAccessibilityService : AccessibilityService() {
             val screenWasOff = !powerManager.isInteractive
             val keyguardLocked = (getSystemService(KEYGUARD_SERVICE) as android.app.KeyguardManager).isKeyguardLocked
 
-            // Re-check at display time as well: a queued notification must not appear
-            // after the user has already unlocked the device.
-            if (!preview && !keyguardLocked) return@postGuarded
+            // Re-check at display time: queued notifications must not appear after
+            // unlock, and must never cover an already-visible lock screen.
+            if (!preview && (!keyguardLocked || !screenWasOff)) return@postGuarded
 
-            // A settings preview is only shown while the app is visible. A real
-            // notification wakes the display, but does not keep it awake indefinitely.
+            // A settings preview is only shown while the app is visible.
             if (preview && screenWasOff) return@postGuarded
             // A new notification starts a fresh overlay session; do not carry
             // a stale black-screen state over from the previous ring.
@@ -203,11 +206,13 @@ class RingAccessibilityService : AccessibilityService() {
                 visualStyle = settings.visualStyle
                 thicknessPx = settings.thicknessDp * dm.density
                 gapPx = settings.gapDp * dm.density
-                segmentCount = settings.segmentCount
-                segmentColors = if (settings.segmentCount > 1) {
+                val appColors = notificationColors.distinct().take(5)
+                val useAppSplit = appColors.size >= 2
+                segmentCount = if (useAppSplit) appColors.size else settings.segmentCount
+                segmentColors = if (useAppSplit) appColors else if (settings.segmentCount > 1) {
                     (0 until settings.segmentCount).map { settings.segmentColor(it) }
                 } else emptyList()
-                blendSegments = settings.blendSegments
+                blendSegments = if (useAppSplit) false else settings.blendSegments
                 nestedColors = if (settings.nestedRingCount > 1) {
                     (0 until settings.nestedRingCount).map { settings.nestedColor(it) }
                 } else emptyList()
@@ -225,12 +230,19 @@ class RingAccessibilityService : AccessibilityService() {
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                     WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
                     WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+                    (if (persistentUntilUnlock && keepBlackUntilScreenOff)
+                        WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON else 0),
                 PixelFormat.TRANSLUCENT
             ).apply {
                 gravity = Gravity.TOP or Gravity.START
                 layoutInDisplayCutoutMode =
                     WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                if (persistentUntilUnlock && keepBlackUntilScreenOff) {
+                    // Keep the black OLED canvas awake at the lowest window brightness.
+                    // This is an app-level AOD-like fallback, not hardware Doze/AOD.
+                    screenBrightness = 0.01f
+                }
             }
 
             try {
@@ -318,7 +330,7 @@ class RingAccessibilityService : AccessibilityService() {
         fun dispatch(request: RingRequest) {
             val service = instance
             if (service != null) {
-                service.showRing(request.color, request.sourcePackage, request.keepUntilUnlock, request.blinkCycleMs)
+                service.showRing(request.color, request.sourcePackage, request.keepUntilUnlock, request.blinkCycleMs, request.notificationColors)
             } else {
                 pending = request
                 Log.w(TAG, "Accessibility service not connected; ring queued")
