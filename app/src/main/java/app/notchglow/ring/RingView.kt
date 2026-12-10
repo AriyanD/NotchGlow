@@ -20,7 +20,8 @@ import kotlin.math.sin
 
 class RingView(context: Context) : View(context) {
     var ringColor: Int = Color.CYAN
-    var ringStyle: RingStyle = RingStyle.GLASS
+    var motionStyle: RingStyle = RingStyle.SOLID
+    var visualStyle: RingStyle = RingStyle.GLASS
     var thicknessPx: Float = 8f
     var gapPx: Float = 8f
     var segmentCount: Int = 1
@@ -157,11 +158,9 @@ class RingView(context: Context) : View(context) {
         for (ringIndex in 0 until count) {
             val radius = r + gapPx + thicknessPx / 2f + ringIndex * (thicknessPx + gapPx * 0.85f)
             oval.set(cx - radius, cy - radius, cx + radius, cy + radius)
-            val alpha = if (previewMode) 1f else when (ringStyle) {
-                RingStyle.PULSE -> env * (0.25f + 0.75f * breath)
-                RingStyle.SOFT -> env * 0.72f
-                else -> env
-            }
+            var alpha = if (previewMode) 1f else env
+            if (!previewMode && motionStyle == RingStyle.PULSE) alpha *= 0.25f + 0.75f * breath
+            if (!previewMode && visualStyle == RingStyle.SOFT) alpha *= 0.72f
             val baseColor = if (nestedColors.isNotEmpty()) nestedColors[ringIndex] else ringColor
             drawLayer(canvas, radius, baseColor, alpha, ringIndex)
         }
@@ -186,7 +185,7 @@ class RingView(context: Context) : View(context) {
         val segmentSweep = (360f / segments) - gapAngle
         for (i in 0 until segments) {
             val start = -90f + i * 360f / segments + gapAngle / 2f
-            val sweep = when (ringStyle) {
+            val sweep = when (motionStyle) {
                 RingStyle.SWEEP -> if (previewMode) segmentSweep else min(segmentSweep, segmentSweep * (0.12f + 0.88f * t))
                 else -> segmentSweep
             }
@@ -194,7 +193,7 @@ class RingView(context: Context) : View(context) {
                 val chosen = segmentColors[i % segmentColors.size]
                 if (nestedColors.size > 1) ColorUtils.blendARGB(chosen, color, 0.35f) else chosen
             } else color
-            when (ringStyle) {
+            when (visualStyle) {
                 RingStyle.GLASS -> {
                     paint.style = Paint.Style.STROKE
                     paint.strokeWidth = thicknessPx * 1.18f
@@ -246,7 +245,7 @@ class RingView(context: Context) : View(context) {
                     paint.color = ColorUtils.setAlphaComponent(Color.WHITE, (alpha * 205).toInt().coerceIn(0,255))
                     canvas.drawArc(oval, start + 1f, max(0f, sweep - 2f), false, paint)
                 }
-                RingStyle.PULSE, RingStyle.SOLID, RingStyle.SWEEP -> {
+                else -> {
                     paint.strokeWidth = thicknessPx
                     paint.color = ColorUtils.setAlphaComponent(segmentColor, (alpha * 255).toInt().coerceIn(0,255))
                     paint.setShadowLayer(thicknessPx * 2f, 0f, 0f, ColorUtils.setAlphaComponent(segmentColor, (alpha * 255).toInt().coerceIn(0, 255)))
@@ -261,7 +260,7 @@ class RingView(context: Context) : View(context) {
         val blended = if (nestedColors.size > 1) segmentColors.map { ColorUtils.blendARGB(it, baseColor, 0.35f) } else segmentColors
         val colors = (blended.map { it or (0xFF shl 24) } + blended.first()).toIntArray()
         paint.style = Paint.Style.STROKE
-        paint.strokeWidth = when (ringStyle) {
+        paint.strokeWidth = when (visualStyle) {
             RingStyle.GLASS -> thicknessPx * 0.82f
             RingStyle.FROSTED_GLASS -> thicknessPx * 1.55f
             else -> thicknessPx
@@ -270,7 +269,7 @@ class RingView(context: Context) : View(context) {
         paint.color = Color.WHITE
         paint.alpha = (alpha * 255).toInt().coerceIn(0, 255)
         val glowColor = blended.first()
-        val blur = when (ringStyle) {
+        val blur = when (visualStyle) {
             RingStyle.NEON -> thicknessPx * 4f
             RingStyle.SOFT, RingStyle.FROSTED_GLASS -> thicknessPx * 5f
             RingStyle.PRISM -> thicknessPx * 3f
@@ -281,7 +280,7 @@ class RingView(context: Context) : View(context) {
         canvas.drawArc(oval, -90f, 360f, false, paint)
         paint.shader = null
         paint.clearShadowLayer()
-        if (ringStyle == RingStyle.GLASS || ringStyle == RingStyle.FROSTED_GLASS) {
+        if (visualStyle == RingStyle.GLASS || visualStyle == RingStyle.FROSTED_GLASS) {
             paint.strokeWidth = max(1f, thicknessPx * 0.22f)
             paint.color = ColorUtils.setAlphaComponent(Color.WHITE, (alpha * 155).toInt().coerceIn(0,255))
             canvas.drawArc(oval, 0f, 360f, false, paint)
