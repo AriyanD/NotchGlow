@@ -139,7 +139,7 @@ fun MainScreen(settings: RingSettings) {
                         )
                         PermissionRow(
                             "Notification access",
-                            "Required. Lets NotchGlow know which app posted a notification so it can show that app's ring and icon. It does not read message contents.",
+                            "Required. Lets NotchGlow receive notification data. The app code uses the source app, notification color and status flags; it does not inspect message text. Android's notification-access permission itself can expose notification contents to the service.",
                             if (notifOk) "Enabled" else "Required",
                             "Open settings"
                         ) { Permissions.openNotificationListenerSettings(ctx) }
