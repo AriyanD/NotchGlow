@@ -43,7 +43,6 @@ class RingAccessibilityService : AccessibilityService() {
     // The first SCREEN_ON after a notification wake belongs to our own wake lock,
     // not to the user. Consume it so the persistent overlay remains visible.
     @Volatile private var ignoreNextScreenOn = false
-    @Volatile private var persistentBlackSessionActive = false
     @Volatile private var blackNotificationSessionActive = false
     @Volatile private var userWakePending = false
 
@@ -229,7 +228,6 @@ class RingAccessibilityService : AccessibilityService() {
             // Keep the OLED backing for both timed and persistent notifications
             // while the display is being woken from its off state.
             if (!preview && (screenWasOff || updatingBlackSession)) keepBlackUntilScreenOff = true
-            persistentBlackSessionActive = !preview && persistentUntilUnlock && keepBlackUntilScreenOff
             blackNotificationSessionActive = !preview && keepBlackUntilScreenOff
             userWakePending = false
             // acquireWake() below causes the initial SCREEN_ON. Do not mistake it
@@ -349,7 +347,6 @@ class RingAccessibilityService : AccessibilityService() {
         if (clearBlackSession) {
             keepBlackUntilScreenOff = false
             persistentUntilUnlock = false
-            persistentBlackSessionActive = false
             blackNotificationSessionActive = false
             userWakePending = false
             ignoreNextScreenOn = false
