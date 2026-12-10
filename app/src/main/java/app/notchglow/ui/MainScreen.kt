@@ -84,6 +84,7 @@ import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
 private data class AppInfo(val pkg: String, val label: String)
+private enum class MainTab { NOTCH_GLOW, PIXEL_ART, ABOUT_APP }
 private val palette = listOf(
     "#FF1744", "#FF9100", "#FFEA00", "#00E676", "#00E5FF", "#2979FF",
     "#651FFF", "#D500F9", "#F50057", "#FFFFFF", "#25D366", "#0088CC"
@@ -118,10 +119,15 @@ fun MainScreen(settings: RingSettings) {
         }
     }
 
-    LaunchedEffect(appResumed, a11yOk) {
+    LaunchedEffect(appResumed, a11yOk, selectedTab, settings.pixelArtMode) {
         if (appResumed && a11yOk) {
             delay(1200)
             a11yRunning = RingAccessibilityService.instance != null
+            if (selectedTab == MainTab.NOTCH_GLOW && settings.pixelArtMode == PixelArtMode.OFF) {
+                RingAccessibilityService.instance?.showPreviewRing(defaultColor)
+            } else {
+                RingAccessibilityService.instance?.hidePreviewRing()
+            }
         }
     }
 
@@ -150,6 +156,7 @@ fun MainScreen(settings: RingSettings) {
     var splitNotificationColors by remember { mutableStateOf(settings.splitNotificationColors) }
     var permissionsExpanded by remember { mutableStateOf(settings.permissionsExpanded) }
     var serviceHelpExpanded by remember { mutableStateOf(settings.serviceHelpExpanded) }
+    var selectedTab by remember { mutableStateOf(MainTab.NOTCH_GLOW) }
 
     val apps by produceState(emptyList<AppInfo>()) {
         value = withContext(Dispatchers.Default) { loadApps(ctx) }
@@ -178,12 +185,27 @@ fun MainScreen(settings: RingSettings) {
         onDispose { RingAccessibilityService.instance?.hidePreviewRing() }
     }
 
-    Scaffold { padding ->
-        LazyColumn(
-            contentPadding = padding,
-            modifier = Modifier.padding(horizontal = 16.dp).imePadding(),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
+    Scaffold(
+        bottomBar = {
+            NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+                NavigationBarItem(selected = selectedTab == MainTab.NOTCH_GLOW,
+                    onClick = { selectedTab = MainTab.NOTCH_GLOW },
+                    icon = { Text("◉") }, label = { Text("Notch Glow") })
+                NavigationBarItem(selected = selectedTab == MainTab.PIXEL_ART,
+                    onClick = { selectedTab = MainTab.PIXEL_ART },
+                    icon = { Text("▦") }, label = { Text("Pixel Art") })
+                NavigationBarItem(selected = selectedTab == MainTab.ABOUT_APP,
+                    onClick = { selectedTab = MainTab.ABOUT_APP },
+                    icon = { Text("ⓘ") }, label = { Text("About app") })
+            }
+        }
+    ) { padding ->
+        when (selectedTab) {
+            MainTab.NOTCH_GLOW -> LazyColumn(
+                contentPadding = padding,
+                modifier = Modifier.padding(horizontal = 16.dp).imePadding(),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
             item {
                 Text("NotchGlow", style = MaterialTheme.typography.headlineMedium,
                     modifier = Modifier.padding(top = 16.dp))
@@ -456,6 +478,8 @@ fun MainScreen(settings: RingSettings) {
                 val appOn = remember(app.pkg, refresh) { settings.isAppEnabled(app.pkg) }
                 AppRow(app, color, appOn) { dialogApp = app }
             }
+            MainTab.PIXEL_ART -> PixelArtScreen(settings, Modifier.padding(padding))
+            MainTab.ABOUT_APP -> AboutAppScreen(Modifier.padding(padding))
         }
     }
 
