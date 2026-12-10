@@ -12,6 +12,9 @@ import app.notchglow.data.RingSettings
 import app.notchglow.util.ServiceHealth
 
 class RingNotificationListener : NotificationListenerService() {
+    private data class ActiveNotificationColor(val packageName: String, val color: Int)
+    private val activeColorNotifications = LinkedHashMap<String, ActiveNotificationColor>()
+
     private val recentlyRung = object : LinkedHashMap<String, Long>(64, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Long>?): Boolean = size > 64
     }
@@ -37,6 +40,11 @@ class RingNotificationListener : NotificationListenerService() {
         }
     }
 
+    override fun onNotificationRemoved(sbn: StatusBarNotification, reason: Int) {
+        activeColorNotifications.remove(sbn.key)
+        super.onNotificationRemoved(sbn, reason)
+    }
+
     private fun handle(sbn: StatusBarNotification) {
         val settings = RingSettings(this)
         if (!settings.enabled) return
@@ -44,6 +52,11 @@ class RingNotificationListener : NotificationListenerService() {
         if (pkg == packageName || !settings.isAppEnabled(pkg)) return
         val keyguard = getSystemService(KEYGUARD_SERVICE) as KeyguardManager
         if (!keyguard.isKeyguardLocked) return
+        // Never replace a visible lock screen with the black ring surface. The
+        // black-screen experience is reserved for notifications received while
+        // the display is genuinely non-interactive.
+        val power = getSystemService(POWER_SERVICE) as android.os.PowerManager
+        if (power.isInteractive) return
         val notification = sbn.notification ?: return
         if (notification.flags and Notification.FLAG_ONGOING_EVENT != 0) return
         if (notification.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
@@ -51,12 +64,26 @@ class RingNotificationListener : NotificationListenerService() {
         val sender = runCatching { extractSenderName(notification) }.getOrNull()
         if (isDuplicate(sbn, sender)) return
         val color = settings.resolveColor(pkg, notification.color, sender)
+        val notificationColors = if (settings.splitNotificationColors) {
+            activeColorNotifications[sbn.key] = ActiveNotificationColor(pkg, color)
+            while (activeColorNotifications.size > 32) {
+                activeColorNotifications.remove(activeColorNotifications.keys.first())
+            }
+            activeColorNotifications.values
+                .distinctBy { it.packageName }
+                .takeLast(5)
+                .map { it.color }
+        } else {
+            activeColorNotifications.clear()
+            emptyList()
+        }
         RingAccessibilityService.dispatch(
             RingRequest(
                 color = color,
                 sourcePackage = pkg,
                 keepUntilUnlock = settings.keepUntilUnlock,
-                blinkCycleMs = if (settings.blinkWhileLocked) settings.blinkCycleSeconds * 1000L else 0L
+                blinkCycleMs = if (settings.blinkWhileLocked) settings.blinkCycleSeconds * 1000L else 0L,
+                notificationColors = notificationColors
             )
         )
     }
