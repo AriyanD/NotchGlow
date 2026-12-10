@@ -46,7 +46,11 @@ class RingView(context: Context) : View(context) {
     private val iconPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val iconPath = Path()
 
-    override fun onAttachedToWindow() { super.onAttachedToWindow(); requestApplyInsets() }
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        rootWindowInsets?.let { locateCutout(it) }
+        requestApplyInsets()
+    }
     override fun onApplyWindowInsets(insets: WindowInsets): WindowInsets {
         locateCutout(insets)
         invalidate()
