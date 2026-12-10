@@ -678,8 +678,9 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
         locked = false
     }
 
+    val pixelScrollState = rememberScrollState()
     Column(
-        modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        modifier.fillMaxSize().verticalScroll(pixelScrollState).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text("Pixel Art", style = MaterialTheme.typography.headlineMedium)
@@ -893,67 +894,117 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
 
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("App and contact assignments", style = MaterialTheme.typography.titleMedium)
-                Text("Choose a saved design for an app. A contact-specific design overrides that app's design.",
+                Text("Apps and contact assignments", style = MaterialTheme.typography.titleMedium)
+                Text("Choose an app to configure its Pixel Art design and contact-specific overrides.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                var appMenu by remember { mutableStateOf(false) }
-                val currentApp = apps.firstOrNull { it.pkg == selectedApp } ?: apps.firstOrNull()
-                Box {
-                    TextButton(onClick = { appMenu = true }) { Text(currentApp?.label ?: "Choose app") }
-                    androidx.compose.material3.DropdownMenu(expanded = appMenu, onDismissRequest = { appMenu = false }) {
-                        apps.forEach { app ->
-                            androidx.compose.material3.DropdownMenuItem(text = { Text(app.label) }, onClick = {
-                                selectedApp = app.pkg
-                                appMenu = false
-                                assignmentRefresh++
-                            })
-                        }
-                    }
+                OutlinedTextField(
+                    value = pixelAppSearch,
+                    onValueChange = { pixelAppSearch = it },
+                    placeholder = { Text("Search apps", color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.62f)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                val matchingApps = apps.filter {
+                    it.label.contains(pixelAppSearch, ignoreCase = true) ||
+                        it.pkg.contains(pixelAppSearch, ignoreCase = true)
                 }
-                if (currentApp != null) {
-                    val appDesign = remember(currentApp.pkg, assignmentRefresh) { settings.appPixelArtDesign(currentApp.pkg) }
-                    PixelArtDesignDropdown("Design for this app", designs, appDesign) {
-                        settings.setAppPixelArtDesign(currentApp.pkg, it)
-                        assignmentRefresh++
-                    }
-                    val contacts = settings.contactNames(currentApp.pkg)
-                    if (contacts.isNotEmpty()) {
-                        Text("Contact overrides", style = MaterialTheme.typography.titleSmall)
-                        contacts.forEach { contact ->
-                            val contactDesign = remember(currentApp.pkg, contact, assignmentRefresh) {
-                                settings.contactPixelArtDesign(currentApp.pkg, contact)
-                            }
-                            PixelArtDesignDropdown(contact, designs, contactDesign) {
-                                settings.setContactPixelArtDesign(currentApp.pkg, contact, it)
-                                assignmentRefresh++
-                            }
+                Column(
+                    Modifier.fillMaxWidth().heightIn(max = 340.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(1.dp)
+                ) {
+                    matchingApps.forEach { app ->
+                        AppRow(app, null, settings.isAppPixelArtEnabled(app.pkg), compact = true) {
+                            dialogPixelApp = app
                         }
                     }
-                    Text("Add or assign a contact", style = MaterialTheme.typography.titleSmall)
-                    OutlinedTextField(
-                        value = newContactName,
-                        onValueChange = { newContactName = it },
-                        label = { Text("Contact or sender name") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    PixelArtDesignDropdown("Pixel Art for this contact", designs, newContactDesignId) {
-                        newContactDesignId = it
+                    if (matchingApps.isEmpty()) {
+                        Text("No matching apps", style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(vertical = 12.dp))
                     }
-                    Button(
-                        onClick = {
-                            if (newContactName.isNotBlank() && newContactDesignId != null) {
-                                settings.setContactPixelArtDesign(currentApp.pkg, newContactName, newContactDesignId)
-                                newContactName = ""
-                                assignmentRefresh++
-                            }
-                        },
-                        enabled = newContactName.isNotBlank() && newContactDesignId != null
-                    ) { Text("Save contact assignment") }
                 }
             }
         }
         Spacer(Modifier.height(8.dp))
+    }
+
+    dialogPixelApp?.let { app ->
+        var appEnabled by remember(app.pkg, assignmentRefresh) {
+            mutableStateOf(settings.isAppPixelArtEnabled(app.pkg))
+        }
+        var appDesignId by remember(app.pkg, assignmentRefresh) {
+            mutableStateOf(settings.appPixelArtDesign(app.pkg))
+        }
+        var contactName by remember(app.pkg) { mutableStateOf("") }
+        var newContactDesignId by remember(app.pkg, assignmentRefresh) {
+            mutableStateOf(settings.appPixelArtDesign(app.pkg) ?: settings.selectedPixelArtDesignId)
+        }
+        val contactNames = remember(app.pkg, assignmentRefresh) { settings.contactNames(app.pkg) }
+        AlertDialog(
+            onDismissRequest = { dialogPixelApp = null; assignmentRefresh++ },
+            containerColor = Color(0xFF292929),
+            title = { Text(app.label) },
+            text = {
+                Column(
+                    Modifier.fillMaxWidth().heightIn(max = 600.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    SwitchRow("Show Pixel Art for this app", appEnabled) {
+                        appEnabled = it
+                        settings.setAppPixelArtEnabled(app.pkg, it)
+                    }
+                    PixelArtDesignDropdown("Design for this app", designs, appDesignId) {
+                        appDesignId = it
+                        settings.setAppPixelArtDesign(app.pkg, it)
+                    }
+                    Text("Contact-specific Pixel Art", style = MaterialTheme.typography.titleSmall)
+                    Text("A contact design overrides the app's selected design.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    contactNames.forEach { contact ->
+                        var contactEnabled by remember(app.pkg, contact, assignmentRefresh) {
+                            mutableStateOf(settings.isContactPixelArtEnabled(app.pkg, contact))
+                        }
+                        var contactDesignId by remember(app.pkg, contact, assignmentRefresh) {
+                            mutableStateOf(settings.contactPixelArtDesign(app.pkg, contact))
+                        }
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            SwitchRow("Show Pixel Art for $contact", contactEnabled) {
+                                contactEnabled = it
+                                settings.setContactPixelArtEnabled(app.pkg, contact, it)
+                            }
+                            PixelArtDesignDropdown(contact, designs, contactDesignId) {
+                                contactDesignId = it
+                                settings.setContactPixelArtDesign(app.pkg, contact, it)
+                            }
+                        }
+                    }
+                    OutlinedTextField(
+                        value = contactName,
+                        onValueChange = { contactName = it },
+                        placeholder = { Text("Contact or sender name") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    PixelArtDesignDropdown("Design for new contact", designs, newContactDesignId) {
+                        newContactDesignId = it
+                    }
+                    Button(
+                        onClick = {
+                            if (contactName.isNotBlank()) {
+                                settings.setContactPixelArtDesign(app.pkg, contactName, newContactDesignId)
+                                settings.setContactPixelArtEnabled(app.pkg, contactName, true)
+                                contactName = ""
+                                assignmentRefresh++
+                            }
+                        },
+                        enabled = contactName.isNotBlank()
+                    ) { Text("Save contact assignment") }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { dialogPixelApp = null; assignmentRefresh++ }) { Text("Done") }
+            }
+        )
     }
 
     deleteDesign?.let { id ->
