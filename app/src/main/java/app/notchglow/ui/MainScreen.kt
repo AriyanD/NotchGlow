@@ -176,7 +176,7 @@ fun MainScreen(settings: RingSettings) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("General", style = MaterialTheme.typography.titleMedium)
                         SwitchRow("Enable notification rings", enabled) { enabled = it; settings.enabled = it }
-                        SwitchRow("Show source app icon inside the ring", showIcon) { showIcon = it; settings.showAppIcon = it }
+                        SwitchRow("Show source app icon below the ring", showIcon) { showIcon = it; settings.showAppIcon = it }
                         SwitchRow("Wake screen (black background)", wake) { wake = it; settings.wakeScreen = it }
                         SwitchRow("Use notification app's accent color", useNotifColor) {
                             useNotifColor = it; settings.useNotificationColor = it
