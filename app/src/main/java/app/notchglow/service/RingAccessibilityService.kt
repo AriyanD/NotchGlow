@@ -213,7 +213,7 @@ class RingAccessibilityService : AccessibilityService() {
                 if (preview) {
                     view.setPreview()
                 } else if (persistentUntilUnlock) {
-                    if (blinkCycleMs > 0L) view.startPersistentBlink(blinkCycleMs) else view.setPreview()
+                    view.startPersistentMotion(blinkCycleMs)
                 } else {
                     view.start(settings.durationMs.toLong())
                     handler.postDelayed(hideRunnable, settings.durationMs.toLong())
