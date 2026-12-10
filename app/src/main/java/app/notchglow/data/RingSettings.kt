@@ -7,14 +7,6 @@ import app.notchglow.ring.RingStyle
 class RingSettings(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("notchglow", Context.MODE_PRIVATE)
 
-    init {
-        // Older builds defaulted to waking the display for every notification.
-        // Migrate existing installs to the safer opt-in behavior exactly once.
-        if (prefs.getInt("wake_screen_migration", 0) < 1) {
-            prefs.edit().putBoolean("wake_screen", false).putInt("wake_screen_migration", 1).apply()
-        }
-    }
-
     var enabled: Boolean
         get() = prefs.getBoolean("enabled", true)
         set(v) { prefs.edit().putBoolean("enabled", v).apply() }
@@ -30,9 +22,6 @@ class RingSettings(context: Context) {
     var style: RingStyle
         get() = runCatching { RingStyle.valueOf(prefs.getString("style", null)!!) }.getOrDefault(RingStyle.GLASS)
         set(v) { prefs.edit().putString("style", v.name).apply() }
-    var wakeScreen: Boolean
-        get() = prefs.getBoolean("wake_screen", false)
-        set(v) { prefs.edit().putBoolean("wake_screen", v).apply() }
     var defaultColor: Int
         get() = prefs.getInt("default_color", Color.parseColor("#00E5FF"))
         set(v) { prefs.edit().putInt("default_color", v).apply() }
