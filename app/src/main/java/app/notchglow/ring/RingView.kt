@@ -8,6 +8,8 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
+import android.graphics.RadialGradient
+import android.graphics.Shader
 import android.graphics.SweepGradient
 import android.view.View
 import android.view.WindowInsets
@@ -34,6 +36,11 @@ class RingView(context: Context) : View(context) {
     var manualCenterX: Float? = null
     var manualCenterY: Float? = null
     var manualRadiusPx: Float? = null
+    var pixelArtEnabled: Boolean = false
+    var showRingEffect: Boolean = true
+    var pixelArtRows: Int = 20
+    var pixelArtColumns: Int = 9
+    var pixelArtColors: List<Int> = emptyList()
 
     private var cx = 0f
     private var cy = 0f
@@ -200,9 +207,11 @@ class RingView(context: Context) : View(context) {
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        if (r <= 0f) return
+        if (r <= 0f && !pixelArtEnabled) return
         val env = envelope(t) * blinkAlpha
         val pulse = heartbeat(t)
+        if (pixelArtEnabled) drawPixelArt(canvas, env)
+        if (!showRingEffect) return
         if (visualStyle == RingStyle.ELECTRIC) {
             drawElectric(canvas, env * if (motionStyle == RingStyle.PULSE) pulse else 1f)
         } else if (visualStyle == RingStyle.CRYSTAL) {
@@ -220,6 +229,73 @@ class RingView(context: Context) : View(context) {
             }
         }
         if (showIcon) drawAppIcon(canvas)
+    }
+
+    private fun drawPixelArt(canvas: Canvas, alpha: Float) {
+        val rows = pixelArtRows.coerceIn(6, 40)
+        val columns = pixelArtColumns.coerceIn(3, 24)
+        if (pixelArtColors.isEmpty()) return
+        val dm = resources.displayMetrics
+        val gridHeight = min(height * 0.68f, width * 0.90f * rows / columns)
+        val gridWidth = gridHeight * columns / rows
+        val left = (width - gridWidth) / 2f
+        val top = max(height * 0.17f, cy + r + 18f * dm.density)
+        val cellWidth = gridWidth / columns
+        val cellHeight = gridHeight / rows
+        val gap = max(1.4f * dm.density, min(cellWidth, cellHeight) * 0.075f)
+        val radius = min(cellWidth, cellHeight) * 0.16f
+        val cellPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        for (row in 0 until rows) {
+            for (column in 0 until columns) {
+                val index = row * columns + column
+                val color = pixelArtColors.getOrElse(index) { 0 }
+                val x = left + column * cellWidth
+                val y = top + row * cellHeight
+                val cell = RectF(x + gap, y + gap, x + cellWidth - gap, y + cellHeight - gap)
+                cellPaint.shader = null
+                cellPaint.style = Paint.Style.FILL
+                cellPaint.color = Color.rgb(9, 10, 13)
+                cellPaint.clearShadowLayer()
+                canvas.drawRoundRect(cell, radius, radius, cellPaint)
+                if (color != 0) {
+                    val glow = RectF(cell).apply { inset(-gap * 0.55f, -gap * 0.55f) }
+                    cellPaint.color = ColorUtils.setAlphaComponent(color, (alpha * 55f).toInt().coerceIn(0, 255))
+                    cellPaint.setShadowLayer(min(cellWidth, cellHeight) * 0.48f, 0f, 0f,
+                        ColorUtils.setAlphaComponent(color, (alpha * 175f).toInt().coerceIn(0, 255)))
+                    canvas.drawRoundRect(glow, radius * 1.25f, radius * 1.25f, cellPaint)
+                    cellPaint.clearShadowLayer()
+                    val centerX = cell.centerX()
+                    val centerY = cell.centerY()
+                    val core = ColorUtils.blendARGB(color, Color.WHITE, 0.58f)
+                    cellPaint.shader = RadialGradient(
+                        centerX, centerY, max(cell.width(), cell.height()) * 0.76f,
+                        intArrayOf(
+                            ColorUtils.setAlphaComponent(Color.WHITE, (alpha * 250f).toInt().coerceIn(0, 255)),
+                            ColorUtils.setAlphaComponent(core, (alpha * 245f).toInt().coerceIn(0, 255)),
+                            ColorUtils.setAlphaComponent(color, (alpha * 225f).toInt().coerceIn(0, 255)),
+                            ColorUtils.setAlphaComponent(color, (alpha * 155f).toInt().coerceIn(0, 255))
+                        ),
+                        floatArrayOf(0f, 0.25f, 0.62f, 1f),
+                        Shader.TileMode.CLAMP
+                    )
+                    canvas.drawRoundRect(cell, radius, radius, cellPaint)
+                    cellPaint.shader = null
+                }
+                // A dark bezel and a thin upper highlight make each LED a separate physical pixel.
+                cellPaint.style = Paint.Style.STROKE
+                cellPaint.strokeWidth = max(0.7f * dm.density, gap * 0.42f)
+                cellPaint.color = ColorUtils.setAlphaComponent(Color.BLACK, (alpha * 230f).toInt().coerceIn(0, 255))
+                canvas.drawRoundRect(cell, radius, radius, cellPaint)
+                if (color != 0) {
+                    cellPaint.strokeWidth = max(0.45f * dm.density, gap * 0.22f)
+                    cellPaint.color = ColorUtils.setAlphaComponent(Color.WHITE, (alpha * 72f).toInt().coerceIn(0, 255))
+                    val inset = RectF(cell).apply { inset(gap * 0.8f, gap * 0.8f) }
+                    canvas.drawRoundRect(inset, radius * 0.7f, radius * 0.7f, cellPaint)
+                }
+            }
+        }
+        cellPaint.shader = null
+        cellPaint.clearShadowLayer()
     }
 
     private fun drawLayer(canvas: Canvas, radius: Float, color: Int, alpha: Float, ringIndex: Int) {
