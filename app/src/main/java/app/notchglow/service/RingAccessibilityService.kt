@@ -130,7 +130,7 @@ class RingAccessibilityService : AccessibilityService() {
             removeOverlay(clearBlackSession = false)
             previewActive = preview
             persistentUntilUnlock = !preview && keepUntilUnlock && keyguardLocked
-            if (!preview && screenWasOff) keepBlackUntilScreenOff = true
+            if (!preview && screenWasOff && !persistentUntilUnlock) keepBlackUntilScreenOff = true
             if (!preview && screenWasOff) {
                 acquireWake(if (persistentUntilUnlock) 2000L else settings.durationMs.toLong() + 1500L)
             }
