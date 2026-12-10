@@ -642,14 +642,17 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
         settings.pixelArtMode = next
         ServiceHealth.check(context)
     }
-    var rows by remember { mutableIntStateOf(settings.pixelArtRows) }
-    var columns by remember { mutableIntStateOf(settings.pixelArtColumns) }
+    // Restore the selected gallery item's identity when this tab is recreated.
+    // App/contact rules reference this stable ID, not a snapshot of the artwork.
+    val initialEditingDesign = remember { settings.pixelArtDesign(settings.selectedPixelArtDesignId) }
+    var rows by remember { mutableIntStateOf(initialEditingDesign?.rows ?: settings.pixelArtRows) }
+    var columns by remember { mutableIntStateOf(initialEditingDesign?.columns ?: settings.pixelArtColumns) }
     var selectedColor by remember { mutableIntStateOf(settings.pixelArtSelectedColor) }
-    var cells by remember { mutableStateOf(settings.pixelArtColors()) }
+    var cells by remember { mutableStateOf(initialEditingDesign?.colors ?: settings.pixelArtColors()) }
     var undoStack by remember { mutableStateOf<List<List<Int>>>(emptyList()) }
-    var designName by remember { mutableStateOf("") }
-    var editingId by remember { mutableStateOf<String?>(null) }
-    var locked by remember { mutableStateOf(false) }
+    var designName by remember { mutableStateOf(initialEditingDesign?.name.orEmpty()) }
+    var editingId by remember { mutableStateOf<String?>(initialEditingDesign?.id) }
+    var locked by remember { mutableStateOf(initialEditingDesign != null) }
     var designs by remember { mutableStateOf(settings.pixelArtDesigns()) }
     var deleteDesign by remember { mutableStateOf<String?>(null) }
     var pixelDuration by remember { mutableStateOf(settings.pixelArtDurationMs / 1000f) }
@@ -808,6 +811,7 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
                         settings.setPixelArtColors(cells)
                         undoStack = emptyList()
                         editingId = null
+                        settings.selectedPixelArtDesignId = null
                         designName = ""
                         locked = false
                     }) { Text("＋ New") }
