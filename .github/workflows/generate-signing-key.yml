@@ -1,0 +1,28 @@
+name: Generate stable signing key
+
+# Run once, download the debug-keystore artifact, and upload debug.keystore into app/.
+# This is a public test key only; never use it for a store release.
+on:
+  workflow_dispatch:
+
+jobs:
+  keygen:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Generate keystore
+        run: |
+          keytool -genkeypair -noprompt \
+            -keystore debug.keystore -storetype PKCS12 \
+            -storepass android -alias androiddebugkey -keypass android \
+            -dname "CN=Android Debug,O=Android,C=US" \
+            -keyalg RSA -keysize 2048 -validity 10000
+          keytool -list -keystore debug.keystore -storepass android | tail -3
+      - uses: actions/upload-artifact@v4
+        with:
+          name: debug-keystore
+          path: debug.keystore
+          retention-days: 3

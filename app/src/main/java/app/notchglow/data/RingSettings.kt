@@ -2,89 +2,174 @@ package app.notchglow.data
 
 import android.content.Context
 import android.graphics.Color
+import android.util.Base64
 import app.notchglow.ring.RingStyle
+import java.util.Locale
 
-/**
- * Thin SharedPreferences wrapper. Read from services (no UI state needed).
- * TODO: migrate to DataStore if settings grow.
- */
 class RingSettings(context: Context) {
-
-    private val prefs = context.applicationContext
-        .getSharedPreferences("notchglow", Context.MODE_PRIVATE)
+    private val prefs = context.applicationContext.getSharedPreferences("notchglow", Context.MODE_PRIVATE)
 
     var enabled: Boolean
         get() = prefs.getBoolean("enabled", true)
-        set(v) = prefs.edit().putBoolean("enabled", v).apply()
-
+        set(v) { prefs.edit().putBoolean("enabled", v).apply() }
     var durationMs: Int
         get() = prefs.getInt("duration_ms", 3000)
-        set(v) = prefs.edit().putInt("duration_ms", v).apply()
-
+        set(v) { prefs.edit().putInt("duration_ms", v).apply() }
+    var keepUntilUnlock: Boolean
+        get() = prefs.getBoolean("keep_until_unlock", true)
+        set(v) { prefs.edit().putBoolean("keep_until_unlock", v).apply() }
+    var blinkWhileLocked: Boolean
+        get() = prefs.getBoolean("blink_while_locked", true)
+        set(v) { prefs.edit().putBoolean("blink_while_locked", v).apply() }
+    var blinkCycleSeconds: Int
+        get() = prefs.getInt("blink_cycle_seconds", 2).coerceIn(1, 10)
+        set(v) { prefs.edit().putInt("blink_cycle_seconds", v.coerceIn(1, 10)).apply() }
+    var alwaysOnBrightnessPercent: Int
+        get() = prefs.getInt("always_on_brightness_percent", 5).coerceIn(1, 30)
+        set(v) { prefs.edit().putInt("always_on_brightness_percent", v.coerceIn(1, 30)).apply() }
     var thicknessDp: Float
         get() = prefs.getFloat("thickness_dp", 3f)
-        set(v) = prefs.edit().putFloat("thickness_dp", v).apply()
-
-    /** Gap between the cutout edge and the ring. */
+        set(v) { prefs.edit().putFloat("thickness_dp", v).apply() }
     var gapDp: Float
         get() = prefs.getFloat("gap_dp", 3f)
-        set(v) = prefs.edit().putFloat("gap_dp", v).apply()
+        set(v) { prefs.edit().putFloat("gap_dp", v).apply() }
+    private fun legacyStyle(): RingStyle? =
+        prefs.getString("style", null)?.let { runCatching { RingStyle.valueOf(it) }.getOrNull() }
 
-    var style: RingStyle
-        get() = runCatching { RingStyle.valueOf(prefs.getString("style", null)!!) }
-            .getOrDefault(RingStyle.PULSE)
-        set(v) = prefs.edit().putString("style", v.name).apply()
+    var motionStyle: RingStyle
+        get() = prefs.getString("motion_style", null)?.let { runCatching { RingStyle.valueOf(it) }.getOrNull() }
+            ?.takeIf { it in setOf(RingStyle.SOLID, RingStyle.PULSE, RingStyle.SWEEP) }
+            ?: legacyStyle()?.takeIf { it in setOf(RingStyle.SOLID, RingStyle.PULSE, RingStyle.SWEEP) }
+            ?: RingStyle.SOLID
+        set(v) {
+            require(v in setOf(RingStyle.SOLID, RingStyle.PULSE, RingStyle.SWEEP))
+            prefs.edit().putString("motion_style", v.name).apply()
+        }
 
-    /** If the screen is off, wake it with a black background so only the ring is visible (AMOLED). */
-    var wakeScreen: Boolean
-        get() = prefs.getBoolean("wake_screen", true)
-        set(v) = prefs.edit().putBoolean("wake_screen", v).apply()
-
+    var visualStyle: RingStyle
+        get() = prefs.getString("visual_style", null)?.let { runCatching { RingStyle.valueOf(it) }.getOrNull() }
+            ?.takeIf { it in setOf(RingStyle.NEON, RingStyle.SOFT, RingStyle.GLASS, RingStyle.FROSTED_GLASS, RingStyle.PRISM) }
+            ?: legacyStyle()?.takeIf { it in setOf(RingStyle.NEON, RingStyle.SOFT, RingStyle.GLASS, RingStyle.FROSTED_GLASS, RingStyle.PRISM) }
+            ?: RingStyle.GLASS
+        set(v) {
+            require(v in setOf(RingStyle.NEON, RingStyle.SOFT, RingStyle.GLASS, RingStyle.FROSTED_GLASS, RingStyle.PRISM))
+            prefs.edit().putString("visual_style", v.name).apply()
+        }
     var defaultColor: Int
         get() = prefs.getInt("default_color", Color.parseColor("#00E5FF"))
-        set(v) = prefs.edit().putInt("default_color", v).apply()
-
-    /** Use Notification.color (the app's accent color) when no per-app color is set. */
+        set(v) { prefs.edit().putInt("default_color", v).apply() }
     var useNotificationColor: Boolean
         get() = prefs.getBoolean("use_notification_color", true)
-        set(v) = prefs.edit().putBoolean("use_notification_color", v).apply()
+        set(v) { prefs.edit().putBoolean("use_notification_color", v).apply() }
 
-    // --- Manual cutout calibration (fallback when auto-detection is wrong) ---
+    var blendSegments: Boolean
+        get() = prefs.getBoolean("blend_segments", false)
+        set(v) { prefs.edit().putBoolean("blend_segments", v).apply() }
+
+    /** Split the ring into up to five app-colored arcs when multiple apps notify. */
+    var splitNotificationColors: Boolean
+        get() = prefs.getBoolean("split_notification_colors", true)
+        set(v) { prefs.edit().putBoolean("split_notification_colors", v).apply() }
+
     var manualCutout: Boolean
-        get() = prefs.getBoolean("manual_cutout", false)
-        set(v) = prefs.edit().putBoolean("manual_cutout", v).apply()
-
-    /** Horizontal center as a fraction of screen width (0..1). */
+        get() = true
+        set(v) { prefs.edit().putBoolean("manual_cutout", v).apply() }
     var manualXFraction: Float
         get() = prefs.getFloat("manual_x", 0.5f)
-        set(v) = prefs.edit().putFloat("manual_x", v).apply()
-
+        set(v) { prefs.edit().putFloat("manual_x", v).apply() }
     var manualYDp: Float
         get() = prefs.getFloat("manual_y_dp", 20f)
-        set(v) = prefs.edit().putFloat("manual_y_dp", v).apply()
-
+        set(v) { prefs.edit().putFloat("manual_y_dp", v).apply() }
     var manualRadiusDp: Float
         get() = prefs.getFloat("manual_radius_dp", 10f)
-        set(v) = prefs.edit().putFloat("manual_radius_dp", v).apply()
+        set(v) { prefs.edit().putFloat("manual_radius_dp", v).apply() }
 
-    // --- Per-app rules ---
-    fun appColor(pkg: String): Int? =
-        if (prefs.contains("color_$pkg")) prefs.getInt("color_$pkg", 0) else null
+    var showAppIcon: Boolean
+        get() = prefs.getBoolean("show_app_icon", true)
+        set(v) { prefs.edit().putBoolean("show_app_icon", v).apply() }
+    var segmentCount: Int
+        get() = prefs.getInt("segment_count", 1).coerceIn(1, 8)
+        set(v) { prefs.edit().putInt("segment_count", v.coerceIn(1, 8)).apply() }
+    var nestedRingCount: Int
+        get() = prefs.getInt("nested_ring_count", 1).coerceIn(1, 4)
+        set(v) { prefs.edit().putInt("nested_ring_count", v.coerceIn(1, 4)).apply() }
 
+    private val segmentDefaults = intArrayOf(
+        Color.RED, Color.rgb(255, 145, 0), Color.YELLOW, Color.GREEN,
+        Color.CYAN, Color.BLUE, Color.rgb(101, 31, 255), Color.MAGENTA
+    )
+    private val nestedDefaults = intArrayOf(Color.CYAN, Color.MAGENTA, Color.GREEN, Color.YELLOW)
+
+    fun segmentColor(index: Int): Int =
+        prefs.getInt("segment_color_$index", segmentDefaults[index.mod(segmentDefaults.size)])
+    fun setSegmentColor(index: Int, color: Int) { prefs.edit().putInt("segment_color_$index", color).apply() }
+    fun nestedColor(index: Int): Int =
+        prefs.getInt("nested_color_$index", nestedDefaults[index.mod(nestedDefaults.size)])
+    fun setNestedColor(index: Int, color: Int) { prefs.edit().putInt("nested_color_$index", color).apply() }
+
+    fun appColor(pkg: String): Int? = if (prefs.contains("color_$pkg")) prefs.getInt("color_$pkg", 0) else null
     fun setAppColor(pkg: String, color: Int?) {
-        prefs.edit().apply {
-            if (color == null) remove("color_$pkg") else putInt("color_$pkg", color)
-        }.apply()
+        prefs.edit().apply { if (color == null) remove("color_$pkg") else putInt("color_$pkg", color) }.apply()
     }
-
     fun isAppEnabled(pkg: String): Boolean = prefs.getBoolean("app_enabled_$pkg", true)
+    fun setAppEnabled(pkg: String, enabled: Boolean) { prefs.edit().putBoolean("app_enabled_$pkg", enabled).apply() }
 
-    fun setAppEnabled(pkg: String, enabled: Boolean) {
-        prefs.edit().putBoolean("app_enabled_$pkg", enabled).apply()
+    private fun normalizeContact(name: String): String = ContactNameMatcher.normalize(name)
+
+    private fun encodedContactName(name: String): String =
+        Base64.encodeToString(name.toByteArray(Charsets.UTF_8), Base64.NO_WRAP or Base64.URL_SAFE)
+
+    private fun contactKey(pkg: String, name: String): String =
+        "contact_color_${pkg}_${encodedContactName(normalizeContact(name))}"
+
+    // Existing installs stored keys using trim + lowercase only. Keep reading
+    // those keys so this matcher upgrade never discards saved contact colors.
+    private fun legacyContactKey(pkg: String, name: String): String =
+        "contact_color_${pkg}_${encodedContactName(name.trim().lowercase(Locale.ROOT))}"
+    private fun contactNamesKey(pkg: String) = "contact_names_${pkg}"
+
+    fun contactNames(pkg: String): List<String> =
+        prefs.getStringSet(contactNamesKey(pkg), emptySet()).orEmpty().toList().sortedBy { it.lowercase() }
+
+    fun contactColor(pkg: String, sender: String): Int? {
+        val currentKey = contactKey(pkg, sender)
+        if (prefs.contains(currentKey)) return prefs.getInt(currentKey, 0)
+        val legacyKey = legacyContactKey(pkg, sender)
+        return if (prefs.contains(legacyKey)) prefs.getInt(legacyKey, 0) else null
     }
 
-    /** Resolves the final ring color for a notification. */
-    fun resolveColor(pkg: String, notificationColor: Int): Int {
+    fun setContactColor(pkg: String, name: String, color: Int?) {
+        val displayName = name.trim()
+        val normalized = normalizeContact(displayName)
+        if (normalized.isBlank()) return
+        val names = prefs.getStringSet(contactNamesKey(pkg), emptySet()).orEmpty().toMutableSet()
+        val existing = names.firstOrNull { normalizeContact(it) == normalized }
+        val key = contactKey(pkg, displayName)
+        val legacyKeys = listOf(displayName, existing).filterNotNull()
+            .map { legacyContactKey(pkg, it) }.distinct()
+        if (color == null) {
+            prefs.edit().apply {
+                remove(key)
+                legacyKeys.forEach { remove(it) }
+            }.apply()
+            existing?.let { names.remove(it) }
+        } else {
+            if (existing != null) names.remove(existing)
+            names.add(displayName)
+            prefs.edit().apply {
+                putInt(key, color)
+                legacyKeys.forEach { if (it != key) remove(it) }
+            }.apply()
+        }
+        prefs.edit().putStringSet(contactNamesKey(pkg), names).apply()
+    }
+
+    fun resolveColor(pkg: String, notificationColor: Int, senderName: String? = null): Int {
+        // Contact rules are optional customization. A malformed or unavailable
+        // rule must never prevent the normal app/default color path from working.
+        senderName?.takeIf { it.isNotBlank() }
+            ?.let { sender -> runCatching { contactColor(pkg, sender) }.getOrNull() }
+            ?.let { return it }
         appColor(pkg)?.let { return it }
         if (useNotificationColor && notificationColor != 0) return notificationColor
         return defaultColor

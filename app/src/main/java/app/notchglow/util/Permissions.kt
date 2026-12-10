@@ -1,8 +1,12 @@
 package app.notchglow.util
 
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.ComponentName
 import android.content.Context
+import android.view.accessibility.AccessibilityManager
 import android.content.Intent
+import android.os.Build
+import android.os.PowerManager
 import android.net.Uri
 import android.provider.Settings
 import androidx.core.app.NotificationManagerCompat
@@ -14,12 +18,25 @@ object Permissions {
         NotificationManagerCompat.getEnabledListenerPackages(ctx).contains(ctx.packageName)
 
     fun isAccessibilityEnabled(ctx: Context): Boolean {
+        val expected = ComponentName(ctx, RingAccessibilityService::class.java)
+        val manager = ctx.getSystemService(Context.ACCESSIBILITY_SERVICE) as AccessibilityManager
+        val runtimeEnabled = runCatching {
+            manager.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK)
+                .any { info ->
+                    info.resolveInfo.serviceInfo.packageName == expected.packageName &&
+                        info.resolveInfo.serviceInfo.name == expected.className
+                }
+        }.getOrDefault(false)
+        if (runtimeEnabled) return true
+
+        // Fallback for OEM builds that return an incomplete runtime service list.
         val enabled = Settings.Secure.getString(
             ctx.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
-        ) ?: return false
-        val cn = ComponentName(ctx, RingAccessibilityService::class.java)
-        return enabled.split(':').any {
-            it.equals(cn.flattenToString(), true) || it.equals(cn.flattenToShortString(), true)
+        ).orEmpty()
+        return enabled.split(':').any { entry ->
+            val component = ComponentName.unflattenFromString(entry) ?: return@any false
+            component.packageName == expected.packageName &&
+                component.className.substringAfterLast('.') == expected.className.substringAfterLast('.')
         }
     }
 
@@ -29,8 +46,36 @@ object Permissions {
     fun openAccessibilitySettings(ctx: Context) =
         start(ctx, Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
 
-    fun openBatterySettings(ctx: Context) =
+    fun isIgnoringBatteryOptimizations(ctx: Context): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.M ||
+            (ctx.getSystemService(Context.POWER_SERVICE) as PowerManager)
+                .isIgnoringBatteryOptimizations(ctx.packageName)
+
+    fun openBatterySettings(ctx: Context) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !isIgnoringBatteryOptimizations(ctx)) {
+            val request = Intent(
+                Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                Uri.parse("package:${ctx.packageName}")
+            )
+            if (start(ctx, request)) return
+        }
         start(ctx, Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+    }
+
+    /** Opens the closest vendor startup manager available; falls back safely on AOSP. */
+    fun openAutoStartSettings(ctx: Context) {
+        val candidates = listOf(
+            ComponentName("com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity"),
+            ComponentName("com.coloros.safecenter", "com.coloros.safecenter.startupapp.StartupAppListActivity"),
+            ComponentName("com.oplus.safecenter", "com.oplus.safecenter.startupapp.StartupAppListActivity"),
+            ComponentName("com.huawei.systemmanager", "com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity"),
+            ComponentName("com.iqoo.secure", "com.iqoo.secure.safeguard.PurviewTabActivity")
+        )
+        for (component in candidates) {
+            if (start(ctx, Intent().setComponent(component))) return
+        }
+        openAppDetails(ctx)
+    }
 
     // ---- Xiaomi (MIUI / HyperOS) helpers: these screens are not part of AOSP. ----
 

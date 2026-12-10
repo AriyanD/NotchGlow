@@ -1,0 +1,60 @@
+name: Build NotchGlow APKs
+
+on:
+  push:
+    branches:
+      - feature/persistent-screen-and-multi-notification-colors
+      - feature/black-screen-user-brightness
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: notchglow-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+      - name: Prepare temporary test signing key
+        run: |
+          if [ -f app/debug.keystore ]; then
+            echo "Using committed app/debug.keystore."
+            exit 0
+          fi
+          mkdir -p "$HOME/.android"
+          if [ ! -f "$HOME/.android/debug.keystore" ]; then
+            keytool -genkeypair -noprompt -v \
+              -keystore "$HOME/.android/debug.keystore" \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -dname "CN=Android Debug,O=Android,C=US" \
+              -keyalg RSA -keysize 2048 -validity 10000
+          fi
+      - name: Run unit tests and build debug + release APKs
+        run: gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease
+      - name: Upload debug APK separately
+        uses: actions/upload-artifact@v4
+        with:
+          name: NotchGlow-debug
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload release APK separately
+        uses: actions/upload-artifact@v4
+        with:
+          name: NotchGlow-release
+          path: app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+          retention-days: 14
