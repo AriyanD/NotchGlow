@@ -187,10 +187,8 @@ fun MainScreen(settings: RingSettings) {
     LaunchedEffect(appSearchQuery) {
         if (appSearchQuery.isNotBlank()) {
             delay(100)
-            val index = notchListState.layoutInfo.visibleItemsInfo.firstOrNull {
-                it.key == "ring_apps_assignments"
-            }?.index
-            if (index != null) notchListState.animateScrollToItem(index)
+            val lastIndex = notchListState.layoutInfo.totalItemsCount - 1
+            if (lastIndex >= 0) notchListState.animateScrollToItem(lastIndex)
         }
     }
 
@@ -663,6 +661,13 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
     var newContactName by remember { mutableStateOf("") }
     var newContactDesignId by remember { mutableStateOf<String?>(settings.selectedPixelArtDesignId) }
     var assignmentRefresh by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(pixelAppSearch) {
+        if (pixelAppSearch.isNotBlank()) {
+            delay(100)
+            pixelScrollState.animateScrollTo(pixelScrollState.maxValue)
+        }
+    }
 
     fun snapshot() {
         undoStack = (undoStack + listOf(cells.toList())).takeLast(40)
