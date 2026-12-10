@@ -265,16 +265,19 @@ class RingView(context: Context) : View(context) {
     }
 
     private fun drawPixelArt(canvas: Canvas, alpha: Float) {
-        val rows = pixelArtRows.coerceIn(6, 40)
-        val columns = pixelArtColumns.coerceIn(3, 24)
+        val rows = pixelArtRows.coerceIn(3, 60)
+        val columns = pixelArtColumns.coerceIn(3, 60)
         if (pixelArtColors.isEmpty()) return
         val dm = resources.displayMetrics
         val sizeFactor = if (pixelArtCompact) 0.36f else 0.68f
         val widthFactor = if (pixelArtCompact) 0.50f else 0.90f
-        val gridHeight = min(height * sizeFactor, width * widthFactor * rows / columns)
+        val preferredTop = if (pixelArtCompact) 0f else max(height * 0.17f, cy + r + 18f * dm.density)
+        val availableHeight = (height - preferredTop - 16f * dm.density).coerceAtLeast(1f)
+        // Fit either portrait or landscape artwork without changing its selected aspect ratio.
+        val gridHeight = min(availableHeight * sizeFactor, width * widthFactor * rows / columns)
         val gridWidth = gridHeight * columns / rows
         val left = (width - gridWidth) / 2f
-        val top = if (pixelArtCompact) (height - gridHeight) / 2f else max(height * 0.17f, cy + r + 18f * dm.density)
+        val top = if (pixelArtCompact) (height - gridHeight) / 2f else preferredTop
         val cellWidth = gridWidth / columns
         val cellHeight = gridHeight / rows
         val gap = max(1.4f * dm.density, min(cellWidth, cellHeight) * 0.075f)
@@ -292,21 +295,21 @@ class RingView(context: Context) : View(context) {
                 cellPaint.clearShadowLayer()
                 if (color != 0) {
                     val glow = RectF(cell).apply { inset(-gap * 0.55f, -gap * 0.55f) }
-                    cellPaint.color = ColorUtils.setAlphaComponent(color, (alpha * 55f).toInt().coerceIn(0, 255))
-                    cellPaint.setShadowLayer(min(cellWidth, cellHeight) * 0.48f, 0f, 0f,
-                        ColorUtils.setAlphaComponent(color, (alpha * 175f).toInt().coerceIn(0, 255)))
+                    cellPaint.color = ColorUtils.setAlphaComponent(color, (alpha * 38f).toInt().coerceIn(0, 255))
+                    cellPaint.setShadowLayer(min(cellWidth, cellHeight) * 0.72f, 0f, 0f,
+                        ColorUtils.setAlphaComponent(color, (alpha * 125f).toInt().coerceIn(0, 255)))
                     canvas.drawRoundRect(glow, radius * 1.25f, radius * 1.25f, cellPaint)
                     cellPaint.clearShadowLayer()
                     val centerX = cell.centerX()
                     val centerY = cell.centerY()
-                    val core = ColorUtils.blendARGB(color, Color.WHITE, 0.58f)
+                    val core = ColorUtils.blendARGB(color, Color.WHITE, 0.36f)
                     cellPaint.shader = RadialGradient(
                         centerX, centerY, max(cell.width(), cell.height()) * 0.76f,
                         intArrayOf(
-                            ColorUtils.setAlphaComponent(Color.WHITE, (alpha * 250f).toInt().coerceIn(0, 255)),
-                            ColorUtils.setAlphaComponent(core, (alpha * 245f).toInt().coerceIn(0, 255)),
-                            ColorUtils.setAlphaComponent(color, (alpha * 225f).toInt().coerceIn(0, 255)),
-                            ColorUtils.setAlphaComponent(color, (alpha * 155f).toInt().coerceIn(0, 255))
+                            ColorUtils.setAlphaComponent(Color.WHITE, (alpha * 185f).toInt().coerceIn(0, 255)),
+                            ColorUtils.setAlphaComponent(core, (alpha * 205f).toInt().coerceIn(0, 255)),
+                            ColorUtils.setAlphaComponent(color, (alpha * 185f).toInt().coerceIn(0, 255)),
+                            ColorUtils.setAlphaComponent(color, (alpha * 125f).toInt().coerceIn(0, 255))
                         ),
                         floatArrayOf(0f, 0.25f, 0.62f, 1f),
                         Shader.TileMode.CLAMP
