@@ -235,10 +235,7 @@ class RingView(context: Context) : View(context) {
         val segmentSweep = (360f / segments) - gapAngle
         for (i in 0 until segments) {
             val start = -90f + i * 360f / segments + gapAngle / 2f
-            val sweep = when (motionStyle) {
-                else -> segmentSweep
-                else -> segmentSweep
-            }
+            val sweep = segmentSweep
             val segmentColor = if (segmentColors.isNotEmpty()) {
                 val chosen = segmentColors[i % segmentColors.size]
                 if (nestedColors.size > 1) ColorUtils.blendARGB(chosen, color, 0.35f) else chosen
@@ -311,11 +308,7 @@ class RingView(context: Context) : View(context) {
         val blended = if (nestedColors.size > 1) segmentColors.map { ColorUtils.blendARGB(it, baseColor, 0.35f) } else segmentColors
         val colors = (blended.map { it or (0xFF shl 24) } + blended.first()).toIntArray()
         paint.style = Paint.Style.STROKE
-        paint.strokeWidth = when (visualStyle) {
-            RingStyle.NEON -> thicknessPx * 0.82f
-            RingStyle.NEON -> thicknessPx * 0.82f
-            else -> thicknessPx
-        }
+        paint.strokeWidth = if (visualStyle == RingStyle.NEON) thicknessPx * 0.82f else thicknessPx
         paint.shader = SweepGradient(cx, cy, colors, null)
         paint.color = Color.WHITE
         paint.alpha = (alpha * 255).toInt().coerceIn(0, 255)
