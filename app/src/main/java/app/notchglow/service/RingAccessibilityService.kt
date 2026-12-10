@@ -171,9 +171,10 @@ class RingAccessibilityService : AccessibilityService() {
                 runCatching { packageManager.getApplicationIcon(sourcePackage).toBitmap(96, 96) }.getOrNull()
             } else null
             val view = RingView(this).apply {
-                setBackgroundColor(if (keepBlackUntilScreenOff && !preview) Color.BLACK else Color.TRANSPARENT)
+                setBackgroundColor(if (!preview && (keepBlackUntilScreenOff || persistentUntilUnlock)) Color.BLACK else Color.TRANSPARENT)
                 ringColor = color or (0xFF shl 24)
-                ringStyle = settings.style
+                motionStyle = settings.motionStyle
+                visualStyle = settings.visualStyle
                 thicknessPx = settings.thicknessDp * dm.density
                 gapPx = settings.gapDp * dm.density
                 segmentCount = settings.segmentCount
@@ -186,11 +187,9 @@ class RingAccessibilityService : AccessibilityService() {
                 } else emptyList()
                 showIcon = settings.showAppIcon
                 appIcon = icon
-                if (settings.manualCutout) {
-                    manualCenterX = dm.widthPixels * settings.manualXFraction
-                    manualCenterY = settings.manualYDp * dm.density
-                    manualRadiusPx = settings.manualRadiusDp * dm.density
-                }
+                manualCenterX = dm.widthPixels * settings.manualXFraction
+                manualCenterY = settings.manualYDp * dm.density
+                manualRadiusPx = settings.manualRadiusDp * dm.density
             }
 
             val layoutParams = WindowManager.LayoutParams(
