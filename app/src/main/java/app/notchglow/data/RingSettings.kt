@@ -65,7 +65,7 @@ class RingSettings(context: Context) {
 
     /** Split the ring into up to five app-colored arcs when multiple apps notify. */
     var splitNotificationColors: Boolean
-        get() = prefs.getBoolean("split_notification_colors", false)
+        get() = prefs.getBoolean("split_notification_colors", true)
         set(v) { prefs.edit().putBoolean("split_notification_colors", v).apply() }
 
     var manualCutout: Boolean
