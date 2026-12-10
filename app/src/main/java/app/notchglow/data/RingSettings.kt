@@ -36,6 +36,22 @@ class RingSettings(context: Context) {
     private fun legacyStyle(): RingStyle? =
         prefs.getString("style", null)?.let { runCatching { RingStyle.valueOf(it) }.getOrNull() }
 
+    private fun migrateVisualStyleNames() {
+        if (prefs.getBoolean("visual_style_names_migrated_v2", false)) return
+        val stored = prefs.getString("visual_style", null) ?: prefs.getString("style", null)
+        val migrated = when (stored) {
+            "GLASS", "FROSTED_GLASS", "PRISM" -> RingStyle.NEON
+            "NEON" -> RingStyle.LED
+            "SOFT" -> RingStyle.SOFT
+            "LED" -> RingStyle.LED
+            else -> null
+        }
+        prefs.edit().apply {
+            if (migrated != null) putString("visual_style", migrated.name)
+            putBoolean("visual_style_names_migrated_v2", true)
+        }.apply()
+    }
+
     var motionStyle: RingStyle
         get() = prefs.getString("motion_style", null)?.let { runCatching { RingStyle.valueOf(it) }.getOrNull() }
             ?.takeIf { it in setOf(RingStyle.SOLID, RingStyle.PULSE, RingStyle.SWEEP) }
@@ -47,13 +63,16 @@ class RingSettings(context: Context) {
         }
 
     var visualStyle: RingStyle
-        get() = prefs.getString("visual_style", null)?.let { runCatching { RingStyle.valueOf(it) }.getOrNull() }
-            ?.takeIf { it in setOf(RingStyle.NEON, RingStyle.SOFT, RingStyle.GLASS, RingStyle.FROSTED_GLASS, RingStyle.PRISM) }
-            ?: legacyStyle()?.takeIf { it in setOf(RingStyle.NEON, RingStyle.SOFT, RingStyle.GLASS, RingStyle.FROSTED_GLASS, RingStyle.PRISM) }
-            ?: RingStyle.GLASS
+        get() {
+            migrateVisualStyleNames()
+            return prefs.getString("visual_style", null)
+                ?.let { runCatching { RingStyle.valueOf(it) }.getOrNull() }
+                ?.takeIf { it in setOf(RingStyle.NEON, RingStyle.LED, RingStyle.SOFT) }
+                ?: RingStyle.NEON
+        }
         set(v) {
-            require(v in setOf(RingStyle.NEON, RingStyle.SOFT, RingStyle.GLASS, RingStyle.FROSTED_GLASS, RingStyle.PRISM))
-            prefs.edit().putString("visual_style", v.name).apply()
+            require(v in setOf(RingStyle.NEON, RingStyle.LED, RingStyle.SOFT))
+            prefs.edit().putString("visual_style", v.name).putBoolean("visual_style_names_migrated_v2", true).apply()
         }
     var defaultColor: Int
         get() = prefs.getInt("default_color", Color.parseColor("#00E5FF"))
