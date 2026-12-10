@@ -714,7 +714,7 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
 
     val pixelScrollState = rememberScrollState()
     Column(
-        modifier.fillMaxSize().verticalScroll(pixelScrollState).padding(16.dp),
+        modifier.fillMaxSize().verticalScroll(pixelScrollState).imePadding().padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text("Pixel Art", style = MaterialTheme.typography.headlineMedium)
@@ -980,7 +980,7 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
             title = { Text(app.label) },
             text = {
                 Column(
-                    Modifier.fillMaxWidth().heightIn(max = 600.dp).verticalScroll(rememberScrollState()),
+                    Modifier.widthIn(min = 300.dp, max = 480.dp).fillMaxWidth().heightIn(max = 600.dp).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     SwitchRow("Show Pixel Art for this app", appEnabled) {
