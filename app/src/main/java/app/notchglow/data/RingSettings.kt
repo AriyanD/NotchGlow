@@ -56,9 +56,17 @@ class RingSettings(context: Context) {
         get() = prefs.getInt("nested_ring_count", 1).coerceIn(1, 4)
         set(v) { prefs.edit().putInt("nested_ring_count", v.coerceIn(1, 4)).apply() }
 
-    fun segmentColor(index: Int): Int = prefs.getInt("segment_color_$index", defaultColor)
+    private val segmentDefaults = intArrayOf(
+        Color.RED, Color.rgb(255, 145, 0), Color.YELLOW, Color.GREEN,
+        Color.CYAN, Color.BLUE, Color.rgb(101, 31, 255), Color.MAGENTA
+    )
+    private val nestedDefaults = intArrayOf(Color.CYAN, Color.MAGENTA, Color.GREEN, Color.YELLOW)
+
+    fun segmentColor(index: Int): Int =
+        prefs.getInt("segment_color_$index", segmentDefaults[index.mod(segmentDefaults.size)])
     fun setSegmentColor(index: Int, color: Int) { prefs.edit().putInt("segment_color_$index", color).apply() }
-    fun nestedColor(index: Int): Int = prefs.getInt("nested_color_$index", defaultColor)
+    fun nestedColor(index: Int): Int =
+        prefs.getInt("nested_color_$index", nestedDefaults[index.mod(nestedDefaults.size)])
     fun setNestedColor(index: Int, color: Int) { prefs.edit().putInt("nested_color_$index", color).apply() }
 
     fun appColor(pkg: String): Int? = if (prefs.contains("color_$pkg")) prefs.getInt("color_$pkg", 0) else null
