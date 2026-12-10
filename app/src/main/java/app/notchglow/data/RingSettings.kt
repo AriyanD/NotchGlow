@@ -13,6 +13,21 @@ data class PixelArtDesign(val id: String, val name: String, val rows: Int, val c
 class RingSettings(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("notchglow", Context.MODE_PRIVATE)
 
+    init {
+        if (!prefs.getBoolean("pixel_art_default_ratio_migrated_v1", false)) {
+            val wasOldDefault = prefs.getInt("pixel_art_rows", 20) == 20 &&
+                prefs.getInt("pixel_art_columns", 9) == 9 &&
+                prefs.getString("pixel_art_designs", "").isNullOrEmpty()
+            prefs.edit().apply {
+                if (wasOldDefault) {
+                    putInt("pixel_art_rows", 9)
+                    putInt("pixel_art_columns", 16)
+                }
+                putBoolean("pixel_art_default_ratio_migrated_v1", true)
+            }.apply()
+        }
+    }
+
     var enabled: Boolean
         get() = prefs.getBoolean("enabled", true)
         set(v) { prefs.edit().putBoolean("enabled", v).apply() }
