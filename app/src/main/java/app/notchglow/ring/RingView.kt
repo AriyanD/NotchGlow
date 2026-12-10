@@ -39,6 +39,8 @@ class RingView(context: Context) : View(context) {
     private var r = 0f
     private var t = 0f
     private var animator: ValueAnimator? = null
+    private var blinkAnimator: ValueAnimator? = null
+    private var blinkAlpha = 1f
     private val oval = RectF()
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
     private val iconPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
@@ -94,9 +96,35 @@ class RingView(context: Context) : View(context) {
         invalidate()
     }
 
+    fun startPersistentBlink(cycleMs: Long) {
+        animator?.cancel()
+        animator = null
+        previewMode = false
+        t = 0f
+        blinkAnimator?.cancel()
+        blinkAlpha = 1f
+        if (cycleMs > 0L) {
+            blinkAnimator = ValueAnimator.ofFloat(1f, 0f).apply {
+                duration = (cycleMs / 2L).coerceAtLeast(250L)
+                repeatMode = ValueAnimator.REVERSE
+                repeatCount = ValueAnimator.INFINITE
+                interpolator = LinearInterpolator()
+                addUpdateListener {
+                    blinkAlpha = it.animatedValue as Float
+                    invalidate()
+                }
+                start()
+            }
+        }
+        invalidate()
+    }
+
     fun stop() {
         animator?.cancel()
         animator = null
+        blinkAnimator?.cancel()
+        blinkAnimator = null
+        blinkAlpha = 1f
     }
 
     /**
@@ -117,7 +145,7 @@ class RingView(context: Context) : View(context) {
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         if (r <= 0f) return
-        val env = envelope(t)
+        val env = envelope(t) * blinkAlpha
         val breath = 0.5f + 0.5f * sin(2.0 * PI * 2.5 * t - PI / 2).toFloat()
         val count = nestedColors.size.coerceIn(1, 4)
         for (ringIndex in 0 until count) {
