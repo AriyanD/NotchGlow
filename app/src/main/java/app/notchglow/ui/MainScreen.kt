@@ -77,7 +77,6 @@ import app.notchglow.ring.RingStyle
 import app.notchglow.service.RingAccessibilityService
 import app.notchglow.util.Permissions
 import app.notchglow.util.ServiceHealth
-import app.notchglow.service.KeepAliveService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -864,9 +863,9 @@ private fun AboutAppScreen(modifier: Modifier = Modifier) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("App updates", style = MaterialTheme.typography.titleLarge)
                 Text("Installed version: $installedVersion", style = MaterialTheme.typography.bodyMedium)
-                Text("Check the official NotchGlow GitHub releases for newer versions. Updates are installed manually from the release page.",
+                Text("Check the official NotchGlow GitHub releases for newer versions. Download and install any newer APK manually from the official release page.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Button(onClick = { openUrl("https://github.com/AriyanD/NotchGlow/releases/latest") },
+                Button(onClick = { openUrl("https://github.com/AriyanD/NotchGlow/releases") },
                     modifier = Modifier.fillMaxWidth()) { Text("Check for updates") }
             }
         }
