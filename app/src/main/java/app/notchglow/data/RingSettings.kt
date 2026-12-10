@@ -8,6 +8,8 @@ import java.util.Locale
 
 enum class PixelArtMode { WITH_RING, ALONE, OFF }
 
+data class PixelArtDesign(val id: String, val name: String, val rows: Int, val columns: Int, val colors: List<Int>)
+
 class RingSettings(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("notchglow", Context.MODE_PRIVATE)
 
@@ -27,10 +29,10 @@ class RingSettings(context: Context) {
             ?.let { runCatching { PixelArtMode.valueOf(it) }.getOrNull() } ?: PixelArtMode.OFF
         set(v) { prefs.edit().putString("pixel_art_mode", v.name).apply() }
     var pixelArtRows: Int
-        get() = prefs.getInt("pixel_art_rows", 20).coerceIn(6, 40)
+        get() = prefs.getInt("pixel_art_rows", 9).coerceIn(6, 40)
         set(v) { prefs.edit().putInt("pixel_art_rows", v.coerceIn(6, 40)).apply() }
     var pixelArtColumns: Int
-        get() = prefs.getInt("pixel_art_columns", 9).coerceIn(3, 24)
+        get() = prefs.getInt("pixel_art_columns", 16).coerceIn(3, 24)
         set(v) { prefs.edit().putInt("pixel_art_columns", v.coerceIn(3, 24)).apply() }
     var pixelArtSelectedColor: Int
         get() = prefs.getInt("pixel_art_selected_color", Color.CYAN)
@@ -67,6 +69,92 @@ class RingSettings(context: Context) {
         prefs.edit().putInt("pixel_art_rows", newRows).putInt("pixel_art_columns", newColumns)
             .putString("pixel_art_colors", resized.joinToString(",")).apply()
     }
+
+    var pixelArtDurationMs: Int
+        get() = prefs.getInt("pixel_art_duration_ms", 4000).coerceIn(1000, 30000)
+        set(v) { prefs.edit().putInt("pixel_art_duration_ms", v.coerceIn(1000, 30000)).apply() }
+    var pixelArtKeepUntilUnlock: Boolean
+        get() = prefs.getBoolean("pixel_art_keep_until_unlock", false)
+        set(v) { prefs.edit().putBoolean("pixel_art_keep_until_unlock", v).apply() }
+    var pixelArtBlink: Boolean
+        get() = prefs.getBoolean("pixel_art_blink", false)
+        set(v) { prefs.edit().putBoolean("pixel_art_blink", v).apply() }
+    var pixelArtBlinkCycleSeconds: Int
+        get() = prefs.getInt("pixel_art_blink_cycle_seconds", 2).coerceIn(1, 10)
+        set(v) { prefs.edit().putInt("pixel_art_blink_cycle_seconds", v.coerceIn(1, 10)).apply() }
+    var pixelArtCompact: Boolean
+        get() = prefs.getBoolean("pixel_art_compact", false)
+        set(v) { prefs.edit().putBoolean("pixel_art_compact", v).apply() }
+    var selectedPixelArtDesignId: String?
+        get() = prefs.getString("pixel_art_selected_design", null)
+        set(v) { prefs.edit().putString("pixel_art_selected_design", v).apply() }
+
+    private fun encodeText(value: String): String =
+        Base64.encodeToString(value.toByteArray(Charsets.UTF_8), Base64.NO_WRAP or Base64.URL_SAFE)
+    private fun decodeText(value: String): String =
+        runCatching { String(Base64.decode(value, Base64.NO_WRAP or Base64.URL_SAFE), Charsets.UTF_8) }.getOrDefault("")
+
+    fun pixelArtDesigns(): List<PixelArtDesign> =
+        prefs.getString("pixel_art_designs", "").orEmpty().split(';').mapNotNull { item ->
+            val parts = item.split('~', limit = 5)
+            if (parts.size != 5) return@mapNotNull null
+            val rows = parts[2].toIntOrNull()?.coerceIn(6, 40) ?: return@mapNotNull null
+            val columns = parts[3].toIntOrNull()?.coerceIn(3, 24) ?: return@mapNotNull null
+            val colors = parts[4].split(',').mapNotNull { it.toIntOrNull() }
+            PixelArtDesign(parts[0], decodeText(parts[1]), rows, columns,
+                List(rows * columns) { colors.getOrElse(it) { 0 } })
+        }
+
+    private fun persistPixelArtDesigns(designs: List<PixelArtDesign>) {
+        val encoded = designs.joinToString(";") { design ->
+            listOf(design.id, encodeText(design.name), design.rows.toString(), design.columns.toString(),
+                design.colors.take(design.rows * design.columns).joinToString(",")).joinToString("~")
+        }
+        prefs.edit().putString("pixel_art_designs", encoded).apply()
+    }
+
+    fun savePixelArtDesign(name: String, rows: Int, columns: Int, colors: List<Int>, existingId: String? = null): String {
+        val id = existingId ?: System.currentTimeMillis().toString()
+        val safeRows = rows.coerceIn(6, 40)
+        val safeColumns = columns.coerceIn(3, 24)
+        val design = PixelArtDesign(id, name.trim().ifBlank { "Design" }, safeRows, safeColumns,
+            List(safeRows * safeColumns) { colors.getOrElse(it) { 0 } })
+        val all = pixelArtDesigns().toMutableList()
+        val index = all.indexOfFirst { it.id == id }
+        if (index >= 0) all[index] = design else all.add(0, design)
+        persistPixelArtDesigns(all)
+        selectedPixelArtDesignId = id
+        return id
+    }
+
+    fun deletePixelArtDesign(id: String) {
+        persistPixelArtDesigns(pixelArtDesigns().filterNot { it.id == id })
+        if (selectedPixelArtDesignId == id) selectedPixelArtDesignId = null
+        prefs.all.keys.filter { it.startsWith("pixel_app_design_") || it.startsWith("pixel_contact_design_") }
+            .forEach { key -> if (prefs.getString(key, null) == id) prefs.edit().remove(key).apply() }
+    }
+
+    fun pixelArtDesign(id: String?): PixelArtDesign? =
+        id?.let { key -> pixelArtDesigns().firstOrNull { it.id == key } }
+
+    fun appPixelArtDesign(pkg: String): String? = prefs.getString("pixel_app_design_$pkg", null)
+    fun setAppPixelArtDesign(pkg: String, id: String?) {
+        prefs.edit().apply { if (id == null) remove("pixel_app_design_$pkg") else putString("pixel_app_design_$pkg", id) }.apply()
+    }
+    private fun pixelContactKey(pkg: String, sender: String) =
+        "pixel_contact_design_${pkg}_${encodeText(normalizeContact(sender))}"
+    fun contactPixelArtDesign(pkg: String, sender: String): String? =
+        prefs.getString(pixelContactKey(pkg, sender), null)
+    fun setContactPixelArtDesign(pkg: String, sender: String, id: String?) {
+        val key = pixelContactKey(pkg, sender)
+        prefs.edit().apply { if (id == null) remove(key) else putString(key, id) }.apply()
+    }
+    fun resolvePixelArtDesign(pkg: String?, sender: String?): PixelArtDesign? {
+        val contactId = if (pkg != null && !sender.isNullOrBlank()) contactPixelArtDesign(pkg, sender) else null
+        val appId = pkg?.let(::appPixelArtDesign)
+        return pixelArtDesign(contactId ?: appId ?: selectedPixelArtDesignId)
+    }
+
     var durationMs: Int
         get() = prefs.getInt("duration_ms", 3000)
         set(v) { prefs.edit().putInt("duration_ms", v).apply() }
