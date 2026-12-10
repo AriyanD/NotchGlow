@@ -182,6 +182,12 @@ fun MainScreen(settings: RingSettings) {
                             style = MaterialTheme.typography.bodySmall
                         )
                         PermissionRow(
+                            "Allow restricted settings",
+                            "Required on Android 13+ when NotchGlow is installed from an APK. Open App info, tap the three-dot menu in the top-right, choose Allow restricted settings, and confirm. Android hides this control in the App info menu; the app cannot enable it or reliably read its status itself. Do this before granting Notification access or Accessibility.",
+                            "First step · Android 13+",
+                            "Open app info"
+                        ) { Permissions.openAppDetails(ctx) }
+                        PermissionRow(
                             "Notification access",
                             "Required. Lets NotchGlow identify the source app and, when available, the notification sender/title so you can assign contact-specific colors. Message body text is not stored. Android's notification-access permission can expose notification contents to the service. In the next screen, enable Allow notification access and confirm.",
                             if (notifOk) "Enabled" else "Required",
@@ -218,7 +224,6 @@ fun MainScreen(settings: RingSettings) {
                     }
                 }
             }
-
             item {
                 val autoRecovery = remember(a11yOk, notifOk) { ServiceHealth.canWriteSecureSettings(ctx) }
                 Card(Modifier.fillMaxWidth()) {
@@ -437,8 +442,7 @@ fun MainScreen(settings: RingSettings) {
                     Button(
                         onClick = {
                             if (contactName.isNotBlank()) {
-                                settings.setContactColor(app.pkg, contactName, contactColor)
-                                contactName = ""
+                                settings.setContactColor(app.pkg, contactName, contactColor)                                contactName = ""
                                 rulesVersion++
                             }
                         },
