@@ -101,13 +101,34 @@ class RingView(context: Context) : View(context) {
         invalidate()
     }
 
-    fun startPersistentBlink(cycleMs: Long) {
+    fun startPersistentMotion(cycleMs: Long) {
         animator?.cancel()
         animator = null
-        // Persistent display uses the same steady rendering path as the preview,
-        // while blinkAlpha independently controls its visibility.
-        previewMode = true
+        previewMode = false
         t = 0.5f
+        when (motionStyle) {
+            RingStyle.PULSE -> {
+                animator = ValueAnimator.ofFloat(0.25f, 0.75f).apply {
+                    duration = 1_600L
+                    repeatMode = ValueAnimator.REVERSE
+                    repeatCount = ValueAnimator.INFINITE
+                    interpolator = LinearInterpolator()
+                    addUpdateListener { t = it.animatedValue as Float; invalidate() }
+                    start()
+                }
+            }
+            RingStyle.SWEEP -> {
+                animator = ValueAnimator.ofFloat(0f, 1f).apply {
+                    duration = 1_800L
+                    repeatMode = ValueAnimator.RESTART
+                    repeatCount = ValueAnimator.INFINITE
+                    interpolator = LinearInterpolator()
+                    addUpdateListener { t = it.animatedValue as Float; invalidate() }
+                    start()
+                }
+            }
+            else -> Unit
+        }
         blinkAnimator?.cancel()
         blinkAlpha = 1f
         if (cycleMs > 0L) {
