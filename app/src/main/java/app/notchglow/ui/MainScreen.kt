@@ -177,7 +177,8 @@ fun MainScreen(settings: RingSettings) {
                         Text("General", style = MaterialTheme.typography.titleMedium)
                         SwitchRow("Enable notification rings", enabled) { enabled = it; settings.enabled = it }
                         SwitchRow("Show source app icon below the ring", showIcon) { showIcon = it; settings.showAppIcon = it }
-                        SwitchRow("Wake screen (black background)", wake) { wake = it; settings.wakeScreen = it }
+                        SwitchRow("Wake the display for notifications", wake) { wake = it; settings.wakeScreen = it }
+                        Text("When off, notifications will not turn on the display. Android does not allow an ordinary app to draw over a fully powered-off screen; showing the ring then requires waking the display and will reveal the lock screen.", style = MaterialTheme.typography.bodySmall)
                         SwitchRow("Use notification app's accent color", useNotifColor) {
                             useNotifColor = it; settings.useNotificationColor = it
                         }
