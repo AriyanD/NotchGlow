@@ -28,9 +28,11 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
@@ -148,6 +150,7 @@ fun MainScreen(settings: RingSettings) {
     var rulesVersion by remember { mutableIntStateOf(0) }
     var dialogApp by remember { mutableStateOf<AppInfo?>(null) }
     var appSearchQuery by remember { mutableStateOf("") }
+    val notchListState = rememberLazyListState()
     var splitNotificationColors by remember { mutableStateOf(settings.splitNotificationColors) }
     var permissionsExpanded by remember { mutableStateOf(settings.permissionsExpanded) }
     var serviceHelpExpanded by remember { mutableStateOf(settings.serviceHelpExpanded) }
@@ -181,6 +184,16 @@ fun MainScreen(settings: RingSettings) {
         onDispose { RingAccessibilityService.instance?.hidePreviewRing() }
     }
 
+    LaunchedEffect(appSearchQuery) {
+        if (appSearchQuery.isNotBlank()) {
+            delay(100)
+            val index = notchListState.layoutInfo.visibleItemsInfo.firstOrNull {
+                it.key == "ring_apps_assignments"
+            }?.index
+            if (index != null) notchListState.animateScrollToItem(index)
+        }
+    }
+
     Scaffold(
         bottomBar = {
             NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
@@ -198,6 +211,7 @@ fun MainScreen(settings: RingSettings) {
     ) { padding ->
         when (selectedTab) {
             MainTab.NOTCH_GLOW -> LazyColumn(
+                state = notchListState,
                 contentPadding = padding,
                 modifier = Modifier.padding(horizontal = 16.dp).imePadding(),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -454,25 +468,39 @@ fun MainScreen(settings: RingSettings) {
                 }
             }
 
-            item { Text("Apps", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp)) }
-            item {
-                OutlinedTextField(
-                    value = appSearchQuery,
-                    onValueChange = { appSearchQuery = it },
-                    label = { Text("Search apps") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-            items(
-                apps.filter { it.label.contains(appSearchQuery, ignoreCase = true) ||
-                    it.pkg.contains(appSearchQuery, ignoreCase = true) },
-                key = { it.pkg }
-            ) { app ->
-                val refresh = rulesVersion
-                val color = remember(app.pkg, refresh) { settings.appColor(app.pkg) }
-                val appOn = remember(app.pkg, refresh) { settings.isAppEnabled(app.pkg) }
-                AppRow(app, color, appOn) { dialogApp = app }
+            item(key = "ring_apps_assignments") {
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Apps and contact assignments", style = MaterialTheme.typography.titleMedium)
+                        OutlinedTextField(
+                            value = appSearchQuery,
+                            onValueChange = { appSearchQuery = it },
+                            placeholder = { Text("Search apps", color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.62f)) },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        val matchingApps = apps.filter {
+                            it.label.contains(appSearchQuery, ignoreCase = true) ||
+                                it.pkg.contains(appSearchQuery, ignoreCase = true)
+                        }
+                        Column(
+                            Modifier.fillMaxWidth().heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(1.dp)
+                        ) {
+                            matchingApps.forEach { app ->
+                                val refresh = rulesVersion
+                                val color = remember(app.pkg, refresh) { settings.appColor(app.pkg) }
+                                val appOn = remember(app.pkg, refresh) { settings.isAppEnabled(app.pkg) }
+                                AppRow(app, color, appOn, compact = true) { dialogApp = app }
+                            }
+                            if (matchingApps.isEmpty()) {
+                                Text("No matching apps", style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(vertical = 12.dp))
+                            }
+                        }
+                    }
+                }
             }
             }
             MainTab.PIXEL_ART -> PixelArtScreen(settings, apps, Modifier.padding(padding))
@@ -490,6 +518,7 @@ fun MainScreen(settings: RingSettings) {
         var appNestedRingCount by remember(app.pkg, rulesVersion) { mutableIntStateOf(settings.appNestedRingCount(app.pkg)) }
         AlertDialog(
             onDismissRequest = { dialogApp = null; rulesVersion++ },
+            containerColor = Color(0xFF292929),
             title = { Text(app.label) },
             text = {
                 var contactName by remember(app.pkg) { mutableStateOf("") }
@@ -498,7 +527,7 @@ fun MainScreen(settings: RingSettings) {
                     settings.contactNames(app.pkg).map { it to settings.contactColor(app.pkg, it) }
                 }
                 Column(
-                    Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()),
+                    Modifier.widthIn(min = 300.dp, max = 480.dp).heightIn(max = 600.dp).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     SwitchRow("Show ring for this app", appOn) { appOn = it; settings.setAppEnabled(app.pkg, it) }
