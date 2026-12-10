@@ -155,6 +155,10 @@ class RingAccessibilityService : AccessibilityService() {
             val screenWasOff = !powerManager.isInteractive
             val keyguardLocked = (getSystemService(KEYGUARD_SERVICE) as android.app.KeyguardManager).isKeyguardLocked
 
+            // Re-check at display time as well: a queued notification must not appear
+            // after the user has already unlocked the device.
+            if (!preview && !keyguardLocked) return@postGuarded
+
             // A settings preview is only shown while the app is visible. A real
             // notification wakes the display, but does not keep it awake indefinitely.
             if (preview && screenWasOff) return@postGuarded
