@@ -132,7 +132,12 @@ class RingAccessibilityService : AccessibilityService() {
                 segmentColors = if (settings.segmentCount > 1) {
                     (0 until settings.segmentCount).map { settings.segmentColor(it) }
                 } else emptyList()
-                nestedColors = (0 until settings.nestedRingCount).map { settings.nestedColor(it) }
+                blendSegments = settings.blendSegments
+                // A single ring must use the resolved notification/default color.
+                // Per-ring colors only apply when there are actually multiple rings.
+                nestedColors = if (settings.nestedRingCount > 1) {
+                    (0 until settings.nestedRingCount).map { settings.nestedColor(it) }
+                } else emptyList()
                 showIcon = settings.showAppIcon
                 appIcon = icon
                 positionOffsetXPx = settings.offsetXDp * dm.density
