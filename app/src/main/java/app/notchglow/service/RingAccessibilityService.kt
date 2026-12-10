@@ -11,12 +11,23 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
+import android.util.Log
 import android.view.Gravity
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import androidx.core.graphics.drawable.toBitmap
 import app.notchglow.data.RingSettings
 import app.notchglow.ring.RingView
+
+/** A notification ring queued briefly while Android reconnects the overlay service. */
+data class RingRequest(
+    val color: Int,
+    val sourcePackage: String?,
+    val keepUntilUnlock: Boolean,
+    val blinkCycleMs: Long,
+    val createdAt: Long = SystemClock.elapsedRealtime()
+)
 
 class RingAccessibilityService : AccessibilityService() {
     private lateinit var wm: WindowManager
@@ -56,9 +67,23 @@ class RingAccessibilityService : AccessibilityService() {
             registerReceiver(screenOffReceiver, filter)
         }
         screenOffReceiverRegistered = true
+        takePending()?.let { showRing(it.color, it.sourcePackage, it.keepUntilUnlock, it.blinkCycleMs) }
+    }
+
+    override fun onUnbind(intent: Intent?): Boolean {
+        if (instance === this) instance = null
+        return super.onUnbind(intent)
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        try {
+            handleEvent(event)
+        } catch (t: Throwable) {
+            Log.e(TAG, "onAccessibilityEvent failed", t)
+        }
+    }
+
+    private fun handleEvent(event: AccessibilityEvent?) {
         if ((!persistentUntilUnlock && !keepBlackUntilScreenOff) || event == null) return
 
         // Keep biometric UI usable on devices that need a black OLED backing layer.
@@ -123,8 +148,8 @@ class RingAccessibilityService : AccessibilityService() {
         keepUntilUnlock: Boolean = false,
         blinkCycleMs: Long = 0L
     ) {
-        handler.post {
-            if (!::wm.isInitialized) return@post
+        postGuarded {
+            if (!::wm.isInitialized) return@postGuarded
             val settings = RingSettings(this)
             val powerManager = getSystemService(POWER_SERVICE) as PowerManager
             val screenWasOff = !powerManager.isInteractive
@@ -132,7 +157,7 @@ class RingAccessibilityService : AccessibilityService() {
 
             // A settings preview is only shown while the app is visible. A real
             // notification wakes the display, but does not keep it awake indefinitely.
-            if (preview && screenWasOff) return@post
+            if (preview && screenWasOff) return@postGuarded
             removeOverlay(clearBlackSession = false)
             previewActive = preview
             persistentUntilUnlock = !preview && keepUntilUnlock && keyguardLocked
@@ -200,6 +225,17 @@ class RingAccessibilityService : AccessibilityService() {
         }
     }
 
+    private fun postGuarded(block: () -> Unit) {
+        handler.post {
+            try {
+                block()
+            } catch (t: Throwable) {
+                Log.e(TAG, "overlay task failed", t)
+                runCatching { removeOverlay(clearBlackSession = true) }
+            }
+        }
+    }
+
     private fun finishRingAnimation() {
         ringView?.finishAnimation()
         if (keepBlackUntilScreenOff) {
@@ -219,6 +255,7 @@ class RingAccessibilityService : AccessibilityService() {
     }
 
     private fun removeOverlay(clearBlackSession: Boolean) {
+        handler.removeCallbacks(hideRunnable)
         ringView?.let {
             it.stop()
             runCatching { wm.removeView(it) }
@@ -247,6 +284,25 @@ class RingAccessibilityService : AccessibilityService() {
     }
 
     companion object {
+        private const val TAG = "NotchGlow"
+        private const val PENDING_TTL_MS = 15_000L
         @Volatile var instance: RingAccessibilityService? = null
+        @Volatile private var pending: RingRequest? = null
+
+        fun dispatch(request: RingRequest) {
+            val service = instance
+            if (service != null) {
+                service.showRing(request.color, request.sourcePackage, request.keepUntilUnlock, request.blinkCycleMs)
+            } else {
+                pending = request
+                Log.w(TAG, "Accessibility service not connected; ring queued")
+            }
+        }
+
+        private fun takePending(): RingRequest? {
+            val request = pending
+            pending = null
+            return request?.takeIf { SystemClock.elapsedRealtime() - it.createdAt <= PENDING_TTL_MS }
+        }
     }
 }
