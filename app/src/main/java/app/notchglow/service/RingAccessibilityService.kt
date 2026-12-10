@@ -1,8 +1,13 @@
 package app.notchglow.service
 
 import android.accessibilityservice.AccessibilityService
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.Color
 import android.graphics.PixelFormat
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
@@ -18,17 +23,40 @@ class RingAccessibilityService : AccessibilityService() {
     private val handler = Handler(Looper.getMainLooper())
     private var ringView: RingView? = null
     private var wakeLock: PowerManager.WakeLock? = null
-    private val hideRunnable = Runnable { hideRing() }
+    private var keepBlackUntilScreenOff = false
+    private var screenOffReceiverRegistered = false
+
+    private val hideRunnable = Runnable { finishRingAnimation() }
+    private val screenOffReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == Intent.ACTION_SCREEN_OFF) {
+                handler.post { hideRing() }
+            }
+        }
+    }
 
     override fun onServiceConnected() {
         super.onServiceConnected()
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
         instance = this
+        val filter = IntentFilter(Intent.ACTION_SCREEN_OFF)
+        if (Build.VERSION.SDK_INT >= 33) {
+            registerReceiver(screenOffReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            @Suppress("DEPRECATION")
+            registerReceiver(screenOffReceiver, filter)
+        }
+        screenOffReceiverRegistered = true
     }
+
     override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
     override fun onInterrupt() = Unit
 
     override fun onDestroy() {
+        if (screenOffReceiverRegistered) {
+            runCatching { unregisterReceiver(screenOffReceiver) }
+            screenOffReceiverRegistered = false
+        }
         hideRing()
         if (instance === this) instance = null
         super.onDestroy()
@@ -37,37 +65,45 @@ class RingAccessibilityService : AccessibilityService() {
     fun showRing(color: Int, sourcePackage: String? = null) {
         handler.post {
             if (!::wm.isInitialized) return@post
-            val s = RingSettings(this)
-            val pm = getSystemService(POWER_SERVICE) as PowerManager
-            val screenWasOff = !pm.isInteractive
-            if (screenWasOff && !s.wakeScreen) return@post
-            hideRing()
-            if (screenWasOff) acquireWake(s.durationMs + 500L)
+            val settings = RingSettings(this)
+            val powerManager = getSystemService(POWER_SERVICE) as PowerManager
+            val screenWasOff = !powerManager.isInteractive
+            if (screenWasOff && !settings.wakeScreen) return@post
+
+            // A screen-off notification starts a black-screen session. Keep that
+            // background after the ring animation ends, until Android turns the
+            // display off again; otherwise the normal keyguard becomes visible.
+            if (screenWasOff) keepBlackUntilScreenOff = true
+            removeOverlay(clearBlackSession = false)
+            if (screenWasOff) acquireWake(settings.durationMs + 500L)
 
             val dm = resources.displayMetrics
-            val icon = if (s.showAppIcon && !sourcePackage.isNullOrBlank()) {
+            val icon = if (settings.showAppIcon && !sourcePackage.isNullOrBlank()) {
                 runCatching { packageManager.getApplicationIcon(sourcePackage).toBitmap(96, 96) }.getOrNull()
             } else null
             val view = RingView(this).apply {
+                setBackgroundColor(if (keepBlackUntilScreenOff) Color.BLACK else Color.TRANSPARENT)
                 ringColor = color or (0xFF shl 24)
-                ringStyle = s.style
-                thicknessPx = s.thicknessDp * dm.density
-                gapPx = s.gapDp * dm.density
-                segmentCount = s.segmentCount
-                segmentColors = if (s.segmentCount > 1) (0 until s.segmentCount).map { s.segmentColor(it) } else emptyList()
-                nestedColors = (0 until s.nestedRingCount).map { s.nestedColor(it) }
-                showIcon = s.showAppIcon
+                ringStyle = settings.style
+                thicknessPx = settings.thicknessDp * dm.density
+                gapPx = settings.gapDp * dm.density
+                segmentCount = settings.segmentCount
+                segmentColors = if (settings.segmentCount > 1) {
+                    (0 until settings.segmentCount).map { settings.segmentColor(it) }
+                } else emptyList()
+                nestedColors = (0 until settings.nestedRingCount).map { settings.nestedColor(it) }
+                showIcon = settings.showAppIcon
                 appIcon = icon
-                positionOffsetXPx = s.offsetXDp * dm.density
-                positionOffsetYPx = s.offsetYDp * dm.density
-                if (s.manualCutout) {
-                    manualCenterX = dm.widthPixels * s.manualXFraction
-                    manualCenterY = s.manualYDp * dm.density
-                    manualRadiusPx = s.manualRadiusDp * dm.density
+                positionOffsetXPx = settings.offsetXDp * dm.density
+                positionOffsetYPx = settings.offsetYDp * dm.density
+                if (settings.manualCutout) {
+                    manualCenterX = dm.widthPixels * settings.manualXFraction
+                    manualCenterY = settings.manualYDp * dm.density
+                    manualRadiusPx = settings.manualRadiusDp * dm.density
                 }
             }
 
-            val lp = WindowManager.LayoutParams(
+            val layoutParams = WindowManager.LayoutParams(
                 WindowManager.LayoutParams.MATCH_PARENT,
                 WindowManager.LayoutParams.MATCH_PARENT,
                 WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
@@ -78,35 +114,56 @@ class RingAccessibilityService : AccessibilityService() {
                 PixelFormat.TRANSLUCENT
             ).apply {
                 gravity = Gravity.TOP or Gravity.START
-                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
             }
+
             try {
-                wm.addView(view, lp)
+                wm.addView(view, layoutParams)
                 ringView = view
-                view.start(s.durationMs.toLong())
-                handler.postDelayed(hideRunnable, s.durationMs.toLong())
-            } catch (e: Exception) {
-                releaseWake()
+                view.start(settings.durationMs.toLong())
+                handler.postDelayed(hideRunnable, settings.durationMs.toLong())
+            } catch (_: Exception) {
+                removeOverlay(clearBlackSession = true)
             }
+        }
+    }
+
+    private fun finishRingAnimation() {
+        ringView?.stop()
+        if (keepBlackUntilScreenOff) {
+            // Leave only the black surface on OLED; the ring has faded out.
+            releaseWake()
+        } else {
+            hideRing()
         }
     }
 
     private fun hideRing() {
         handler.removeCallbacks(hideRunnable)
-        ringView?.let { it.stop(); runCatching { wm.removeView(it) } }
+        removeOverlay(clearBlackSession = true)
+    }
+
+    private fun removeOverlay(clearBlackSession: Boolean) {
+        ringView?.let {
+            it.stop()
+            runCatching { wm.removeView(it) }
+        }
         ringView = null
         releaseWake()
+        if (clearBlackSession) keepBlackUntilScreenOff = false
     }
 
     @Suppress("DEPRECATION")
     private fun acquireWake(timeoutMs: Long) {
         releaseWake()
-        val pm = getSystemService(POWER_SERVICE) as PowerManager
-        wakeLock = pm.newWakeLock(
+        val powerManager = getSystemService(POWER_SERVICE) as PowerManager
+        wakeLock = powerManager.newWakeLock(
             PowerManager.SCREEN_DIM_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP,
             "NotchGlow:wake"
         ).also { it.acquire(timeoutMs) }
     }
+
     private fun releaseWake() {
         wakeLock?.let { if (it.isHeld) it.release() }
         wakeLock = null
