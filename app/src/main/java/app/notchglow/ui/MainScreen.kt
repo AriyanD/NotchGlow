@@ -67,6 +67,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.core.graphics.drawable.toBitmap
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -603,6 +604,267 @@ fun MainScreen(settings: RingSettings) {
                 }
             }
         )
+    }
+}
+
+@Composable
+private fun PixelArtScreen(settings: RingSettings, modifier: Modifier = Modifier) {
+    var mode by remember { mutableStateOf(settings.pixelArtMode) }
+    var rows by remember { mutableIntStateOf(settings.pixelArtRows) }
+    var columns by remember { mutableIntStateOf(settings.pixelArtColumns) }
+    var selectedColor by remember { mutableIntStateOf(settings.pixelArtSelectedColor) }
+    var cells by remember { mutableStateOf(settings.pixelArtColors()) }
+
+    fun paintCell(index: Int, color: Int) {
+        if (index !in cells.indices) return
+        cells = cells.toMutableList().also { it[index] = color }
+        settings.setPixelArtCell(index, color)
+    }
+
+    Column(
+        modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Text("Pixel Art", style = MaterialTheme.typography.headlineMedium)
+        Text("Create a glowing pixel display. Your drawing is saved automatically and appears in the notification overlay according to the display mode.",
+            style = MaterialTheme.typography.bodyMedium)
+
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Display mode", style = MaterialTheme.typography.titleMedium)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilterChip(selected = mode == PixelArtMode.WITH_RING,
+                        onClick = { mode = PixelArtMode.WITH_RING; settings.pixelArtMode = mode },
+                        label = { Text("With ring") })
+                    FilterChip(selected = mode == PixelArtMode.ALONE,
+                        onClick = { mode = PixelArtMode.ALONE; settings.pixelArtMode = mode },
+                        label = { Text("Pixel art alone") })
+                    FilterChip(selected = mode == PixelArtMode.OFF,
+                        onClick = { mode = PixelArtMode.OFF; settings.pixelArtMode = mode },
+                        label = { Text("Off") })
+                }
+                Text(
+                    when (mode) {
+                        PixelArtMode.WITH_RING -> "The pixel display and camera ring appear together."
+                        PixelArtMode.ALONE -> "Only the pixel display appears; the camera ring is hidden."
+                        PixelArtMode.OFF -> "Pixel Art is disabled. The normal camera ring works as usual."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("LED matrix · ${columns} × ${rows}", style = MaterialTheme.typography.titleMedium)
+                Text("Rows: $rows")
+                Slider(
+                    value = rows.toFloat(),
+                    onValueChange = {
+                        val next = it.roundToInt().coerceIn(6, 40)
+                        if (next != rows) {
+                            settings.resizePixelArtGrid(next, columns)
+                            rows = next
+                            cells = settings.pixelArtColors()
+                        }
+                    },
+                    valueRange = 6f..40f,
+                    steps = 33
+                )
+                Text("Columns: $columns")
+                Slider(
+                    value = columns.toFloat(),
+                    onValueChange = {
+                        val next = it.roundToInt().coerceIn(3, 24)
+                        if (next != columns) {
+                            settings.resizePixelArtGrid(rows, next)
+                            columns = next
+                            cells = settings.pixelArtColors()
+                        }
+                    },
+                    valueRange = 3f..24f,
+                    steps = 20
+                )
+                Text("The default 9 × 20 grid follows a tall phone-screen proportion. Changing the size keeps the overlapping part of your drawing.")
+            }
+        }
+
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Light color", style = MaterialTheme.typography.titleMedium)
+                ColorPalette(selectedColor) {
+                    selectedColor = it
+                    settings.pixelArtSelectedColor = it
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(selected = selectedColor == 0, onClick = { selectedColor = 0 },
+                        label = { Text("Eraser") })
+                    Box(Modifier.size(24.dp).clip(CircleShape)
+                        .background(if (selectedColor == 0) MaterialTheme.colorScheme.surfaceVariant else Color(selectedColor)))
+                    Text(if (selectedColor == 0) "Erase cells" else "#%06X".format(0xFFFFFF and selectedColor),
+                        style = MaterialTheme.typography.labelMedium)
+                    Spacer(Modifier.weight(1f))
+                    TextButton(onClick = {
+                        cells = List(rows * columns) { 0 }
+                        settings.setPixelArtColors(cells)
+                    }) { Text("Clear") }
+                }
+            }
+        }
+
+        Text("Draw on the display", style = MaterialTheme.typography.titleMedium)
+        Canvas(
+            Modifier.fillMaxWidth()
+                .aspectRatio(columns.toFloat() / rows.toFloat())
+                .clip(RoundedCornerShape(10.dp))
+                .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(10.dp))
+                .pointerInput(rows, columns, selectedColor) {
+                    fun paintAt(point: Offset) {
+                        val column = (point.x / size.width * columns).toInt().coerceIn(0, columns - 1)
+                        val row = (point.y / size.height * rows).toInt().coerceIn(0, rows - 1)
+                        paintCell(row * columns + column, selectedColor)
+                    }
+                    detectTapGestures { paintAt(it) }
+                }
+                .pointerInput(rows, columns, selectedColor) {
+                    fun paintAt(point: Offset) {
+                        val column = (point.x / size.width * columns).toInt().coerceIn(0, columns - 1)
+                        val row = (point.y / size.height * rows).toInt().coerceIn(0, rows - 1)
+                        paintCell(row * columns + column, selectedColor)
+                    }
+                    detectDragGestures(
+                        onDragStart = { paintAt(it) },
+                        onDrag = { change, _ -> paintAt(change.position); change.consume() }
+                    )
+                }
+        ) {
+            val cellWidth = size.width / columns
+            val cellHeight = size.height / rows
+            val gap = minOf(3.dp.toPx(), minOf(cellWidth, cellHeight) * 0.12f)
+            val corner = CornerRadius(minOf(4.dp.toPx(), cellWidth * 0.18f))
+            for (row in 0 until rows) {
+                for (column in 0 until columns) {
+                    val index = row * columns + column
+                    val left = column * cellWidth + gap
+                    val top = row * cellHeight + gap
+                    val cellWidthPx = cellWidth - gap * 2f
+                    val cellHeightPx = cellHeight - gap * 2f
+                    val color = cells.getOrElse(index) { 0 }
+                    val cellTopLeft = Offset(left, top)
+                    val cellSize = androidx.compose.ui.geometry.Size(cellWidthPx, cellHeightPx)
+                    drawRoundRect(
+                        color = Color(0xFF080A0E),
+                        topLeft = cellTopLeft,
+                        size = cellSize,
+                        cornerRadius = corner
+                    )
+                    if (color != 0) {
+                        val light = Color(color)
+                        drawRoundRect(
+                            color = light.copy(alpha = 0.16f),
+                            topLeft = Offset(left - gap * 0.35f, top - gap * 0.35f),
+                            size = androidx.compose.ui.geometry.Size(cellWidthPx + gap * 0.7f, cellHeightPx + gap * 0.7f),
+                            cornerRadius = corner
+                        )
+                        drawRoundRect(
+                            brush = Brush.radialGradient(
+                                colors = listOf(Color.White.copy(alpha = 0.98f), light.copy(alpha = 0.98f), light.copy(alpha = 0.72f)),
+                                center = Offset(left + cellWidthPx * 0.46f, top + cellHeightPx * 0.42f),
+                                radius = maxOf(cellWidthPx, cellHeightPx) * 0.82f
+                            ),
+                            topLeft = cellTopLeft,
+                            size = cellSize,
+                            cornerRadius = corner
+                        )
+                        drawRoundRect(
+                            color = Color.White.copy(alpha = 0.38f),
+                            topLeft = Offset(left + gap, top + gap),
+                            size = androidx.compose.ui.geometry.Size(cellWidthPx - gap * 2f, cellHeightPx - gap * 2f),
+                            cornerRadius = corner,
+                            style = Stroke(width = 0.7.dp.toPx())
+                        )
+                    }
+                    drawRoundRect(
+                        color = Color.Black.copy(alpha = 0.88f),
+                        topLeft = cellTopLeft,
+                        size = cellSize,
+                        cornerRadius = corner,
+                        style = Stroke(width = 1.dp.toPx())
+                    )
+                }
+            }
+        }
+        Text("Tap or drag across cells to paint. Each lit pixel has a bright center, a soft glow and a dark bezel between neighboring cells.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.height(8.dp))
+    }
+}
+
+@Composable
+private fun AboutAppScreen(modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    fun openUrl(url: String) {
+        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+            .onFailure { Toast.makeText(context, "Could not open link", Toast.LENGTH_SHORT).show() }
+    }
+    fun copyAddress(label: String, address: String) {
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText(label, address))
+        Toast.makeText(context, "$label address copied", Toast.LENGTH_SHORT).show()
+    }
+
+    Column(
+        modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Text("About app", style = MaterialTheme.typography.headlineMedium)
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("💜 Support NotchGlow", style = MaterialTheme.typography.titleLarge)
+                Text("NotchGlow is free and built in spare time. If it is useful to you and you would like to support further development, you can use one of the options below.",
+                    style = MaterialTheme.typography.bodyMedium)
+                Text("USDT · TRC-20", style = MaterialTheme.typography.titleSmall)
+                Text("TRON network", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("TA1Sy5jxd1EM6tMiuAV186ginYpVCdE6TP", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                    TextButton(onClick = { copyAddress("USDT TRC-20", "TA1Sy5jxd1EM6tMiuAV186ginYpVCdE6TP") }) { Text("Copy") }
+                }
+                androidx.compose.material3.HorizontalDivider()
+                Text("BNB · BEP-20", style = MaterialTheme.typography.titleSmall)
+                Text("BNB Smart Chain", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("0x8417CBbeafDB90Cd92105DEA44eEEb2434901b39", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                    TextButton(onClick = { copyAddress("BNB BEP-20", "0x8417CBbeafDB90Cd92105DEA44eEEb2434901b39") }) { Text("Copy") }
+                }
+                Text("⚠️ Always choose the matching network in your wallet; a transfer on the wrong network can be lost.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                Button(onClick = { openUrl("https://www.coffeebede.com/ariyand") }, modifier = Modifier.fillMaxWidth()) {
+                    Text("☕ Buy me a coffee · CoffeeBede")
+                }
+                Text("Support is entirely optional. Starring the repository, reporting bugs and sharing the app with a friend help just as much.",
+                    style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Developer", style = MaterialTheme.typography.titleLarge)
+                Text("Designed and developed by AriyanD", style = MaterialTheme.typography.bodyMedium)
+                TextButton(onClick = { openUrl("https://github.com/AriyanD") }) { Text("GitHub profile · github.com/AriyanD") }
+                TextButton(onClick = { openUrl("https://github.com/AriyanD/NotchGlow") }) { Text("NotchGlow repository") }
+            }
+        }
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("App updates", style = MaterialTheme.typography.titleLarge)
+                Text("Installed version: ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodyMedium)
+                Text("Check the official NotchGlow GitHub releases for newer versions. Updates are installed manually from the release page.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Button(onClick = { openUrl("https://github.com/AriyanD/NotchGlow/releases/latest") },
+                    modifier = Modifier.fillMaxWidth()) { Text("Check for updates") }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
     }
 }
 
