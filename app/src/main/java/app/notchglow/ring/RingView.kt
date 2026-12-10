@@ -168,13 +168,22 @@ class RingView(context: Context) : View(context) {
 
     private fun drawAppIcon(canvas: Canvas) {
         val bitmap = appIcon ?: return
-        val size = (r * 1.25f).coerceAtLeast(1f)
-        val dst = RectF(cx - size / 2f, cy - size / 2f, cx + size / 2f, cy + size / 2f)
+        // Keep the badge below the physical camera aperture; drawing in the cutout
+        // itself would be invisible on displays where the camera hole has no pixels.
+        val size = (thicknessPx * 4f).coerceIn(18f * resources.displayMetrics.density, 30f * resources.displayMetrics.density)
+        val iconCx = cx
+        val iconCy = cy + r + gapPx + thicknessPx + size * 0.62f
+        val dst = RectF(iconCx - size / 2f, iconCy - size / 2f, iconCx + size / 2f, iconCy + size / 2f)
+        paint.style = Paint.Style.FILL
+        paint.clearShadowLayer()
+        paint.color = ColorUtils.setAlphaComponent(Color.BLACK, (envelope(t) * 185).toInt().coerceIn(0, 255))
+        canvas.drawRoundRect(dst, size * 0.28f, size * 0.28f, paint)
         iconPath.reset()
         iconPath.addRoundRect(dst, size * 0.24f, size * 0.24f, Path.Direction.CW)
         val save = canvas.save()
         canvas.clipPath(iconPath)
         canvas.drawBitmap(bitmap, null, dst, iconPaint)
         canvas.restoreToCount(save)
+        paint.style = Paint.Style.STROKE
     }
 }
