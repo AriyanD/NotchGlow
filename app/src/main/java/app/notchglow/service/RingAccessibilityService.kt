@@ -24,15 +24,18 @@ class RingAccessibilityService : AccessibilityService() {
     private var ringView: RingView? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private var keepBlackUntilScreenOff = false
+    private var persistentUntilUnlock = false
     private var screenOffReceiverRegistered = false
 
     private val hideRunnable = Runnable { finishRingAnimation() }
     private val screenOffReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             when (intent?.action) {
-                Intent.ACTION_SCREEN_OFF -> handler.post { hideRing() }
+                Intent.ACTION_SCREEN_OFF -> handler.post {
+                    if (!persistentUntilUnlock) hideRing()
+                }
                 Intent.ACTION_USER_PRESENT -> handler.post {
-                    if (keepBlackUntilScreenOff) hideRing()
+                    if (persistentUntilUnlock || keepBlackUntilScreenOff) hideRing()
                 }
             }
         }
@@ -56,17 +59,16 @@ class RingAccessibilityService : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        if (!keepBlackUntilScreenOff || event == null) return
+        if ((!persistentUntilUnlock && !keepBlackUntilScreenOff) || event == null) return
 
-        // Let Android's biometric UI appear above the black OLED layer. This
-        // keeps the fingerprint affordance visible and lets the user unlock early.
+        // Keep biometric UI usable on devices that need a black OLED backing layer.
         val sourcePackage = event.packageName?.toString().orEmpty()
         val sourceClass = event.className?.toString()?.lowercase().orEmpty()
-        val biometricUi = sourcePackage == "com.android.systemui" &&
+        val biometricUi = keepBlackUntilScreenOff && sourcePackage == "com.android.systemui" &&
             (sourceClass.contains("fingerprint") || sourceClass.contains("biometric"))
         val unlocked = !(getSystemService(KEYGUARD_SERVICE) as android.app.KeyguardManager).isKeyguardLocked
 
-        if (biometricUi || unlocked) {
+        if (biometricUi || (persistentUntilUnlock && unlocked)) {
             handler.post { hideRing() }
         }
     }
@@ -82,8 +84,13 @@ class RingAccessibilityService : AccessibilityService() {
         super.onDestroy()
     }
 
-    fun showRing(color: Int, sourcePackage: String? = null) {
-        showOverlay(color, sourcePackage, preview = false)
+    fun showRing(
+        color: Int,
+        sourcePackage: String? = null,
+        keepUntilUnlock: Boolean = false,
+        blinkCycleMs: Long = 0L
+    ) {
+        showOverlay(color, sourcePackage, preview = false, keepUntilUnlock, blinkCycleMs)
     }
 
     private var previewActive = false
@@ -103,20 +110,30 @@ class RingAccessibilityService : AccessibilityService() {
         }
     }
 
-    private fun showOverlay(color: Int, sourcePackage: String?, preview: Boolean) {
+    private fun showOverlay(
+        color: Int,
+        sourcePackage: String?,
+        preview: Boolean,
+        keepUntilUnlock: Boolean = false,
+        blinkCycleMs: Long = 0L
+    ) {
         handler.post {
             if (!::wm.isInitialized) return@post
             val settings = RingSettings(this)
             val powerManager = getSystemService(POWER_SERVICE) as PowerManager
             val screenWasOff = !powerManager.isInteractive
+            val keyguardLocked = (getSystemService(KEYGUARD_SERVICE) as android.app.KeyguardManager).isKeyguardLocked
 
             // A settings preview is only shown while the app is visible. A real
-            // notification always wakes the display, with a black OLED background.
+            // notification wakes the display, but does not keep it awake indefinitely.
             if (preview && screenWasOff) return@post
-            if (!preview && screenWasOff) keepBlackUntilScreenOff = true
             removeOverlay(clearBlackSession = false)
             previewActive = preview
-            if (!preview && screenWasOff) acquireWake(settings.durationMs.toLong() + 1500L)
+            persistentUntilUnlock = !preview && keepUntilUnlock && keyguardLocked
+            if (!preview && screenWasOff) keepBlackUntilScreenOff = true
+            if (!preview && screenWasOff) {
+                acquireWake(if (persistentUntilUnlock) 2000L else settings.durationMs.toLong() + 1500L)
+            }
 
             val dm = resources.displayMetrics
             val icon = if (settings.showAppIcon && !sourcePackage.isNullOrBlank()) {
@@ -133,8 +150,6 @@ class RingAccessibilityService : AccessibilityService() {
                     (0 until settings.segmentCount).map { settings.segmentColor(it) }
                 } else emptyList()
                 blendSegments = settings.blendSegments
-                // A single ring must use the resolved notification/default color.
-                // Per-ring colors only apply when there are actually multiple rings.
                 nestedColors = if (settings.nestedRingCount > 1) {
                     (0 until settings.nestedRingCount).map { settings.nestedColor(it) }
                 } else emptyList()
@@ -167,6 +182,8 @@ class RingAccessibilityService : AccessibilityService() {
                 ringView = view
                 if (preview) {
                     view.setPreview()
+                } else if (persistentUntilUnlock) {
+                    if (blinkCycleMs > 0L) view.startPersistentBlink(blinkCycleMs) else view.setPreview()
                 } else {
                     view.start(settings.durationMs.toLong())
                     handler.postDelayed(hideRunnable, settings.durationMs.toLong())
@@ -178,8 +195,6 @@ class RingAccessibilityService : AccessibilityService() {
     }
 
     private fun finishRingAnimation() {
-        // Draw an explicit zero-alpha frame so no colored shadow/halo is left
-        // behind when the ring animation ends.
         ringView?.finishAnimation()
         if (keepBlackUntilScreenOff) {
             // Leave only the black surface on OLED; ring and halo disappear together.
@@ -204,7 +219,10 @@ class RingAccessibilityService : AccessibilityService() {
         }
         ringView = null
         releaseWake()
-        if (clearBlackSession) keepBlackUntilScreenOff = false
+        if (clearBlackSession) {
+            keepBlackUntilScreenOff = false
+            persistentUntilUnlock = false
+        }
     }
 
     @Suppress("DEPRECATION")
