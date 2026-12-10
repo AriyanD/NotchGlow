@@ -308,7 +308,7 @@ fun MainScreen(settings: RingSettings) {
                         SwitchRow("Enable notification rings", enabled) {
                             enabled = it
                             settings.enabled = it
-                            if (it) ServiceHealth.check(ctx) else KeepAliveService.stop(ctx)
+                            ServiceHealth.check(ctx)
                         }
                         SwitchRow("Show app icon below the ring", showIcon) { showIcon = it; settings.showAppIcon = it }
                         SwitchRow("Use notification app's accent color", useNotifColor) {
@@ -605,7 +605,13 @@ fun MainScreen(settings: RingSettings) {
 
 @Composable
 private fun PixelArtScreen(settings: RingSettings, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
     var mode by remember { mutableStateOf(settings.pixelArtMode) }
+    fun setMode(next: PixelArtMode) {
+        mode = next
+        settings.pixelArtMode = next
+        ServiceHealth.check(context)
+    }
     var rows by remember { mutableIntStateOf(settings.pixelArtRows) }
     var columns by remember { mutableIntStateOf(settings.pixelArtColumns) }
     var selectedColor by remember { mutableIntStateOf(settings.pixelArtSelectedColor) }
@@ -630,13 +636,13 @@ private fun PixelArtScreen(settings: RingSettings, modifier: Modifier = Modifier
                 Text("Display mode", style = MaterialTheme.typography.titleMedium)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     FilterChip(selected = mode == PixelArtMode.WITH_RING,
-                        onClick = { mode = PixelArtMode.WITH_RING; settings.pixelArtMode = mode },
+                        onClick = { setMode(PixelArtMode.WITH_RING) },
                         label = { Text("With ring") })
                     FilterChip(selected = mode == PixelArtMode.ALONE,
-                        onClick = { mode = PixelArtMode.ALONE; settings.pixelArtMode = mode },
+                        onClick = { setMode(PixelArtMode.ALONE) },
                         label = { Text("Pixel art alone") })
                     FilterChip(selected = mode == PixelArtMode.OFF,
-                        onClick = { mode = PixelArtMode.OFF; settings.pixelArtMode = mode },
+                        onClick = { setMode(PixelArtMode.OFF) },
                         label = { Text("Off") })
                 }
                 Text(
