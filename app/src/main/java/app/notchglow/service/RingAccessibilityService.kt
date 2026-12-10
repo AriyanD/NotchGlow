@@ -286,7 +286,8 @@ class RingAccessibilityService : AccessibilityService() {
             val pixelArtDesign = if (!preview && settings.pixelArtMode != PixelArtMode.OFF)
                 settings.resolvePixelArtDesign(sourcePackage, senderName) else null
             val pixelArtActive = !preview && settings.pixelArtMode != PixelArtMode.OFF
-            persistentUntilUnlock = !preview && settings.pixelArtMode != PixelArtMode.ALONE && keepUntilUnlock && keyguardLocked
+            val ringActive = preview || (settings.enabled && settings.pixelArtMode != PixelArtMode.ALONE)
+            persistentUntilUnlock = !preview && ringActive && keepUntilUnlock && keyguardLocked
             pixelArtPersistentUntilUnlock = pixelArtActive && settings.pixelArtKeepUntilUnlock && keyguardLocked
             val keepOverlayUntilUnlock = persistentUntilUnlock || pixelArtPersistentUntilUnlock
             // A locked notification always gets an opaque black backing, even if
@@ -316,7 +317,7 @@ class RingAccessibilityService : AccessibilityService() {
                 // The settings preview is intentionally ring-only. Pixel Art is
                 // rendered only by real notification overlays and in its own tab.
                 pixelArtEnabled = pixelArtActive
-                showRingEffect = preview || settings.pixelArtMode != PixelArtMode.ALONE
+                showRingEffect = ringActive
                 val selectedArt = pixelArtDesign
                 pixelArtRows = selectedArt?.rows ?: settings.pixelArtRows
                 pixelArtColumns = selectedArt?.columns ?: settings.pixelArtColumns
@@ -364,7 +365,7 @@ class RingAccessibilityService : AccessibilityService() {
                     }
                     if (persistentUntilUnlock) {
                         view.startPersistentMotion(blinkCycleMs)
-                    } else if (settings.pixelArtMode != PixelArtMode.ALONE) {
+                    } else if (ringActive) {
                         view.start(settings.durationMs.toLong())
                         handler.postDelayed(hideRunnable, settings.durationMs.toLong())
                     }
