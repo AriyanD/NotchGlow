@@ -2,6 +2,7 @@ package app.notchglow.service
 
 import android.app.Notification
 import android.app.Person
+import android.app.KeyguardManager
 import android.content.ComponentName
 import android.os.Bundle
 import android.os.SystemClock
@@ -42,6 +43,8 @@ class RingNotificationListener : NotificationListenerService() {
         if (!settings.enabled) return
         val pkg = sbn.packageName
         if (pkg == packageName || !settings.isAppEnabled(pkg)) return
+        val keyguard = getSystemService(KEYGUARD_SERVICE) as KeyguardManager
+        if (!keyguard.isKeyguardLocked) return
         val notification = sbn.notification ?: return
         if (notification.flags and Notification.FLAG_ONGOING_EVENT != 0) return
         if (notification.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
