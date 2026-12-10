@@ -894,7 +894,7 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 designs.forEachIndexed { index, design ->
                     Column(Modifier.width(112.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Box(Modifier.fillMaxWidth()) {
+                        Box(Modifier.size(88.dp)) {
                             Canvas(Modifier.size(88.dp).clip(RoundedCornerShape(8.dp))
                                 .background(Color.Black).border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(8.dp))) {
                                 val scale = minOf(size.width / design.columns, size.height / design.rows)
