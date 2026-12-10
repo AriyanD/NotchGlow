@@ -87,7 +87,7 @@ class RingAccessibilityService : AccessibilityService() {
             registerReceiver(screenOffReceiver, filter)
         }
         screenOffReceiverRegistered = true
-        takePending()?.let { showRing(it.color, it.sourcePackage, it.keepUntilUnlock, it.blinkCycleMs, it.notificationColors) }
+        takePending()?.let { showRing(it.color, it.sourcePackage, it.keepUntilUnlock, it.blinkCycleMs, it.notificationColors, it.senderName) }
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
