@@ -6,6 +6,8 @@ import android.util.Base64
 import app.notchglow.ring.RingStyle
 import java.util.Locale
 
+enum class PixelArtMode { WITH_RING, ALONE, OFF }
+
 class RingSettings(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("notchglow", Context.MODE_PRIVATE)
 
@@ -19,6 +21,52 @@ class RingSettings(context: Context) {
     var serviceHelpExpanded: Boolean
         get() = prefs.getBoolean("service_help_panel_expanded", true)
         set(v) { prefs.edit().putBoolean("service_help_panel_expanded", v).apply() }
+
+    var pixelArtMode: PixelArtMode
+        get() = prefs.getString("pixel_art_mode", PixelArtMode.OFF.name)
+            ?.let { runCatching { PixelArtMode.valueOf(it) }.getOrNull() } ?: PixelArtMode.OFF
+        set(v) { prefs.edit().putString("pixel_art_mode", v.name).apply() }
+    var pixelArtRows: Int
+        get() = prefs.getInt("pixel_art_rows", 20).coerceIn(6, 40)
+        set(v) { prefs.edit().putInt("pixel_art_rows", v.coerceIn(6, 40)).apply() }
+    var pixelArtColumns: Int
+        get() = prefs.getInt("pixel_art_columns", 9).coerceIn(3, 24)
+        set(v) { prefs.edit().putInt("pixel_art_columns", v.coerceIn(3, 24)).apply() }
+    var pixelArtSelectedColor: Int
+        get() = prefs.getInt("pixel_art_selected_color", Color.CYAN)
+        set(v) { prefs.edit().putInt("pixel_art_selected_color", v).apply() }
+
+    fun pixelArtColors(): List<Int> {
+        val count = pixelArtRows * pixelArtColumns
+        val stored = prefs.getString("pixel_art_colors", "").orEmpty()
+            .split(',').mapNotNull { it.toIntOrNull() }
+        return List(count) { index -> stored.getOrNull(index) ?: 0 }
+    }
+    fun setPixelArtColors(colors: List<Int>) {
+        val normalized = List(pixelArtRows * pixelArtColumns) { colors.getOrElse(it) { 0 } }
+        prefs.edit().putString("pixel_art_colors", normalized.joinToString(",")).apply()
+    }
+    fun setPixelArtCell(index: Int, color: Int) {
+        val colors = pixelArtColors().toMutableList()
+        if (index !in colors.indices) return
+        colors[index] = color
+        setPixelArtColors(colors)
+    }
+    fun resizePixelArtGrid(rows: Int, columns: Int) {
+        val oldRows = pixelArtRows
+        val oldColumns = pixelArtColumns
+        val oldColors = pixelArtColors()
+        val newRows = rows.coerceIn(6, 40)
+        val newColumns = columns.coerceIn(3, 24)
+        val resized = MutableList(newRows * newColumns) { 0 }
+        for (row in 0 until minOf(oldRows, newRows)) {
+            for (column in 0 until minOf(oldColumns, newColumns)) {
+                resized[row * newColumns + column] = oldColors.getOrElse(row * oldColumns + column) { 0 }
+            }
+        }
+        prefs.edit().putInt("pixel_art_rows", newRows).putInt("pixel_art_columns", newColumns)
+            .putString("pixel_art_colors", resized.joinToString(",")).apply()
+    }
     var durationMs: Int
         get() = prefs.getInt("duration_ms", 3000)
         set(v) { prefs.edit().putInt("duration_ms", v).apply() }
