@@ -2,11 +2,11 @@ package app.notchglow.ui
 
 import android.content.Context
 import android.content.Intent
-import android.os.Handler
-import android.os.Looper
-import android.widget.Toast
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -44,10 +45,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.core.graphics.drawable.toBitmap
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import app.notchglow.data.RingSettings
@@ -102,13 +106,12 @@ fun MainScreen(settings: RingSettings) {
     var showIcon by remember { mutableStateOf(settings.showAppIcon) }
     var segmentCount by remember { mutableIntStateOf(settings.segmentCount) }
     var nestedCount by remember { mutableIntStateOf(settings.nestedRingCount) }
-    var offsetX by remember { mutableStateOf(settings.offsetXDp) }
-    var offsetY by remember { mutableStateOf(settings.offsetYDp) }
     var manual by remember { mutableStateOf(settings.manualCutout) }
     var manualX by remember { mutableStateOf(settings.manualXFraction) }
     var manualY by remember { mutableStateOf(settings.manualYDp) }
     var manualRadius by remember { mutableStateOf(settings.manualRadiusDp) }
     var colorRefresh by remember { mutableIntStateOf(0) }
+    var blendSegments by remember { mutableStateOf(settings.blendSegments) }
     var rulesVersion by remember { mutableIntStateOf(0) }
     var dialogApp by remember { mutableStateOf<AppInfo?>(null) }
 
@@ -116,18 +119,11 @@ fun MainScreen(settings: RingSettings) {
         value = withContext(Dispatchers.Default) { loadApps(ctx) }
     }
 
-    fun testRing(delayMs: Long) {
-        Handler(Looper.getMainLooper()).postDelayed({
-            val svc = RingAccessibilityService.instance
-            if (svc == null) Toast.makeText(ctx, "Enable the accessibility service first", Toast.LENGTH_SHORT).show()
-            else svc.showRing(defaultColor)
-        }, delayMs)
-    }
 
     LaunchedEffect(
         appResumed, a11yOk, defaultColor, showIcon, segmentCount, nestedCount,
-        thickness, gap, style, offsetX, offsetY, manual, manualX, manualY,
-        manualRadius, colorRefresh
+        thickness, gap, style, manual, manualX, manualY,
+        manualRadius, blendSegments, colorRefresh
     ) {
         if (appResumed && a11yOk) {
             repeat(12) {
@@ -211,10 +207,6 @@ fun MainScreen(settings: RingSettings) {
                         }
                         Text("Display duration: ${"%.1f".format(durationSec)} s")
                         Slider(durationSec, { durationSec = it; settings.durationMs = (it * 1000).roundToInt() }, valueRange = 1f..10f)
-                        Text("Ring thickness: ${"%.1f".format(thickness)} dp")
-                        Slider(thickness, { thickness = it; settings.thicknessDp = it }, valueRange = 1f..10f)
-                        Text("Distance from camera: ${"%.1f".format(gap)} dp")
-                        Slider(gap, { gap = it; settings.gapDp = it }, valueRange = 0f..14f)
                     }
                 }
             }
@@ -222,12 +214,12 @@ fun MainScreen(settings: RingSettings) {
             item {
                 Card(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Position and calibration", style = MaterialTheme.typography.titleMedium)
-                        Text("Fine-tune the automatically detected camera position. Positive X moves right; positive Y moves down.", style = MaterialTheme.typography.bodySmall)
-                        Text("Horizontal offset: ${offsetX.roundToInt()} dp")
-                        Slider(offsetX, { offsetX = it; settings.offsetXDp = it }, valueRange = -80f..80f)
-                        Text("Vertical offset: ${offsetY.roundToInt()} dp")
-                        Slider(offsetY, { offsetY = it; settings.offsetYDp = it }, valueRange = -80f..120f)
+                        Text("Position & ring size", style = MaterialTheme.typography.titleMedium)
+                        Text("Adjust the camera center and ring dimensions here. Manual positioning replaces automatic cutout detection.", style = MaterialTheme.typography.bodySmall)
+                        Text("Ring thickness: ${"%.1f".format(thickness)} dp")
+                        Slider(thickness, { thickness = it; settings.thicknessDp = it }, valueRange = 1f..10f)
+                        Text("Distance from camera: ${"%.1f".format(gap)} dp")
+                        Slider(gap, { gap = it; settings.gapDp = it }, valueRange = 0f..14f)
                         SwitchRow("Set camera position manually", manual) { manual = it; settings.manualCutout = it }
                         if (manual) {
                             Text("Manual horizontal position: ${(manualX * 100).roundToInt()}%")
@@ -245,18 +237,24 @@ fun MainScreen(settings: RingSettings) {
                 Card(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("Light appearance", style = MaterialTheme.typography.titleMedium)
-                        Text("Glass adds a bright reflective highlight; Neon uses a stronger halo.", style = MaterialTheme.typography.bodySmall)
+                        Text("Motion effects", style = MaterialTheme.typography.titleSmall)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            RingStyle.entries.forEach { option ->
-                                FilterChip(
-                                    selected = style == option,
-                                    onClick = { style = option; settings.style = option },
-                                    label = { Text(option.name.lowercase().replaceFirstChar { it.uppercase() }) }
-                                )
+                            listOf(RingStyle.SOLID, RingStyle.PULSE, RingStyle.SWEEP).forEach { option ->
+                                FilterChip(selected = style == option, onClick = { style = option; settings.style = option },
+                                    label = { Text(option.name.lowercase().replaceFirstChar { it.uppercase() }) })
                             }
                         }
-                        Text("Default ring color")
-                        ColorPalette(defaultColor) { defaultColor = it; settings.defaultColor = it }
+                        Text("Visual effects", style = MaterialTheme.typography.titleSmall)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            listOf(RingStyle.NEON, RingStyle.SOFT, RingStyle.GLASS, RingStyle.FROSTED_GLASS, RingStyle.PRISM).forEach { option ->
+                                FilterChip(selected = style == option, onClick = { style = option; settings.style = option },
+                                    label = { Text(option.name.lowercase().replace('_', ' ').replaceFirstChar { it.uppercase() }) })
+                            }
+                        }
+                        if (segmentCount == 1 && nestedCount == 1) {
+                            Text("Default ring color")
+                            ColorPalette(defaultColor) { defaultColor = it; settings.defaultColor = it }
+                        }
                     }
                 }
             }
@@ -272,6 +270,10 @@ fun MainScreen(settings: RingSettings) {
                             settings.segmentCount = segmentCount
                         }, valueRange = 1f..8f, steps = 6)
                         if (segmentCount > 1) {
+                            SwitchRow("Blend section colors smoothly", blendSegments) {
+                                blendSegments = it
+                                settings.blendSegments = it
+                            }
                             for (index in 0 until segmentCount) {
                                 Text("Section ${index + 1} color")
                                 ColorPalette(remember(index, colorRefresh) { settings.segmentColor(index) }) {
@@ -294,23 +296,19 @@ fun MainScreen(settings: RingSettings) {
                             nestedCount = it.roundToInt().coerceIn(1, 4)
                             settings.nestedRingCount = nestedCount
                         }, valueRange = 1f..4f, steps = 2)
-                        for (index in 0 until nestedCount) {
-                            Text("Ring ${index + 1} color")
-                            ColorPalette(remember(index, colorRefresh) { settings.nestedColor(index) }) {
-                                settings.setNestedColor(index, it)
-                                colorRefresh++
+                        if (nestedCount > 1) {
+                            for (index in 0 until nestedCount) {
+                                Text("Ring ${index + 1} color")
+                                ColorPalette(remember(index, colorRefresh) { settings.nestedColor(index) }) {
+                                    settings.setNestedColor(index, it)
+                                    colorRefresh++
+                                }
                             }
                         }
                     }
                 }
             }
 
-            item {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button({ testRing(0) }) { Text("Test now") }
-                    Button({ testRing(5000) }) { Text("Test in 5 s") }
-                }
-            }
             item { Text("Apps", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp)) }
             items(apps, key = { it.pkg }) { app ->
                 val refresh = rulesVersion
@@ -390,14 +388,72 @@ private fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Un
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ColorPalette(selected: Int, onPick: (Int) -> Unit) {
+    var showPicker by remember { mutableStateOf(false) }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         palette.forEach { color ->
-            Box(
-                Modifier.size(if (color == selected) 40.dp else 32.dp)
-                    .clip(CircleShape).background(Color(color)).clickable { onPick(color) }
-            )
+            Box(Modifier.size(if (color == selected) 40.dp else 32.dp)
+                .clip(CircleShape).background(Color(color)).clickable { onPick(color) })
         }
+        Box(Modifier.size(36.dp).clip(CircleShape)
+            .background(MaterialTheme.colorScheme.secondaryContainer).clickable { showPicker = true },
+            contentAlignment = Alignment.Center) { Text("+", style = MaterialTheme.typography.titleLarge) }
     }
+    if (showPicker) CustomColorDialog(selected, onDismiss = { showPicker = false }) {
+        onPick(it)
+        showPicker = false
+    }
+}
+
+@Composable
+private fun CustomColorDialog(initialColor: Int, onDismiss: () -> Unit, onPick: (Int) -> Unit) {
+    val hsv = remember(initialColor) {
+        FloatArray(3).also { android.graphics.Color.colorToHSV(
+            if (initialColor == 0) android.graphics.Color.CYAN else initialColor, it
+        ) }
+    }
+    var hue by remember(initialColor) { mutableStateOf(hsv[0]) }
+    var saturation by remember(initialColor) { mutableStateOf(hsv[1]) }
+    var value by remember(initialColor) { mutableStateOf(hsv[2]) }
+    val chosen = remember(hue, saturation, value) {
+        android.graphics.Color.HSVToColor(floatArrayOf(hue, saturation, value))
+    }
+    val hueColor = Color(android.graphics.Color.HSVToColor(floatArrayOf(hue, 1f, 1f)))
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Custom color") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Canvas(Modifier.fillMaxWidth().height(190.dp)
+                    .pointerInput(hue) {
+                        detectTapGestures { point ->
+                            saturation = (point.x / size.width).coerceIn(0f, 1f)
+                            value = (1f - point.y / size.height).coerceIn(0f, 1f)
+                        }
+                    }
+                    .pointerInput(hue) {
+                        detectDragGestures { change, _ ->
+                            saturation = (change.position.x / size.width).coerceIn(0f, 1f)
+                            value = (1f - change.position.y / size.height).coerceIn(0f, 1f)
+                            change.consume()
+                        }
+                    }) {
+                    drawRect(Brush.horizontalGradient(listOf(Color.White, hueColor)))
+                    drawRect(Brush.verticalGradient(listOf(Color.Transparent, Color.Black)))
+                    val marker = Offset(saturation * size.width, (1f - value) * size.height)
+                    drawCircle(Color.White, radius = 8.dp.toPx(), center = marker,
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.dp.toPx()))
+                }
+                Text("Hue")
+                Slider(hue, { hue = it }, valueRange = 0f..360f)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Box(Modifier.size(42.dp).clip(CircleShape).background(Color(chosen)))
+                    Text("#%06X".format(0xFFFFFF and chosen))
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { onPick(chosen) }) { Text("Use color") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
 }
 
 @Composable
