@@ -175,9 +175,11 @@ class RingAccessibilityService : AccessibilityService() {
     }
 
     private fun finishRingAnimation() {
-        ringView?.stop()
+        // Draw an explicit zero-alpha frame so no colored shadow/halo is left
+        // behind when the ring animation ends.
+        ringView?.finishAnimation()
         if (keepBlackUntilScreenOff) {
-            // Leave only the black surface on OLED; the ring has faded out.
+            // Leave only the black surface on OLED; ring and halo disappear together.
             releaseWake()
         } else if (previewRequested) {
             showPreviewRing(previewColor)
