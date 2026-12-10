@@ -177,8 +177,9 @@ class RingAccessibilityService : AccessibilityService() {
             val settings = RingSettings(this)
             if (colors.size == 1) {
                 val pkg = currentSourcePackage
-                val hasContactRule = pkg != null && !currentSenderName.isNullOrBlank() &&
-                    settings.contactColor(pkg, currentSenderName) != null
+                val sender = currentSenderName
+                val hasContactRule = pkg != null && !sender.isNullOrBlank() &&
+                    settings.contactColor(pkg, sender) != null
                 val hasAppRule = pkg?.let(settings::hasAppAppearanceOverride) == true
                 if (!hasContactRule && !hasAppRule) currentBaseColor = colors.first()
             }
