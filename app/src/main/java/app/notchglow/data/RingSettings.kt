@@ -30,9 +30,28 @@ class RingSettings(context: Context) {
     var gapDp: Float
         get() = prefs.getFloat("gap_dp", 3f)
         set(v) { prefs.edit().putFloat("gap_dp", v).apply() }
-    var style: RingStyle
-        get() = runCatching { RingStyle.valueOf(prefs.getString("style", null)!!) }.getOrDefault(RingStyle.GLASS)
-        set(v) { prefs.edit().putString("style", v.name).apply() }
+    private fun legacyStyle(): RingStyle? =
+        prefs.getString("style", null)?.let { runCatching { RingStyle.valueOf(it) }.getOrNull() }
+
+    var motionStyle: RingStyle
+        get() = prefs.getString("motion_style", null)?.let { runCatching { RingStyle.valueOf(it) }.getOrNull() }
+            ?.takeIf { it in setOf(RingStyle.SOLID, RingStyle.PULSE, RingStyle.SWEEP) }
+            ?: legacyStyle()?.takeIf { it in setOf(RingStyle.SOLID, RingStyle.PULSE, RingStyle.SWEEP) }
+            ?: RingStyle.SOLID
+        set(v) {
+            require(v in setOf(RingStyle.SOLID, RingStyle.PULSE, RingStyle.SWEEP))
+            prefs.edit().putString("motion_style", v.name).apply()
+        }
+
+    var visualStyle: RingStyle
+        get() = prefs.getString("visual_style", null)?.let { runCatching { RingStyle.valueOf(it) }.getOrNull() }
+            ?.takeIf { it in setOf(RingStyle.NEON, RingStyle.SOFT, RingStyle.GLASS, RingStyle.FROSTED_GLASS, RingStyle.PRISM) }
+            ?: legacyStyle()?.takeIf { it in setOf(RingStyle.NEON, RingStyle.SOFT, RingStyle.GLASS, RingStyle.FROSTED_GLASS, RingStyle.PRISM) }
+            ?: RingStyle.GLASS
+        set(v) {
+            require(v in setOf(RingStyle.NEON, RingStyle.SOFT, RingStyle.GLASS, RingStyle.FROSTED_GLASS, RingStyle.PRISM))
+            prefs.edit().putString("visual_style", v.name).apply()
+        }
     var defaultColor: Int
         get() = prefs.getInt("default_color", Color.parseColor("#00E5FF"))
         set(v) { prefs.edit().putInt("default_color", v).apply() }
@@ -45,7 +64,7 @@ class RingSettings(context: Context) {
         set(v) { prefs.edit().putBoolean("blend_segments", v).apply() }
 
     var manualCutout: Boolean
-        get() = prefs.getBoolean("manual_cutout", false)
+        get() = true
         set(v) { prefs.edit().putBoolean("manual_cutout", v).apply() }
     var manualXFraction: Float
         get() = prefs.getFloat("manual_x", 0.5f)
