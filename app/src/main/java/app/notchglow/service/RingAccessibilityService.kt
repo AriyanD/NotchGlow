@@ -56,10 +56,17 @@ class RingAccessibilityService : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        if (event?.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
-            keepBlackUntilScreenOff &&
-            !(getSystemService(KEYGUARD_SERVICE) as android.app.KeyguardManager).isKeyguardLocked
-        ) {
+        if (!keepBlackUntilScreenOff || event == null) return
+
+        // Let Android's biometric UI appear above the black OLED layer. This
+        // keeps the fingerprint affordance visible and lets the user unlock early.
+        val sourcePackage = event.packageName?.toString().orEmpty()
+        val sourceClass = event.className?.toString()?.lowercase().orEmpty()
+        val biometricUi = sourcePackage == "com.android.systemui" &&
+            (sourceClass.contains("fingerprint") || sourceClass.contains("biometric"))
+        val unlocked = !(getSystemService(KEYGUARD_SERVICE) as android.app.KeyguardManager).isKeyguardLocked
+
+        if (biometricUi || unlocked) {
             handler.post { hideRing() }
         }
     }
@@ -104,7 +111,7 @@ class RingAccessibilityService : AccessibilityService() {
             if (!preview && screenWasOff) keepBlackUntilScreenOff = true
             removeOverlay(clearBlackSession = false)
             previewActive = preview
-            if (!preview && screenWasOff) acquireWake(2500L)
+            if (!preview && screenWasOff) acquireWake(settings.durationMs.toLong() + 1500L)
 
             val dm = resources.displayMetrics
             val icon = if (settings.showAppIcon && !sourcePackage.isNullOrBlank()) {
