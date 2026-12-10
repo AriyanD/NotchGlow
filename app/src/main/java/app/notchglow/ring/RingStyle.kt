@@ -1,3 +1,5 @@
 package app.notchglow.ring
 
-enum class RingStyle { PULSE, SWEEP, SOLID }
+enum class RingStyle {
+    SOLID, PULSE, SWEEP, NEON, SOFT, GLASS
+}
