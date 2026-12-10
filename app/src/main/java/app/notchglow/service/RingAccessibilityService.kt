@@ -7,6 +7,8 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.Color
 import android.graphics.PixelFormat
+import android.hardware.display.DisplayManager
+import android.view.Display
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -57,12 +59,12 @@ class RingAccessibilityService : AccessibilityService() {
                     userWakePending = false
                     if (!persistentUntilUnlock) hideRing()
                 }
-                Intent.ACTION_SCREEN_ON -> handler.post {
+                Intent.ACTION_SCREEN_ON -> {
                     if (ignoreNextScreenOn) {
                         ignoreNextScreenOn = false
                     } else if (persistentUntilUnlock) {
-                        // Mark synchronously so a concurrent notification cannot mistake
-                        // the user's wake of the device for our own persistent canvas.
+                        // Set this before posting cleanup so a notification arriving in
+                        // the same moment cannot mistake the user's wake for our own.
                         userWakePending = true
                         handler.post { hideRing() }
                     }
@@ -178,7 +180,9 @@ class RingAccessibilityService : AccessibilityService() {
             if (!::wm.isInitialized) return@postGuarded
             val settings = RingSettings(this)
             val powerManager = getSystemService(POWER_SERVICE) as PowerManager
-            val screenWasOff = !powerManager.isInteractive
+            val display = (getSystemService(DISPLAY_SERVICE) as DisplayManager)
+                .getDisplay(Display.DEFAULT_DISPLAY)
+            val screenWasOff = display?.state?.let { it == Display.STATE_OFF } ?: !powerManager.isInteractive
             val updatingPersistent = !preview && persistentBlackSessionActive &&
                 !userWakePending && persistentUntilUnlock && ringView != null
             val keyguardLocked = (getSystemService(KEYGUARD_SERVICE) as android.app.KeyguardManager).isKeyguardLocked
