@@ -27,6 +27,7 @@ data class RingRequest(
     val keepUntilUnlock: Boolean,
     val blinkCycleMs: Long,
     val notificationColors: List<Int> = emptyList(),
+    val senderName: String? = null,
     val createdAt: Long = SystemClock.elapsedRealtime()
 )
 
@@ -134,6 +135,7 @@ class RingAccessibilityService : AccessibilityService() {
         keepUntilUnlock: Boolean = false,
         blinkCycleMs: Long = 0L,
         notificationColors: List<Int> = emptyList(),
+        senderName: String? = null,
     ) {
         showOverlay(
             color = color,
@@ -141,13 +143,18 @@ class RingAccessibilityService : AccessibilityService() {
             preview = false,
             keepUntilUnlock = keepUntilUnlock,
             blinkCycleMs = blinkCycleMs,
-            notificationColors = notificationColors
+            notificationColors = notificationColors,
+            senderName = senderName
         )
     }
 
     private var previewActive = false
     private var previewRequested = false
     private var previewColor = Color.CYAN
+    private var currentSourcePackage: String? = null
+    private var currentSenderName: String? = null
+    private var currentBaseColor: Int = Color.CYAN
+    private var currentNotificationColors: List<Int> = emptyList()
 
     fun showPreviewRing(color: Int) {
         previewRequested = true
@@ -162,31 +169,75 @@ class RingAccessibilityService : AccessibilityService() {
         }
     }
 
-    /** Update app-colored arcs when one of the active notifications is dismissed. */
+    /** Re-resolve the visible ring after one of the active notifications is dismissed. */
     fun updateNotificationColors(colors: List<Int>) {
         handler.post {
             val view = ringView ?: return@post
             if (previewActive || userWakePending) return@post
-            when (colors.size) {
-                1 -> {
-                    val settings = RingSettings(this)
-                    view.ringColor = colors.first() or (0xFF shl 24)
-                    view.segmentCount = 1
-                    view.segmentColors = emptyList()
-                    view.blendSegments = false
-                    view.nestedColors = if (settings.nestedRingCount > 1) {
-                        (0 until settings.nestedRingCount).map { settings.nestedColor(it) }
-                    } else emptyList()
-                }
-                in 2..5 -> {
-                    view.segmentCount = colors.size
-                    view.segmentColors = colors.take(5)
-                    view.blendSegments = false
-                }
-                else -> return@post
-            }
+            currentNotificationColors = colors
+            configureAppearance(view, RingSettings(this), currentSourcePackage, currentSenderName,
+                currentBaseColor, currentNotificationColors)
             view.invalidate()
         }
+    }
+
+    /** Contact color > per-app options > global options. */
+    private fun configureAppearance(
+        view: RingView,
+        settings: RingSettings,
+        sourcePackage: String?,
+        senderName: String?,
+        notificationColor: Int,
+        notificationColors: List<Int>
+    ) {
+        val pkg = sourcePackage
+        val contactColor = if (pkg != null && !senderName.isNullOrBlank()) settings.contactColor(pkg, senderName) else null
+        val appColor = pkg?.let(settings::appColor)
+        val appMultiColor = pkg?.let(settings::isAppMultiColorEnabled) == true
+        val appNestedRings = pkg?.let(settings::isAppNestedRingsEnabled) == true
+        val hasAppOverride = pkg?.let(settings::hasAppAppearanceOverride) == true
+
+        val baseColor = contactColor ?: appColor ?: notificationColor
+        view.ringColor = baseColor or (0xFF shl 24)
+
+        when {
+            contactColor != null -> {
+                view.segmentCount = 1
+                view.segmentColors = emptyList()
+                view.blendSegments = false
+            }
+            appMultiColor && pkg != null -> {
+                val count = settings.appSegmentCount(pkg)
+                view.segmentCount = count
+                view.segmentColors = if (count > 1) (0 until count).map { settings.appSegmentColor(pkg, it) } else emptyList()
+                view.blendSegments = count > 1 && settings.appBlendSegments(pkg)
+            }
+            appColor != null -> {
+                view.segmentCount = 1
+                view.segmentColors = emptyList()
+                view.blendSegments = false
+            }
+            settings.splitNotificationColors && !hasAppOverride && notificationColors.size in 2..5 -> {
+                view.segmentCount = notificationColors.size
+                view.segmentColors = notificationColors.take(5)
+                view.blendSegments = false
+            }
+            else -> {
+                view.segmentCount = settings.segmentCount
+                view.segmentColors = if (settings.segmentCount > 1) (0 until settings.segmentCount).map { settings.segmentColor(it) } else emptyList()
+                view.blendSegments = settings.blendSegments
+            }
+        }
+
+        val nestedCount = if (appNestedRings && pkg != null) settings.appNestedRingCount(pkg) else settings.nestedRingCount
+        view.nestedColors = if (nestedCount > 1) {
+            when {
+                contactColor != null -> List(nestedCount) { contactColor }
+                appNestedRings && pkg != null -> (0 until nestedCount).map { settings.appNestedColor(pkg, it) }
+                appColor != null -> List(nestedCount) { appColor }
+                else -> (0 until nestedCount).map { settings.nestedColor(it) }
+            }
+        } else emptyList()
     }
 
     private fun showOverlay(
@@ -196,6 +247,7 @@ class RingAccessibilityService : AccessibilityService() {
         keepUntilUnlock: Boolean = false,
         blinkCycleMs: Long = 0L,
         notificationColors: List<Int> = emptyList(),
+        senderName: String? = null,
     ) {
         postGuarded {
             if (!::wm.isInitialized) return@postGuarded
@@ -215,6 +267,10 @@ class RingAccessibilityService : AccessibilityService() {
             // a stale black-screen state over from the previous ring.
             removeOverlay(clearBlackSession = true)
             previewActive = preview
+            currentSourcePackage = sourcePackage
+            currentSenderName = senderName
+            currentBaseColor = color
+            currentNotificationColors = notificationColors
             persistentUntilUnlock = !preview && keepUntilUnlock && keyguardLocked
             // A locked notification always gets an opaque black backing, even if
             // the display was already awake. Never expose the normal lock screen.
@@ -234,16 +290,7 @@ class RingAccessibilityService : AccessibilityService() {
                 visualStyle = settings.visualStyle
                 thicknessPx = settings.thicknessDp * dm.density
                 gapPx = settings.gapDp * dm.density
-                val appColors = notificationColors.take(5)
-                val useAppSplit = appColors.size >= 2
-                segmentCount = if (useAppSplit) appColors.size else settings.segmentCount
-                segmentColors = if (useAppSplit) appColors else if (settings.segmentCount > 1) {
-                    (0 until settings.segmentCount).map { settings.segmentColor(it) }
-                } else emptyList()
-                blendSegments = if (useAppSplit) false else settings.blendSegments
-                nestedColors = if (!useAppSplit && settings.nestedRingCount > 1) {
-                    (0 until settings.nestedRingCount).map { settings.nestedColor(it) }
-                } else emptyList()
+                configureAppearance(this, settings, sourcePackage, senderName, color, notificationColors)
                 showIcon = settings.showAppIcon
                 appIcon = icon
                 manualCenterX = dm.widthPixels * settings.manualXFraction
@@ -368,7 +415,7 @@ class RingAccessibilityService : AccessibilityService() {
         fun dispatch(request: RingRequest) {
             val service = instance
             if (service != null) {
-                service.showRing(request.color, request.sourcePackage, request.keepUntilUnlock, request.blinkCycleMs, request.notificationColors)
+                service.showRing(request.color, request.sourcePackage, request.keepUntilUnlock, request.blinkCycleMs, request.notificationColors, request.senderName)
             } else {
                 pending = request
                 Log.w(TAG, "Accessibility service not connected; ring queued")
