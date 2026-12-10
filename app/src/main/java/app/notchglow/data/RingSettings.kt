@@ -29,6 +29,10 @@ class RingSettings(context: Context) {
         get() = prefs.getBoolean("use_notification_color", true)
         set(v) { prefs.edit().putBoolean("use_notification_color", v).apply() }
 
+    var blendSegments: Boolean
+        get() = prefs.getBoolean("blend_segments", false)
+        set(v) { prefs.edit().putBoolean("blend_segments", v).apply() }
+
     // Fine positioning offsets are applied on top of the detected camera cutout.
     var offsetXDp: Float
         get() = prefs.getFloat("offset_x_dp", 0f)
