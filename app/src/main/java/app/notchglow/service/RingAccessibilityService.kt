@@ -207,7 +207,7 @@ class RingAccessibilityService : AccessibilityService() {
         releaseWake()
         val powerManager = getSystemService(POWER_SERVICE) as PowerManager
         wakeLock = powerManager.newWakeLock(
-            PowerManager.SCREEN_DIM_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP,
+            PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP,
             "NotchGlow:wake"
         ).also { it.acquire(timeoutMs) }
     }
