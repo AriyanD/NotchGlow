@@ -335,7 +335,7 @@ fun MainScreen(settings: RingSettings) {
                         }
                         Text("Visual effects", style = MaterialTheme.typography.titleSmall)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            listOf(RingStyle.NEON, RingStyle.SOFT, RingStyle.GLASS, RingStyle.FROSTED_GLASS, RingStyle.PRISM).forEach { option ->
+                            listOf(RingStyle.LED, RingStyle.NEON, RingStyle.SOFT).forEach { option ->
                                 FilterChip(selected = visualStyle == option, onClick = { visualStyle = option; settings.visualStyle = option },
                                     label = { Text(option.name.lowercase().replace('_', ' ').replaceFirstChar { it.uppercase() }) })
                             }
