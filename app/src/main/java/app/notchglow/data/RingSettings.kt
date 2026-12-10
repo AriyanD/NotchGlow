@@ -2,6 +2,7 @@ package app.notchglow.data
 
 import android.content.Context
 import android.graphics.Color
+import android.util.Base64
 import app.notchglow.ring.RingStyle
 
 class RingSettings(context: Context) {
@@ -13,6 +14,15 @@ class RingSettings(context: Context) {
     var durationMs: Int
         get() = prefs.getInt("duration_ms", 3000)
         set(v) { prefs.edit().putInt("duration_ms", v).apply() }
+    var keepUntilUnlock: Boolean
+        get() = prefs.getBoolean("keep_until_unlock", false)
+        set(v) { prefs.edit().putBoolean("keep_until_unlock", v).apply() }
+    var blinkWhileLocked: Boolean
+        get() = prefs.getBoolean("blink_while_locked", false)
+        set(v) { prefs.edit().putBoolean("blink_while_locked", v).apply() }
+    var blinkCycleSeconds: Int
+        get() = prefs.getInt("blink_cycle_seconds", 2).coerceIn(1, 10)
+        set(v) { prefs.edit().putInt("blink_cycle_seconds", v.coerceIn(1, 10)).apply() }
     var thicknessDp: Float
         get() = prefs.getFloat("thickness_dp", 3f)
         set(v) { prefs.edit().putFloat("thickness_dp", v).apply() }
@@ -76,7 +86,40 @@ class RingSettings(context: Context) {
     fun isAppEnabled(pkg: String): Boolean = prefs.getBoolean("app_enabled_$pkg", true)
     fun setAppEnabled(pkg: String, enabled: Boolean) { prefs.edit().putBoolean("app_enabled_$pkg", enabled).apply() }
 
-    fun resolveColor(pkg: String, notificationColor: Int): Int {
+    private fun normalizeContact(name: String): String = name.trim().lowercase()
+    private fun contactKey(pkg: String, name: String): String {
+        val encoded = Base64.encodeToString(normalizeContact(name).toByteArray(Charsets.UTF_8), Base64.NO_WRAP or Base64.URL_SAFE)
+        return "contact_color_${pkg}_${encoded}"
+    }
+    private fun contactNamesKey(pkg: String) = "contact_names_${pkg}"
+
+    fun contactNames(pkg: String): List<String> =
+        prefs.getStringSet(contactNamesKey(pkg), emptySet()).orEmpty().toList().sortedBy { it.lowercase() }
+
+    fun contactColor(pkg: String, sender: String): Int? {
+        val key = contactKey(pkg, sender)
+        return if (prefs.contains(key)) prefs.getInt(key, 0) else null
+    }
+
+    fun setContactColor(pkg: String, name: String, color: Int?) {
+        val displayName = name.trim()
+        if (displayName.isBlank()) return
+        val names = prefs.getStringSet(contactNamesKey(pkg), emptySet()).orEmpty().toMutableSet()
+        val existing = names.firstOrNull { normalizeContact(it) == normalizeContact(displayName) }
+        val key = contactKey(pkg, displayName)
+        if (color == null) {
+            prefs.edit().remove(key).apply()
+            existing?.let { names.remove(it) }
+        } else {
+            if (existing != null) names.remove(existing)
+            names.add(displayName)
+            prefs.edit().putInt(key, color).apply()
+        }
+        prefs.edit().putStringSet(contactNamesKey(pkg), names).apply()
+    }
+
+    fun resolveColor(pkg: String, notificationColor: Int, senderName: String? = null): Int {
+        senderName?.let { contactColor(pkg, it) }?.let { return it }
         appColor(pkg)?.let { return it }
         if (useNotificationColor && notificationColor != 0) return notificationColor
         return defaultColor
