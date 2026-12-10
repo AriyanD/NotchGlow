@@ -56,7 +56,7 @@ class RingNotificationListener : NotificationListenerService() {
         // black-screen experience is reserved for notifications received while
         // the display is genuinely non-interactive.
         val power = getSystemService(POWER_SERVICE) as android.os.PowerManager
-        if (power.isInteractive) return
+        if (power.isInteractive && RingAccessibilityService.instance?.hasPersistentBlackSession() != true) return
         val notification = sbn.notification ?: return
         if (notification.flags and Notification.FLAG_ONGOING_EVENT != 0) return
         if (notification.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
