@@ -30,8 +30,6 @@ class RingView(context: Context) : View(context) {
     var showIcon: Boolean = true
     var previewMode: Boolean = false
     var appIcon: Bitmap? = null
-    var positionOffsetXPx: Float = 0f
-    var positionOffsetYPx: Float = 0f
     var manualCenterX: Float? = null
     var manualCenterY: Float? = null
     var manualRadiusPx: Float? = null
@@ -57,20 +55,20 @@ class RingView(context: Context) : View(context) {
         val mx = manualCenterX
         val my = manualCenterY
         if (mx != null && my != null) {
-            cx = mx + positionOffsetXPx
-            cy = my + positionOffsetYPx
+            cx = mx
+            cy = my
             r = manualRadiusPx ?: (10 * resources.displayMetrics.density)
             return
         }
         val dm = resources.displayMetrics
         val rect = insets.displayCutout?.boundingRects?.filter { it.top <= dm.heightPixels / 4 }?.minByOrNull { it.top }
         if (rect != null) {
-            cx = rect.exactCenterX() + positionOffsetXPx
-            cy = rect.exactCenterY() + positionOffsetYPx
+            cx = rect.exactCenterX()
+            cy = rect.exactCenterY()
             r = max(rect.width(), rect.height()) / 2f
         } else {
-            cx = dm.widthPixels / 2f + positionOffsetXPx
-            cy = 24 * dm.density + positionOffsetYPx
+            cx = dm.widthPixels / 2f
+            cy = 24 * dm.density
             r = 10 * dm.density
         }
     }
