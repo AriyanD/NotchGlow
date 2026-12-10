@@ -157,7 +157,11 @@ class RingSettings(context: Context) {
     }
 
     fun resolveColor(pkg: String, notificationColor: Int, senderName: String? = null): Int {
-        senderName?.let { contactColor(pkg, it) }?.let { return it }
+        // Contact rules are optional customization. A malformed or unavailable
+        // rule must never prevent the normal app/default color path from working.
+        senderName?.takeIf { it.isNotBlank() }
+            ?.let { sender -> runCatching { contactColor(pkg, sender) }.getOrNull() }
+            ?.let { return it }
         appColor(pkg)?.let { return it }
         if (useNotificationColor && notificationColor != 0) return notificationColor
         return defaultColor
