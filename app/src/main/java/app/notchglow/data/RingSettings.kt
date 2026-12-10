@@ -71,7 +71,7 @@ class RingSettings(context: Context) {
                 ?: RingStyle.NEON
         }
         set(v) {
-            require(v in setOf(RingStyle.NEON, RingStyle.LED, RingStyle.SOFT))
+            require(v in setOf(RingStyle.NEON, RingStyle.LED, RingStyle.SOFT, RingStyle.TUNGSTEN, RingStyle.CRYSTAL))
             prefs.edit().putString("visual_style", v.name).putBoolean("visual_style_names_migrated_v2", true).apply()
         }
     var defaultColor: Int
