@@ -124,7 +124,7 @@ class RingSettings(context: Context) {
             if (enabled) {
                 if (!prefs.contains("app_segment_count_$pkg")) putInt("app_segment_count_$pkg", segmentCount)
                 if (!prefs.contains("app_blend_segments_$pkg")) putBoolean("app_blend_segments_$pkg", blendSegments)
-                for (index in 0 until segmentCount) {
+                for (index in 0 until 8) {
                     val key = "app_segment_color_${pkg}_$index"
                     if (!prefs.contains(key)) putInt(key, segmentColor(index))
                 }
@@ -154,7 +154,7 @@ class RingSettings(context: Context) {
             putBoolean("app_nested_rings_enabled_$pkg", enabled)
             if (enabled) {
                 if (!prefs.contains("app_nested_ring_count_$pkg")) putInt("app_nested_ring_count_$pkg", nestedRingCount)
-                for (index in 0 until nestedRingCount) {
+                for (index in 0 until 4) {
                     val key = "app_nested_color_${pkg}_$index"
                     if (!prefs.contains(key)) putInt(key, nestedColor(index))
                 }
