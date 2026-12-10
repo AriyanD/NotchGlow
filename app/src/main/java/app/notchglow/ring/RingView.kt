@@ -194,6 +194,13 @@ class RingView(context: Context) : View(context) {
         invalidate()
     }
 
+    fun stopPixelArtBlink() {
+        pixelArtBlinkAnimator?.cancel()
+        pixelArtBlinkAnimator = null
+        pixelArtBlinkAlpha = 1f
+        invalidate()
+    }
+
     fun stop() {
         animator?.cancel()
         animator = null
