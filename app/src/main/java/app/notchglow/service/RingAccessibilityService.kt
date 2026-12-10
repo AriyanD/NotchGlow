@@ -90,7 +90,13 @@ class RingAccessibilityService : AccessibilityService() {
         keepUntilUnlock: Boolean = false,
         blinkCycleMs: Long = 0L
     ) {
-        showOverlay(color, sourcePackage, preview = false, keepUntilUnlock, blinkCycleMs)
+        showOverlay(
+            color = color,
+            sourcePackage = sourcePackage,
+            preview = false,
+            keepUntilUnlock = keepUntilUnlock,
+            blinkCycleMs = blinkCycleMs
+        )
     }
 
     private var previewActive = false
