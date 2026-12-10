@@ -109,6 +109,14 @@ class RingView(context: Context) : View(context) {
     private fun drawLayer(canvas: Canvas, radius: Float, color: Int, alpha: Float, ringIndex: Int) {
         val segments = segmentCount.coerceIn(1, 8)
         val gapAngle = if (segments > 1) 5f else 0f
+        if (segments > 1) {
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = thicknessPx * 1.25f
+            paint.color = ColorUtils.setAlphaComponent(color, (alpha * 105).toInt().coerceIn(0, 255))
+            paint.setShadowLayer(thicknessPx * 2f, 0f, 0f, color)
+            canvas.drawCircle(cx, cy, radius, paint)
+            paint.clearShadowLayer()
+        }
         val segmentSweep = (360f / segments) - gapAngle
         for (i in 0 until segments) {
             val start = -90f + i * 360f / segments + gapAngle / 2f
