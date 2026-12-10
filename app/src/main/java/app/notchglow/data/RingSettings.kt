@@ -97,6 +97,9 @@ class RingSettings(context: Context) {
     var pixelArtBlinkCycleSeconds: Int
         get() = prefs.getInt("pixel_art_blink_cycle_seconds", 2).coerceIn(1, 10)
         set(v) { prefs.edit().putInt("pixel_art_blink_cycle_seconds", v.coerceIn(1, 10)).apply() }
+    var pixelArtAlwaysOnBrightnessPercent: Int
+        get() = prefs.getInt("pixel_art_always_on_brightness_percent", 5).coerceIn(1, 30)
+        set(v) { prefs.edit().putInt("pixel_art_always_on_brightness_percent", v.coerceIn(1, 30)).apply() }
     var pixelArtCompact: Boolean
         get() = prefs.getBoolean("pixel_art_compact", false)
         set(v) { prefs.edit().putBoolean("pixel_art_compact", v).apply() }
