@@ -4,7 +4,7 @@ A notification "LED" for punch-hole / notch phones (primarily **Xiaomi / HyperOS
 Instead of waking the whole screen, a colored ring lights up **around the front camera cutout**.
 The color can be set **per app**.
 
-> Status: early scaffold (v0.1). Untested on real devices yet — expect rough edges.
+> Status: preparing the v1.0.0 release. CI builds and unit tests pass; real-device validation is still required.
 
 ## How it works
 
@@ -36,7 +36,7 @@ gradle wrapper --gradle-version 8.11.1   # once, generates ./gradlew
 ./gradlew assembleDebug
 ```
 
-CI (`.github/workflows/build.yml`) builds a debug APK on every push.
+CI (`.github/workflows/build-apk.yml`) runs unit tests and builds debug and release APK artifacts. Public releases are published from `v*` tags by `.github/workflows/release.yml`.
 
 ## Setup on the phone
 
@@ -50,7 +50,7 @@ CI (`.github/workflows/build.yml`) builds a debug APK on every push.
 - **Black-background trick only works well on AMOLED.** On LCD phones the backlight will light the whole panel.
 - **Screen-off behavior is the hard part.** An overlay window can't draw on a sleeping display, so we wake the screen with a black overlay. Whether the overlay is visible *above the lock screen* varies by OS version/ROM — needs on-device testing. Alternatives to explore: a `showWhenLocked` + `turnScreenOn` Activity, full-screen-intent notification, AOD integration.
 - Cutout detection relies on `DisplayCutout`; some Xiaomi ROMs with "hide cutout" enabled report odd bounds → use manual calibration (settings exist in `RingSettings`, UI still TODO).
-- Not Play-Store friendly (AccessibilityService used for a non-accessibility purpose). Target: GitHub releases / F-Droid.
+- Not Play-Store friendly (AccessibilityService used for a non-accessibility purpose). Target: GitHub Releases. The app's update link opens the latest official GitHub release.
 
 ## Roadmap
 
