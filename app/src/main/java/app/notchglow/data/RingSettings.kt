@@ -175,6 +175,18 @@ class RingSettings(context: Context) {
     fun setAppPixelArtDesign(pkg: String, id: String?) {
         prefs.edit().apply { if (id == null) remove("pixel_app_design_$pkg") else putString("pixel_app_design_$pkg", id) }.apply()
     }
+    fun isAppPixelArtEnabled(pkg: String): Boolean = prefs.getBoolean("pixel_app_enabled_$pkg", true)
+    fun setAppPixelArtEnabled(pkg: String, enabled: Boolean) {
+        prefs.edit().putBoolean("pixel_app_enabled_$pkg", enabled).apply()
+    }
+    private fun pixelContactEnabledKey(pkg: String, sender: String) =
+        "pixel_contact_enabled_${pkg}_${encodeText(normalizeContact(sender))}"
+    fun isContactPixelArtEnabled(pkg: String, sender: String): Boolean =
+        prefs.getBoolean(pixelContactEnabledKey(pkg, sender), true)
+    fun setContactPixelArtEnabled(pkg: String, sender: String, enabled: Boolean) {
+        val displayName = sender.trim()
+        if (displayName.isNotBlank()) prefs.edit().putBoolean(pixelContactEnabledKey(pkg, displayName), enabled).apply()
+    }
     private fun pixelContactKey(pkg: String, sender: String) =
         "pixel_contact_design_${pkg}_${encodeText(normalizeContact(sender))}"
     fun contactPixelArtDesign(pkg: String, sender: String): String? =
@@ -191,9 +203,14 @@ class RingSettings(context: Context) {
         }
     }
     fun resolvePixelArtDesign(pkg: String?, sender: String?): PixelArtDesign? {
-        val contactId = if (pkg != null && !sender.isNullOrBlank()) contactPixelArtDesign(pkg, sender) else null
+        if (pkg != null && !isAppPixelArtEnabled(pkg)) return null
+        if (pkg != null && !sender.isNullOrBlank()) {
+            if (!isContactPixelArtEnabled(pkg, sender)) return null
+            val contactId = contactPixelArtDesign(pkg, sender)
+            if (contactId != null) return pixelArtDesign(contactId)
+        }
         val appId = pkg?.let(::appPixelArtDesign)
-        return pixelArtDesign(contactId ?: appId ?: selectedPixelArtDesignId)
+        return pixelArtDesign(appId ?: selectedPixelArtDesignId)
     }
 
     var durationMs: Int
