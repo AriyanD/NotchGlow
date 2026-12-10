@@ -6,6 +6,7 @@ import android.content.ClipboardManager
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -631,6 +632,7 @@ fun MainScreen(settings: RingSettings) {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier: Modifier = Modifier) {
     val context = LocalContext.current
