@@ -341,9 +341,15 @@ class RingAccessibilityService : AccessibilityService() {
                 layoutInDisplayCutoutMode =
                     WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
                 if (keepOverlayUntilUnlock && keepBlackUntilScreenOff) {
-                    // Keep the black OLED canvas awake at the lowest window brightness.
-                    // This is an app-level AOD-like fallback, not hardware Doze/AOD.
-                    screenBrightness = settings.alwaysOnBrightnessPercent / 100f
+                    // If both effects persist, honor the dimmer of their independent
+                    // brightness preferences. Otherwise use the active effect's value.
+                    val brightness = when {
+                        persistentUntilUnlock && pixelArtPersistentUntilUnlock ->
+                            minOf(settings.alwaysOnBrightnessPercent, settings.pixelArtAlwaysOnBrightnessPercent)
+                        pixelArtPersistentUntilUnlock -> settings.pixelArtAlwaysOnBrightnessPercent
+                        else -> settings.alwaysOnBrightnessPercent
+                    }
+                    screenBrightness = brightness / 100f
                 }
             }
 
@@ -405,6 +411,7 @@ class RingAccessibilityService : AccessibilityService() {
     private fun finishPixelArtDisplay() {
         val view = ringView ?: return
         view.pixelArtEnabled = false
+        view.stopPixelArtBlink()
         view.invalidate()
         if (!view.showRingEffect && !keepBlackUntilScreenOff) hideRing()
         else if (!persistentUntilUnlock && !pixelArtPersistentUntilUnlock) releaseWake()
