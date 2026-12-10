@@ -246,7 +246,7 @@ fun MainScreen(settings: RingSettings) {
                         if (segmentCount > 1) {
                             for (index in 0 until segmentCount) {
                                 Text("Section ${index + 1} color")
-                                ColorPalette(settings.segmentColor(index)) {
+                                ColorPalette(remember(index, colorRefresh) { settings.segmentColor(index) }) {
                                     settings.setSegmentColor(index, it)
                                     colorRefresh++
                                 }
@@ -268,7 +268,7 @@ fun MainScreen(settings: RingSettings) {
                         }, valueRange = 1f..4f, steps = 2)
                         for (index in 0 until nestedCount) {
                             Text("Ring ${index + 1} color")
-                            ColorPalette(settings.nestedColor(index)) {
+                            ColorPalette(remember(index, colorRefresh) { settings.nestedColor(index) }) {
                                 settings.setNestedColor(index, it)
                                 colorRefresh++
                             }
