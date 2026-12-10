@@ -68,7 +68,7 @@ class RingNotificationListener : NotificationListenerService() {
         val display = (getSystemService(DISPLAY_SERVICE) as DisplayManager)
             .getDisplay(Display.DEFAULT_DISPLAY)
         val screenFullyOff = display?.state?.let { it == Display.STATE_OFF } ?: !power.isInteractive
-        if (!screenFullyOff && RingAccessibilityService.instance?.hasPersistentBlackSession() != true) return
+        if (!screenFullyOff && RingAccessibilityService.instance?.hasBlackNotificationSession() != true) return
         val notification = sbn.notification ?: return
         if (notification.flags and Notification.FLAG_ONGOING_EVENT != 0) return
         if (notification.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
