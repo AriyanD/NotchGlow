@@ -292,6 +292,7 @@ class RingAccessibilityService : AccessibilityService() {
             val pixelArtDesign = if (pixelArtActive)
                 settings.resolvePixelArtDesign(sourcePackage, senderName) else null
             val ringActive = preview || (settings.enabled && settings.pixelArtMode != PixelArtMode.ALONE)
+            if (!preview && !ringActive && !pixelArtActive) return@postGuarded
             persistentUntilUnlock = !preview && ringActive && keepUntilUnlock && keyguardLocked
             pixelArtPersistentUntilUnlock = pixelArtActive && settings.pixelArtKeepUntilUnlock && keyguardLocked
             val keepOverlayUntilUnlock = persistentUntilUnlock || pixelArtPersistentUntilUnlock
