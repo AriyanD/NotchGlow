@@ -75,4 +75,6 @@ dependencies {
     implementation(libs.androidx.compose.ui)
     implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.lifecycle.runtime.compose)
+
+    testImplementation("junit:junit:4.13.2")
 }

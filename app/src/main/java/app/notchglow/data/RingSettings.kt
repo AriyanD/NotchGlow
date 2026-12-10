@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Color
 import android.util.Base64
 import app.notchglow.ring.RingStyle
+import java.text.Normalizer
 import java.util.Locale
 
 class RingSettings(context: Context) {
@@ -106,34 +107,52 @@ class RingSettings(context: Context) {
     fun isAppEnabled(pkg: String): Boolean = prefs.getBoolean("app_enabled_$pkg", true)
     fun setAppEnabled(pkg: String, enabled: Boolean) { prefs.edit().putBoolean("app_enabled_$pkg", enabled).apply() }
 
-    private fun normalizeContact(name: String): String = name.trim().lowercase(Locale.ROOT)
-    private fun contactKey(pkg: String, name: String): String {
-        val encoded = Base64.encodeToString(normalizeContact(name).toByteArray(Charsets.UTF_8), Base64.NO_WRAP or Base64.URL_SAFE)
-        return "contact_color_${pkg}_${encoded}"
-    }
+    private fun normalizeContact(name: String): String = ContactNameMatcher.normalize(name)
+
+    private fun encodedContactName(name: String): String =
+        Base64.encodeToString(name.toByteArray(Charsets.UTF_8), Base64.NO_WRAP or Base64.URL_SAFE)
+
+    private fun contactKey(pkg: String, name: String): String =
+        "contact_color_${pkg}_${encodedContactName(normalizeContact(name))}"
+
+    // Existing installs stored keys using trim + lowercase only. Keep reading
+    // those keys so this matcher upgrade never discards saved contact colors.
+    private fun legacyContactKey(pkg: String, name: String): String =
+        "contact_color_${pkg}_${encodedContactName(name.trim().lowercase(Locale.ROOT))}"
     private fun contactNamesKey(pkg: String) = "contact_names_${pkg}"
 
     fun contactNames(pkg: String): List<String> =
         prefs.getStringSet(contactNamesKey(pkg), emptySet()).orEmpty().toList().sortedBy { it.lowercase() }
 
     fun contactColor(pkg: String, sender: String): Int? {
-        val key = contactKey(pkg, sender)
-        return if (prefs.contains(key)) prefs.getInt(key, 0) else null
+        val currentKey = contactKey(pkg, sender)
+        if (prefs.contains(currentKey)) return prefs.getInt(currentKey, 0)
+        val legacyKey = legacyContactKey(pkg, sender)
+        return if (prefs.contains(legacyKey)) prefs.getInt(legacyKey, 0) else null
     }
 
     fun setContactColor(pkg: String, name: String, color: Int?) {
         val displayName = name.trim()
-        if (displayName.isBlank()) return
+        val normalized = normalizeContact(displayName)
+        if (normalized.isBlank()) return
         val names = prefs.getStringSet(contactNamesKey(pkg), emptySet()).orEmpty().toMutableSet()
-        val existing = names.firstOrNull { normalizeContact(it) == normalizeContact(displayName) }
+        val existing = names.firstOrNull { normalizeContact(it) == normalized }
         val key = contactKey(pkg, displayName)
+        val legacyKeys = listOf(displayName, existing).filterNotNull()
+            .map { legacyContactKey(pkg, it) }.distinct()
         if (color == null) {
-            prefs.edit().remove(key).apply()
+            prefs.edit().apply {
+                remove(key)
+                legacyKeys.forEach(::remove)
+            }.apply()
             existing?.let { names.remove(it) }
         } else {
             if (existing != null) names.remove(existing)
             names.add(displayName)
-            prefs.edit().putInt(key, color).apply()
+            prefs.edit().apply {
+                putInt(key, color)
+                legacyKeys.forEach { if (it != key) remove(it) }
+            }.apply()
         }
         prefs.edit().putStringSet(contactNamesKey(pkg), names).apply()
     }

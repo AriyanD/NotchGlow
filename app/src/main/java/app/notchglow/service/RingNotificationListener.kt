@@ -5,7 +5,6 @@ import android.app.Person
 import android.app.KeyguardManager
 import android.content.ComponentName
 import android.os.Bundle
-import android.os.SystemClock
 import android.util.Log
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
@@ -13,7 +12,7 @@ import app.notchglow.data.RingSettings
 import app.notchglow.util.ServiceHealth
 
 class RingNotificationListener : NotificationListenerService() {
-    private val recentlyRung = object : LinkedHashMap<String, Long>(32, 0.75f, true) {
+    private val recentlyRung = object : LinkedHashMap<String, Long>(64, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Long>?): Boolean = size > 64
     }
 
@@ -48,12 +47,9 @@ class RingNotificationListener : NotificationListenerService() {
         val notification = sbn.notification ?: return
         if (notification.flags and Notification.FLAG_ONGOING_EVENT != 0) return
         if (notification.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
-        if (isDuplicate(sbn.key, notification)) return
-
-        // Prefer the sender attached to a MessagingStyle message. For apps that
-        // expose no sender metadata, use the notification title as a best-effort
-        // contact label; message body text is never read or stored.
+        // Extract only sender/title metadata. Never inspect message body text.
         val sender = runCatching { extractSenderName(notification) }.getOrNull()
+        if (isDuplicate(sbn, sender)) return
         val color = settings.resolveColor(pkg, notification.color, sender)
         RingAccessibilityService.dispatch(
             RingRequest(
@@ -65,11 +61,12 @@ class RingNotificationListener : NotificationListenerService() {
         )
     }
 
-    private fun isDuplicate(key: String, notification: Notification): Boolean {
-        val now = SystemClock.elapsedRealtime()
-        val last = recentlyRung.put(key, now) ?: return false
-        if (now - last < DEDUPE_WINDOW_MS) return true
-        return notification.flags and Notification.FLAG_ONLY_ALERT_ONCE != 0
+    private fun isDuplicate(sbn: StatusBarNotification, sender: String?): Boolean {
+        // Notification apps often update one persistent notification key for
+        // every new message. Include postTime and sender so an update from a
+        // different contact is not mistaken for the same notification.
+        val fingerprint = "${sbn.key}|${sbn.postTime}|${sender.orEmpty()}"
+        return recentlyRung.put(fingerprint, sbn.postTime) != null
     }
 
     @Suppress("DEPRECATION")
@@ -86,14 +83,14 @@ class RingNotificationListener : NotificationListenerService() {
             ?.lastOrNull()
             ?.let { return it.trim() }
 
-        return extras.getCharSequence(Notification.EXTRA_TITLE)
-            ?.toString()
-            ?.takeIf { it.isNotBlank() }
-            ?.trim()
+        return sequenceOf(
+            extras.getCharSequence(Notification.EXTRA_TITLE),
+            extras.getCharSequence(Notification.EXTRA_TITLE_BIG)
+        ).mapNotNull { it?.toString()?.trim()?.takeIf(String::isNotBlank) }
+            .firstOrNull()
     }
     companion object {
         private const val TAG = "NotchGlow"
-        private const val DEDUPE_WINDOW_MS = 2_000L
         @Volatile var connected = false
     }
 }

@@ -162,7 +162,9 @@ class RingAccessibilityService : AccessibilityService() {
             // A settings preview is only shown while the app is visible. A real
             // notification wakes the display, but does not keep it awake indefinitely.
             if (preview && screenWasOff) return@postGuarded
-            removeOverlay(clearBlackSession = false)
+            // A new notification starts a fresh overlay session; do not carry
+            // a stale black-screen state over from the previous ring.
+            removeOverlay(clearBlackSession = true)
             previewActive = preview
             persistentUntilUnlock = !preview && keepUntilUnlock && keyguardLocked
             if (!preview && screenWasOff && !persistentUntilUnlock) keepBlackUntilScreenOff = true
@@ -175,7 +177,7 @@ class RingAccessibilityService : AccessibilityService() {
                 runCatching { packageManager.getApplicationIcon(sourcePackage).toBitmap(96, 96) }.getOrNull()
             } else null
             val view = RingView(this).apply {
-                setBackgroundColor(if (!preview && (keepBlackUntilScreenOff || persistentUntilUnlock)) Color.BLACK else Color.TRANSPARENT)
+                setBackgroundColor(if (!preview && keepBlackUntilScreenOff) Color.BLACK else Color.TRANSPARENT)
                 ringColor = color or (0xFF shl 24)
                 motionStyle = settings.motionStyle
                 visualStyle = settings.visualStyle

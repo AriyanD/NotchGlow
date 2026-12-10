@@ -42,6 +42,7 @@ class RingView(context: Context) : View(context) {
     private var animator: ValueAnimator? = null
     private var blinkAnimator: ValueAnimator? = null
     private var blinkAlpha = 1f
+    private var persistentMode = false
     private val oval = RectF()
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
     private val iconPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
@@ -83,6 +84,7 @@ class RingView(context: Context) : View(context) {
     fun start(durationMs: Long) {
         animator?.cancel()
         previewMode = false
+        persistentMode = false
         t = 0f
         invalidate()
         animator = ValueAnimator.ofFloat(0f, 1f).apply {
@@ -97,6 +99,7 @@ class RingView(context: Context) : View(context) {
         animator?.cancel()
         animator = null
         previewMode = true
+        persistentMode = false
         t = 0f
         invalidate()
     }
@@ -105,6 +108,7 @@ class RingView(context: Context) : View(context) {
         animator?.cancel()
         animator = null
         previewMode = false
+        persistentMode = true
         t = 0.5f
         when (motionStyle) {
             RingStyle.PULSE -> {
@@ -153,6 +157,7 @@ class RingView(context: Context) : View(context) {
         blinkAnimator?.cancel()
         blinkAnimator = null
         blinkAlpha = 1f
+        persistentMode = false
     }
 
     /**
@@ -167,7 +172,7 @@ class RingView(context: Context) : View(context) {
         invalidate()
     }
 
-    private fun envelope(progress: Float): Float = if (previewMode) 1f else
+    private fun envelope(progress: Float): Float = if (previewMode || persistentMode) 1f else
         min(1f, min(progress / 0.1f, (1f - progress) / 0.2f)).coerceIn(0f, 1f)
 
     override fun onDraw(canvas: Canvas) {
