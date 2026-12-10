@@ -20,10 +20,26 @@ class RingSettings(context: Context) {
                 prefs.getString("pixel_art_designs", "").isNullOrEmpty()
             prefs.edit().apply {
                 if (wasOldDefault) {
-                    putInt("pixel_art_rows", 9)
-                    putInt("pixel_art_columns", 16)
+                    putInt("pixel_art_rows", 16)
+                    putInt("pixel_art_columns", 9)
                 }
                 putBoolean("pixel_art_default_ratio_migrated_v1", true)
+            }.apply()
+        }
+        if (!prefs.getBoolean("pixel_art_default_ratio_migrated_v2", false)) {
+            val rows = prefs.getInt("pixel_art_rows", 16)
+            val columns = prefs.getInt("pixel_art_columns", 9)
+            val colors = prefs.getString("pixel_art_colors", "").orEmpty()
+            val untouchedPriorDefault = rows == 9 && columns == 16 &&
+                prefs.getString("pixel_art_designs", "").isNullOrEmpty() &&
+                (colors.isBlank() || colors.split(',').all { it.toIntOrNull() == 0 })
+            prefs.edit().apply {
+                if (untouchedPriorDefault) {
+                    putInt("pixel_art_rows", 16)
+                    putInt("pixel_art_columns", 9)
+                    putString("pixel_art_colors", List(16 * 9) { 0 }.joinToString(","))
+                }
+                putBoolean("pixel_art_default_ratio_migrated_v2", true)
             }.apply()
         }
     }
@@ -44,10 +60,10 @@ class RingSettings(context: Context) {
             ?.let { runCatching { PixelArtMode.valueOf(it) }.getOrNull() } ?: PixelArtMode.OFF
         set(v) { prefs.edit().putString("pixel_art_mode", v.name).apply() }
     var pixelArtRows: Int
-        get() = prefs.getInt("pixel_art_rows", 9).coerceIn(6, 40)
+        get() = prefs.getInt("pixel_art_rows", 16).coerceIn(6, 40)
         set(v) { prefs.edit().putInt("pixel_art_rows", v.coerceIn(6, 40)).apply() }
     var pixelArtColumns: Int
-        get() = prefs.getInt("pixel_art_columns", 16).coerceIn(3, 24)
+        get() = prefs.getInt("pixel_art_columns", 9).coerceIn(3, 24)
         set(v) { prefs.edit().putInt("pixel_art_columns", v.coerceIn(3, 24)).apply() }
     var pixelArtSelectedColor: Int
         get() = prefs.getInt("pixel_art_selected_color", Color.CYAN)
