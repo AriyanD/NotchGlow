@@ -28,6 +28,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
@@ -107,6 +108,9 @@ fun MainScreen(settings: RingSettings) {
 
     var enabled by remember { mutableStateOf(settings.enabled) }
     var durationSec by remember { mutableStateOf(settings.durationMs / 1000f) }
+    var keepUntilUnlock by remember { mutableStateOf(settings.keepUntilUnlock) }
+    var blinkWhileLocked by remember { mutableStateOf(settings.blinkWhileLocked) }
+    var blinkCycleSeconds by remember { mutableIntStateOf(settings.blinkCycleSeconds) }
     var thickness by remember { mutableStateOf(settings.thicknessDp) }
     var gap by remember { mutableStateOf(settings.gapDp) }
     var style by remember { mutableStateOf(settings.style) }
@@ -173,7 +177,7 @@ fun MainScreen(settings: RingSettings) {
                         )
                         PermissionRow(
                             "Notification access",
-                            "Required. Lets NotchGlow receive notification data. The app uses the source app, notification color and status flags, not message text. Android's notification-access permission can expose notification contents to the service. In the next screen, enable Allow notification access and confirm.",
+                            "Required. Lets NotchGlow identify the source app and, when available, the notification sender/title so you can assign contact-specific colors. Message body text is not stored. Android's notification-access permission can expose notification contents to the service. In the next screen, enable Allow notification access and confirm.",
                             if (notifOk) "Enabled" else "Required",
                             "Open settings"
                         ) { Permissions.openNotificationListenerSettings(ctx) }
@@ -220,6 +224,29 @@ fun MainScreen(settings: RingSettings) {
                         }
                         Text("Display duration: ${"%.1f".format(durationSec)} s")
                         Slider(durationSec, { durationSec = it; settings.durationMs = (it * 1000).roundToInt() }, valueRange = 1f..10f)
+                        SwitchRow("Keep ring visible until the phone is unlocked", keepUntilUnlock) {
+                            keepUntilUnlock = it
+                            settings.keepUntilUnlock = it
+                        }
+                        if (keepUntilUnlock) {
+                            Text("This applies when the notification arrives while the screen is locked. If the phone is already unlocked, the normal display duration is used.", style = MaterialTheme.typography.bodySmall)
+                            SwitchRow("Blink while waiting for unlock", blinkWhileLocked) {
+                                blinkWhileLocked = it
+                                settings.blinkWhileLocked = it
+                            }
+                            if (blinkWhileLocked) {
+                                Text("Blink cycle: $blinkCycleSeconds s")
+                                Slider(
+                                    blinkCycleSeconds.toFloat(),
+                                    {
+                                        blinkCycleSeconds = it.roundToInt().coerceIn(1, 10)
+                                        settings.blinkCycleSeconds = blinkCycleSeconds
+                                    },
+                                    valueRange = 1f..10f,
+                                    steps = 8
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -339,9 +366,45 @@ fun MainScreen(settings: RingSettings) {
             onDismissRequest = { dialogApp = null; rulesVersion++ },
             title = { Text(app.label) },
             text = {
+                var contactName by remember(app.pkg) { mutableStateOf("") }
+                var contactColor by remember(app.pkg) { mutableIntStateOf(android.graphics.Color.CYAN) }
+                val contactRules = remember(app.pkg, rulesVersion) {
+                    settings.contactNames(app.pkg).map { it to settings.contactColor(app.pkg, it) }
+                }
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     SwitchRow("Show ring for this app", appOn) { appOn = it; settings.setAppEnabled(app.pkg, it) }
+                    Text("Default color for this app")
                     ColorPalette(color ?: 0) { color = it; settings.setAppColor(app.pkg, it) }
+                    Text("Contact-specific colors", style = MaterialTheme.typography.titleSmall)
+                    Text("Enter the sender name as it appears in notifications. Sender matching depends on what the messaging app exposes to Android.", style = MaterialTheme.typography.bodySmall)
+                    OutlinedTextField(
+                        value = contactName,
+                        onValueChange = { contactName = it },
+                        label = { Text("Contact or sender name") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    ColorPalette(contactColor) { contactColor = it }
+                    Button(
+                        onClick = {
+                            if (contactName.isNotBlank()) {
+                                settings.setContactColor(app.pkg, contactName, contactColor)
+                                contactName = ""
+                                rulesVersion++
+                            }
+                        },
+                        enabled = contactName.isNotBlank()
+                    ) { Text("Save contact color") }
+                    contactRules.forEach { (name, ruleColor) ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(22.dp).clip(CircleShape).background(Color(ruleColor ?: android.graphics.Color.CYAN)))
+                            Text(name, Modifier.weight(1f).padding(start = 10.dp))
+                            TextButton(onClick = {
+                                settings.setContactColor(app.pkg, name, null)
+                                rulesVersion++
+                            }) { Text("Remove") }
+                        }
+                    }
                 }
             },
             confirmButton = { TextButton({ dialogApp = null; rulesVersion++ }) { Text("Done") } },
