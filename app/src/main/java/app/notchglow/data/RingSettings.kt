@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Color
 import android.util.Base64
 import app.notchglow.ring.RingStyle
+import java.util.Locale
 
 class RingSettings(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("notchglow", Context.MODE_PRIVATE)
@@ -86,7 +87,7 @@ class RingSettings(context: Context) {
     fun isAppEnabled(pkg: String): Boolean = prefs.getBoolean("app_enabled_$pkg", true)
     fun setAppEnabled(pkg: String, enabled: Boolean) { prefs.edit().putBoolean("app_enabled_$pkg", enabled).apply() }
 
-    private fun normalizeContact(name: String): String = name.trim().lowercase()
+    private fun normalizeContact(name: String): String = name.trim().lowercase(Locale.ROOT)
     private fun contactKey(pkg: String, name: String): String {
         val encoded = Base64.encodeToString(normalizeContact(name).toByteArray(Charsets.UTF_8), Base64.NO_WRAP or Base64.URL_SAFE)
         return "contact_color_${pkg}_${encoded}"
