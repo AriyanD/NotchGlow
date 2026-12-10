@@ -75,6 +75,9 @@ class RingView(context: Context) : View(context) {
 
     fun start(durationMs: Long) {
         animator?.cancel()
+        previewMode = false
+        t = 0f
+        invalidate()
         animator = ValueAnimator.ofFloat(0f, 1f).apply {
             duration = durationMs
             interpolator = LinearInterpolator()
@@ -82,7 +85,31 @@ class RingView(context: Context) : View(context) {
             start()
         }
     }
-    fun stop() { animator?.cancel(); animator = null }
+
+    fun setPreview() {
+        animator?.cancel()
+        animator = null
+        previewMode = true
+        t = 0f
+        invalidate()
+    }
+
+    fun stop() {
+        animator?.cancel()
+        animator = null
+    }
+
+    /**
+     * Force a final zero-opacity frame before the black OLED surface is left
+     * on screen. This clears both the ring strokes and their Paint shadow glow.
+     */
+    fun finishAnimation() {
+        animator?.cancel()
+        animator = null
+        previewMode = false
+        t = 1f
+        invalidate()
+    }
 
     private fun envelope(progress: Float): Float = if (previewMode) 1f else
         min(1f, min(progress / 0.1f, (1f - progress) / 0.2f)).coerceIn(0f, 1f)
