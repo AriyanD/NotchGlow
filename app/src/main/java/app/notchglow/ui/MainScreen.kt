@@ -33,6 +33,8 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -78,10 +80,15 @@ fun MainScreen(settings: RingSettings) {
     val ctx = LocalContext.current
     var notifOk by remember { mutableStateOf(false) }
     var a11yOk by remember { mutableStateOf(false) }
+    var appResumed by remember { mutableStateOf(true) }
     LifecycleResumeEffect(Unit) {
+        appResumed = true
         notifOk = Permissions.isNotificationListenerEnabled(ctx)
         a11yOk = Permissions.isAccessibilityEnabled(ctx)
-        onPauseOrDispose { }
+        onPauseOrDispose {
+            appResumed = false
+            RingAccessibilityService.instance?.hidePreviewRing()
+        }
     }
 
     var enabled by remember { mutableStateOf(settings.enabled) }
@@ -89,7 +96,6 @@ fun MainScreen(settings: RingSettings) {
     var thickness by remember { mutableStateOf(settings.thicknessDp) }
     var gap by remember { mutableStateOf(settings.gapDp) }
     var style by remember { mutableStateOf(settings.style) }
-    var wake by remember { mutableStateOf(settings.wakeScreen) }
     var useNotifColor by remember { mutableStateOf(settings.useNotificationColor) }
     var defaultColor by remember { mutableIntStateOf(settings.defaultColor) }
     var showIcon by remember { mutableStateOf(settings.showAppIcon) }
@@ -117,6 +123,22 @@ fun MainScreen(settings: RingSettings) {
         }, delayMs)
     }
 
+    LaunchedEffect(
+        appResumed, a11yOk, defaultColor, showIcon, segmentCount, nestedCount,
+        thickness, gap, style, offsetX, offsetY, manual, manualX, manualY,
+        manualRadius, colorRefresh
+    ) {
+        val service = RingAccessibilityService.instance
+        if (appResumed && a11yOk && service != null) {
+            service.showPreviewRing(defaultColor)
+        } else {
+            service?.hidePreviewRing()
+        }
+    }
+    DisposableEffect(Unit) {
+        onDispose { RingAccessibilityService.instance?.hidePreviewRing() }
+    }
+
     Scaffold { padding ->
         LazyColumn(
             contentPadding = padding,
@@ -139,31 +161,31 @@ fun MainScreen(settings: RingSettings) {
                         )
                         PermissionRow(
                             "Notification access",
-                            "Required. Lets NotchGlow receive notification data. The app code uses the source app, notification color and status flags; it does not inspect message text. Android's notification-access permission itself can expose notification contents to the service. On the next screen, tap NotchGlow, switch on Allow notification access, then confirm Allow.",
+                            "Required. Lets NotchGlow receive notification data. The app uses the source app, notification color and status flags, not message text. Android's notification-access permission can expose notification contents to the service. In the next screen, enable Allow notification access and confirm.",
                             if (notifOk) "Enabled" else "Required",
                             "Open settings"
                         ) { Permissions.openNotificationListenerSettings(ctx) }
                         PermissionRow(
                             "Accessibility service",
-                            "Required only to draw the ring above other apps. NotchGlow does not inspect screen text, taps, or window content. In Settings, open Downloaded apps / Installed apps → NotchGlow → turn on Use service → confirm Allow.",
+                            "Required to draw the ring above other apps. NotchGlow does not inspect screen text, taps, or window content. In Settings, open Downloaded / Installed apps → NotchGlow → Use service → Allow.",
                             if (a11yOk) "Enabled" else "Required",
                             "Open settings"
                         ) { Permissions.openAccessibilitySettings(ctx) }
                         PermissionRow(
                             "Xiaomi autostart",
-                            "Recommended on MIUI / HyperOS. Allows the notification listener to restart after the phone reboots. Path: Security app → Manage apps → NotchGlow → Autostart.",
+                            "Recommended on MIUI / HyperOS so NotchGlow can restart after reboot. Path: Security → Manage apps → NotchGlow → Autostart.",
                             "Recommended",
                             "Open settings"
                         ) { Permissions.openXiaomiAutostart(ctx) }
                         PermissionRow(
                             "Battery restrictions",
-                            "Recommended. Helps prevent HyperOS from stopping the background service. After opening battery settings, select NotchGlow and choose No restrictions (or Don't optimize). On some HyperOS versions: Settings → Apps → Manage apps → NotchGlow → Battery saver.",
+                            "Recommended to reduce background restrictions. Choose No restrictions or Don't optimize for NotchGlow in battery settings.",
                             "Recommended",
                             "Open settings"
                         ) { Permissions.openBatterySettings(ctx) }
                         PermissionRow(
                             "App permissions",
-                            "Optional device-specific settings. Use this if HyperOS shows an additional permission prompt or blocks background activity.",
+                            "Optional device-specific permissions. Open this if HyperOS shows an extra permission prompt or blocks background activity.",
                             "Optional",
                             "Open settings"
                         ) { Permissions.openXiaomiAppPermissions(ctx) }
@@ -176,9 +198,7 @@ fun MainScreen(settings: RingSettings) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("General", style = MaterialTheme.typography.titleMedium)
                         SwitchRow("Enable notification rings", enabled) { enabled = it; settings.enabled = it }
-                        SwitchRow("Show source app icon below the ring", showIcon) { showIcon = it; settings.showAppIcon = it }
-                        SwitchRow("Wake the display for notifications", wake) { wake = it; settings.wakeScreen = it }
-                        Text("When off, notifications will not turn on the display. Android does not allow an ordinary app to draw over a fully powered-off screen; showing the ring then requires waking the display and will reveal the lock screen.", style = MaterialTheme.typography.bodySmall)
+                        SwitchRow("Show app icon below the ring", showIcon) { showIcon = it; settings.showAppIcon = it }
                         SwitchRow("Use notification app's accent color", useNotifColor) {
                             useNotifColor = it; settings.useNotificationColor = it
                         }
@@ -324,13 +344,31 @@ private fun PermissionRow(
     actionLabel: String,
     onAction: () -> Unit
 ) {
+    var showInfo by remember(title) { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f).padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Column(Modifier.weight(1f).padding(end = 8.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(title, style = MaterialTheme.typography.titleSmall)
-            Text(description, style = MaterialTheme.typography.bodySmall)
             Text(status, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
         }
+        Box(
+            Modifier.size(30.dp).clip(CircleShape)
+                .background(MaterialTheme.colorScheme.surfaceVariant)
+                .clickable { showInfo = true },
+            contentAlignment = Alignment.Center
+        ) {
+            Text("i", color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.titleSmall)
+        }
+        Spacer(Modifier.width(8.dp))
         Button(onAction) { Text(actionLabel) }
+    }
+    if (showInfo) {
+        AlertDialog(
+            onDismissRequest = { showInfo = false },
+            title = { Text(title) },
+            text = { Text(description) },
+            confirmButton = { TextButton(onClick = { showInfo = false }) { Text("Got it") } }
+        )
     }
 }
 
