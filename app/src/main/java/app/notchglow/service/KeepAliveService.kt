@@ -7,10 +7,12 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import android.util.Log
 import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
 import app.notchglow.MainActivity
 import app.notchglow.R
 
@@ -27,11 +29,23 @@ class KeepAliveService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        runCatching { startForeground(NOTIFICATION_ID, buildNotification()) }
-            .onFailure {
-                Log.e(TAG, "Unable to enter foreground state", it)
-                stopSelf(startId)
+        runCatching {
+            val notification = buildNotification()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                ServiceCompat.startForeground(
+                    this,
+                    NOTIFICATION_ID,
+                    notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+                )
+            } else {
+                // Older Android releases do not know the specialUse FGS type.
+                ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, 0)
             }
+        }.onFailure {
+            Log.e(TAG, "Unable to enter foreground state", it)
+            stopSelf(startId)
+        }
         return START_STICKY
     }
 
