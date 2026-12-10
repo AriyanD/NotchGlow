@@ -168,6 +168,29 @@ class RingAccessibilityService : AccessibilityService() {
         }
     }
 
+    /** Update app-colored arcs when one of the active notifications is dismissed. */
+    fun updateNotificationColors(colors: List<Int>) {
+        handler.post {
+            val view = ringView ?: return@post
+            if (!persistentBlackSessionActive || userWakePending) return@post
+            when (colors.size) {
+                1 -> {
+                    view.ringColor = colors.first() or (0xFF shl 24)
+                    view.segmentCount = 1
+                    view.segmentColors = emptyList()
+                    view.blendSegments = false
+                }
+                in 2..5 -> {
+                    view.segmentCount = colors.size
+                    view.segmentColors = colors.take(5)
+                    view.blendSegments = false
+                }
+                else -> return@post
+            }
+            view.invalidate()
+        }
+    }
+
     private fun showOverlay(
         color: Int,
         sourcePackage: String?,
@@ -207,7 +230,10 @@ class RingAccessibilityService : AccessibilityService() {
             // for the user's later action to reveal the actual lock screen.
             ignoreNextScreenOn = !preview && screenWasOff
             if (!preview && screenWasOff) {
-                acquireWake(if (persistentUntilUnlock) 2000L else settings.durationMs.toLong() + 1500L)
+                acquireWake(
+                    if (persistentUntilUnlock) 2000L else settings.durationMs.toLong() + 1500L,
+                    dim = persistentUntilUnlock
+                )
             }
 
             val dm = resources.displayMetrics
@@ -324,11 +350,12 @@ class RingAccessibilityService : AccessibilityService() {
     }
 
     @Suppress("DEPRECATION")
-    private fun acquireWake(timeoutMs: Long) {
+    private fun acquireWake(timeoutMs: Long, dim: Boolean = false) {
         releaseWake()
         val powerManager = getSystemService(POWER_SERVICE) as PowerManager
+        val screenLock = if (dim) PowerManager.SCREEN_DIM_WAKE_LOCK else PowerManager.SCREEN_BRIGHT_WAKE_LOCK
         wakeLock = powerManager.newWakeLock(
-            PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP,
+            screenLock or PowerManager.ACQUIRE_CAUSES_WAKEUP,
             "NotchGlow:wake"
         ).also { it.acquire(timeoutMs) }
     }
