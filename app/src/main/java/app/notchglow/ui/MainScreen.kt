@@ -263,7 +263,7 @@ fun MainScreen(settings: RingSettings) {
                             settings.splitNotificationColors = it
                         }
                         if (splitNotificationColors) {
-                            Text("When 2–5 different apps have active notifications, the ring is divided into equal colored sections using each app's assigned color. This takes priority over the manual section palette for that notification.", style = MaterialTheme.typography.bodySmall)
+                            Text("When 2–5 different apps have active notifications, the ring can be divided into sections using each app's color. This global behavior is used only when the notifying app has no app-specific appearance or contact color.", style = MaterialTheme.typography.bodySmall)
                         }
                         Text("Display duration: ${"%.1f".format(durationSec)} s")
                         Slider(durationSec, { durationSec = it; settings.durationMs = (it * 1000).roundToInt() }, valueRange = 1f..10f)
@@ -447,6 +447,7 @@ fun MainScreen(settings: RingSettings) {
                     ColorPalette(color ?: 0) { color = it; settings.setAppColor(app.pkg, it) }
 
                     Text("Multi-color for this app", style = MaterialTheme.typography.titleSmall)
+                    Text("When enabled, this app uses its own section count and colors instead of the global multi-color settings.", style = MaterialTheme.typography.bodySmall)
                     SwitchRow("Use app-specific multi-color sections", appMultiColorEnabled) {
                         appMultiColorEnabled = it
                         settings.setAppMultiColorEnabled(app.pkg, it)
@@ -478,6 +479,7 @@ fun MainScreen(settings: RingSettings) {
                     }
 
                     Text("Nested rings for this app", style = MaterialTheme.typography.titleSmall)
+                    Text("When enabled, this app uses its own ring count and colors instead of the global nested-ring settings.", style = MaterialTheme.typography.bodySmall)
                     SwitchRow("Use app-specific nested rings", appNestedRingsEnabled) {
                         appNestedRingsEnabled = it
                         settings.setAppNestedRingsEnabled(app.pkg, it)
@@ -505,7 +507,7 @@ fun MainScreen(settings: RingSettings) {
                     }
 
                     Text("Contact-specific colors", style = MaterialTheme.typography.titleSmall)
-                    Text("Enter the sender name as it appears in notifications. Sender matching depends on what the messaging app exposes to Android.", style = MaterialTheme.typography.bodySmall)
+                    Text("Enter the sender name as it appears in notifications. A matching contact color has the highest priority and replaces multi-color palettes with that contact's color. Sender matching depends on what the messaging app exposes to Android.", style = MaterialTheme.typography.bodySmall)
                     OutlinedTextField(
                         value = contactName,
                         onValueChange = { contactName = it },
