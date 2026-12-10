@@ -139,13 +139,13 @@ fun MainScreen(settings: RingSettings) {
                         )
                         PermissionRow(
                             "Notification access",
-                            "Required. Lets NotchGlow receive notification data. The app code uses the source app, notification color and status flags; it does not inspect message text. Android's notification-access permission itself can expose notification contents to the service.",
+                            "Required. Lets NotchGlow receive notification data. The app code uses the source app, notification color and status flags; it does not inspect message text. Android's notification-access permission itself can expose notification contents to the service. On the next screen, tap NotchGlow, switch on Allow notification access, then confirm Allow.",
                             if (notifOk) "Enabled" else "Required",
                             "Open settings"
                         ) { Permissions.openNotificationListenerSettings(ctx) }
                         PermissionRow(
                             "Accessibility service",
-                            "Required only to draw the ring above other apps. NotchGlow does not inspect screen text, taps, or window content. In the next screen, open NotchGlow and turn on Use service.",
+                            "Required only to draw the ring above other apps. NotchGlow does not inspect screen text, taps, or window content. In Settings, open Downloaded apps / Installed apps → NotchGlow → turn on Use service → confirm Allow.",
                             if (a11yOk) "Enabled" else "Required",
                             "Open settings"
                         ) { Permissions.openAccessibilitySettings(ctx) }
@@ -157,7 +157,7 @@ fun MainScreen(settings: RingSettings) {
                         ) { Permissions.openXiaomiAutostart(ctx) }
                         PermissionRow(
                             "Battery restrictions",
-                            "Recommended. Helps prevent HyperOS from stopping the background service. Path: Settings → Apps → Manage apps → NotchGlow → Battery saver → No restrictions.",
+                            "Recommended. Helps prevent HyperOS from stopping the background service. After opening battery settings, select NotchGlow and choose No restrictions (or Don't optimize). On some HyperOS versions: Settings → Apps → Manage apps → NotchGlow → Battery saver.",
                             "Recommended",
                             "Open settings"
                         ) { Permissions.openBatterySettings(ctx) }
