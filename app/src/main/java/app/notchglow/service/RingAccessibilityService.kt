@@ -175,10 +175,14 @@ class RingAccessibilityService : AccessibilityService() {
             if (!persistentBlackSessionActive || userWakePending) return@post
             when (colors.size) {
                 1 -> {
+                    val settings = RingSettings(this)
                     view.ringColor = colors.first() or (0xFF shl 24)
                     view.segmentCount = 1
                     view.segmentColors = emptyList()
                     view.blendSegments = false
+                    view.nestedColors = if (settings.nestedRingCount > 1) {
+                        (0 until settings.nestedRingCount).map { settings.nestedColor(it) }
+                    } else emptyList()
                 }
                 in 2..5 -> {
                     view.segmentCount = colors.size
@@ -254,7 +258,7 @@ class RingAccessibilityService : AccessibilityService() {
                     (0 until settings.segmentCount).map { settings.segmentColor(it) }
                 } else emptyList()
                 blendSegments = if (useAppSplit) false else settings.blendSegments
-                nestedColors = if (settings.nestedRingCount > 1) {
+                nestedColors = if (!useAppSplit && settings.nestedRingCount > 1) {
                     (0 until settings.nestedRingCount).map { settings.nestedColor(it) }
                 } else emptyList()
                 showIcon = settings.showAppIcon
