@@ -97,7 +97,20 @@ class RingView(context: Context) : View(context) {
 
     fun setPreview() {
         animator?.cancel()
-        animator = null
+        animator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 1_800L
+            repeatMode = ValueAnimator.RESTART
+            repeatCount = ValueAnimator.INFINITE
+            interpolator = LinearInterpolator()
+            addUpdateListener {
+                t = it.animatedValue as Float
+                invalidate()
+            }
+            start()
+        }
+        blinkAnimator?.cancel()
+        blinkAnimator = null
+        blinkAlpha = 1f
         previewMode = true
         persistentMode = false
         t = 0f
@@ -185,7 +198,7 @@ class RingView(context: Context) : View(context) {
             val radius = r + gapPx + thicknessPx / 2f + ringIndex * (thicknessPx + gapPx * 0.85f)
             oval.set(cx - radius, cy - radius, cx + radius, cy + radius)
             var alpha = if (previewMode) 1f else env
-            if (!previewMode && motionStyle == RingStyle.PULSE) alpha *= 0.25f + 0.75f * breath
+            if (motionStyle == RingStyle.PULSE) alpha *= 0.25f + 0.75f * breath
             if (!previewMode && visualStyle == RingStyle.SOFT) alpha *= 0.72f
             val baseColor = if (nestedColors.isNotEmpty()) nestedColors[ringIndex] else ringColor
             drawLayer(canvas, radius, baseColor, alpha, ringIndex)
@@ -212,7 +225,7 @@ class RingView(context: Context) : View(context) {
         for (i in 0 until segments) {
             val start = -90f + i * 360f / segments + gapAngle / 2f
             val sweep = when (motionStyle) {
-                RingStyle.SWEEP -> if (previewMode) segmentSweep else min(segmentSweep, segmentSweep * (0.12f + 0.88f * t))
+                RingStyle.SWEEP -> min(segmentSweep, segmentSweep * (0.12f + 0.88f * t))
                 else -> segmentSweep
             }
             val segmentColor = if (segmentColors.isNotEmpty()) {
