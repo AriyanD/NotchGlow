@@ -60,11 +60,11 @@ class RingSettings(context: Context) {
             ?.let { runCatching { PixelArtMode.valueOf(it) }.getOrNull() } ?: PixelArtMode.OFF
         set(v) { prefs.edit().putString("pixel_art_mode", v.name).apply() }
     var pixelArtRows: Int
-        get() = prefs.getInt("pixel_art_rows", 16).coerceIn(6, 40)
-        set(v) { prefs.edit().putInt("pixel_art_rows", v.coerceIn(6, 40)).apply() }
+        get() = prefs.getInt("pixel_art_rows", 16).coerceIn(3, 60)
+        set(v) { prefs.edit().putInt("pixel_art_rows", v.coerceIn(3, 60)).apply() }
     var pixelArtColumns: Int
-        get() = prefs.getInt("pixel_art_columns", 9).coerceIn(3, 24)
-        set(v) { prefs.edit().putInt("pixel_art_columns", v.coerceIn(3, 24)).apply() }
+        get() = prefs.getInt("pixel_art_columns", 9).coerceIn(3, 60)
+        set(v) { prefs.edit().putInt("pixel_art_columns", v.coerceIn(3, 60)).apply() }
     var pixelArtSelectedColor: Int
         get() = prefs.getInt("pixel_art_selected_color", Color.CYAN)
         set(v) { prefs.edit().putInt("pixel_art_selected_color", v).apply() }
@@ -89,8 +89,8 @@ class RingSettings(context: Context) {
         val oldRows = pixelArtRows
         val oldColumns = pixelArtColumns
         val oldColors = pixelArtColors()
-        val newRows = rows.coerceIn(6, 40)
-        val newColumns = columns.coerceIn(3, 24)
+        val newRows = rows.coerceIn(3, 60)
+        val newColumns = columns.coerceIn(3, 60)
         val resized = MutableList(newRows * newColumns) { 0 }
         for (row in 0 until minOf(oldRows, newRows)) {
             for (column in 0 until minOf(oldColumns, newColumns)) {
@@ -132,8 +132,8 @@ class RingSettings(context: Context) {
         prefs.getString("pixel_art_designs", "").orEmpty().split(';').mapNotNull { item ->
             val parts = item.split('~', limit = 5)
             if (parts.size != 5) return@mapNotNull null
-            val rows = parts[2].toIntOrNull()?.coerceIn(6, 40) ?: return@mapNotNull null
-            val columns = parts[3].toIntOrNull()?.coerceIn(3, 24) ?: return@mapNotNull null
+            val rows = parts[2].toIntOrNull()?.coerceIn(3, 60) ?: return@mapNotNull null
+            val columns = parts[3].toIntOrNull()?.coerceIn(3, 60) ?: return@mapNotNull null
             val colors = parts[4].split(',').mapNotNull { it.toIntOrNull() }
             PixelArtDesign(parts[0], decodeText(parts[1]), rows, columns,
                 List(rows * columns) { colors.getOrElse(it) { 0 } })
@@ -149,8 +149,8 @@ class RingSettings(context: Context) {
 
     fun savePixelArtDesign(name: String, rows: Int, columns: Int, colors: List<Int>, existingId: String? = null): String {
         val id = existingId ?: System.currentTimeMillis().toString()
-        val safeRows = rows.coerceIn(6, 40)
-        val safeColumns = columns.coerceIn(3, 24)
+        val safeRows = rows.coerceIn(3, 60)
+        val safeColumns = columns.coerceIn(3, 60)
         val design = PixelArtDesign(id, name.trim().ifBlank { "Design" }, safeRows, safeColumns,
             List(safeRows * safeColumns) { colors.getOrElse(it) { 0 } })
         val all = pixelArtDesigns().toMutableList()
