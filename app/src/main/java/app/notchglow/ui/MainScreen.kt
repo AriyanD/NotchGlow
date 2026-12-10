@@ -55,6 +55,7 @@ import app.notchglow.ring.RingStyle
 import app.notchglow.service.RingAccessibilityService
 import app.notchglow.util.Permissions
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
@@ -128,11 +129,17 @@ fun MainScreen(settings: RingSettings) {
         thickness, gap, style, offsetX, offsetY, manual, manualX, manualY,
         manualRadius, colorRefresh
     ) {
-        val service = RingAccessibilityService.instance
-        if (appResumed && a11yOk && service != null) {
-            service.showPreviewRing(defaultColor)
+        if (appResumed && a11yOk) {
+            repeat(12) {
+                val service = RingAccessibilityService.instance
+                if (service != null) {
+                    service.showPreviewRing(defaultColor)
+                    return@LaunchedEffect
+                }
+                delay(250)
+            }
         } else {
-            service?.hidePreviewRing()
+            RingAccessibilityService.instance?.hidePreviewRing()
         }
     }
     DisposableEffect(Unit) {
@@ -156,7 +163,7 @@ fun MainScreen(settings: RingSettings) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text("Permissions and setup", style = MaterialTheme.typography.titleMedium)
                         Text(
-                            "Start with the first two permissions. The Xiaomi options are recommended so the service can keep working in the background.",
+                            "Grant the first two permissions. Xiaomi options help keep the service running in the background.",
                             style = MaterialTheme.typography.bodySmall
                         )
                         PermissionRow(
