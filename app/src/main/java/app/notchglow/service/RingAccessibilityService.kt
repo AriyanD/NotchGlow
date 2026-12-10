@@ -40,7 +40,12 @@ class RingAccessibilityService : AccessibilityService() {
     private var screenOffReceiverRegistered = false
     // The first SCREEN_ON after a notification wake belongs to our own wake lock,
     // not to the user. Consume it so the persistent overlay remains visible.
-    private var ignoreNextScreenOn = false
+    @Volatile private var ignoreNextScreenOn = false
+    @Volatile private var persistentBlackSessionActive = false
+    @Volatile private var userWakePending = false
+
+    /** True only while our own black persistent overlay, rather than a normal keyguard, is visible. */
+    fun hasPersistentBlackSession(): Boolean = persistentBlackSessionActive && !userWakePending
 
     private val hideRunnable = Runnable { finishRingAnimation() }
     private val screenOffReceiver = object : BroadcastReceiver() {
@@ -49,15 +54,17 @@ class RingAccessibilityService : AccessibilityService() {
                 Intent.ACTION_SCREEN_OFF -> handler.post {
                     // A persistent notification remains queued across screen-off;
                     // the next user-driven screen-on will reveal the real keyguard.
+                    userWakePending = false
                     if (!persistentUntilUnlock) hideRing()
                 }
                 Intent.ACTION_SCREEN_ON -> handler.post {
                     if (ignoreNextScreenOn) {
                         ignoreNextScreenOn = false
                     } else if (persistentUntilUnlock) {
-                        // The display was already woken by the notification. A later
-                        // screen-on is user initiated: remove both black backing and ring.
-                        hideRing()
+                        // Mark synchronously so a concurrent notification cannot mistake
+                        // the user's wake of the device for our own persistent canvas.
+                        userWakePending = true
+                        handler.post { hideRing() }
                     }
                 }
                 Intent.ACTION_USER_PRESENT -> handler.post {
@@ -172,11 +179,13 @@ class RingAccessibilityService : AccessibilityService() {
             val settings = RingSettings(this)
             val powerManager = getSystemService(POWER_SERVICE) as PowerManager
             val screenWasOff = !powerManager.isInteractive
+            val updatingPersistent = !preview && persistentBlackSessionActive &&
+                !userWakePending && persistentUntilUnlock && ringView != null
             val keyguardLocked = (getSystemService(KEYGUARD_SERVICE) as android.app.KeyguardManager).isKeyguardLocked
 
             // Re-check at display time: queued notifications must not appear after
             // unlock, and must never cover an already-visible lock screen.
-            if (!preview && (!keyguardLocked || !screenWasOff)) return@postGuarded
+            if (!preview && (!keyguardLocked || (!screenWasOff && !updatingPersistent))) return@postGuarded
 
             // A settings preview is only shown while the app is visible.
             if (preview && screenWasOff) return@postGuarded
@@ -187,7 +196,9 @@ class RingAccessibilityService : AccessibilityService() {
             persistentUntilUnlock = !preview && keepUntilUnlock && keyguardLocked
             // Keep the OLED backing for both timed and persistent notifications
             // while the display is being woken from its off state.
-            if (!preview && screenWasOff) keepBlackUntilScreenOff = true
+            if (!preview && (screenWasOff || updatingPersistent)) keepBlackUntilScreenOff = true
+            persistentBlackSessionActive = !preview && persistentUntilUnlock && keepBlackUntilScreenOff
+            userWakePending = false
             // acquireWake() below causes the initial SCREEN_ON. Do not mistake it
             // for the user's later action to reveal the actual lock screen.
             ignoreNextScreenOn = !preview && screenWasOff
@@ -302,6 +313,8 @@ class RingAccessibilityService : AccessibilityService() {
         if (clearBlackSession) {
             keepBlackUntilScreenOff = false
             persistentUntilUnlock = false
+            persistentBlackSessionActive = false
+            userWakePending = false
             ignoreNextScreenOn = false
         }
     }
