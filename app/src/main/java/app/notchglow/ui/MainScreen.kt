@@ -71,7 +71,6 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.core.graphics.drawable.toBitmap
 import androidx.lifecycle.compose.LifecycleResumeEffect
-import app.notchglow.BuildConfig
 import app.notchglow.data.RingSettings
 import app.notchglow.data.PixelArtMode
 import app.notchglow.ring.RingStyle
@@ -475,6 +474,7 @@ fun MainScreen(settings: RingSettings) {
                 val appOn = remember(app.pkg, refresh) { settings.isAppEnabled(app.pkg) }
                 AppRow(app, color, appOn) { dialogApp = app }
             }
+            }
             MainTab.PIXEL_ART -> PixelArtScreen(settings, Modifier.padding(padding))
             MainTab.ABOUT_APP -> AboutAppScreen(Modifier.padding(padding))
         }
@@ -694,7 +694,7 @@ private fun PixelArtScreen(settings: RingSettings, modifier: Modifier = Modifier
                     settings.pixelArtSelectedColor = it
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(selected = selectedColor == 0, onClick = { selectedColor = 0 },
+                    FilterChip(selected = selectedColor == 0, onClick = { selectedColor = 0; settings.pixelArtSelectedColor = 0 },
                         label = { Text("Eraser") })
                     Box(Modifier.size(24.dp).clip(CircleShape)
                         .background(if (selectedColor == 0) MaterialTheme.colorScheme.surfaceVariant else Color(selectedColor)))
@@ -800,6 +800,10 @@ private fun PixelArtScreen(settings: RingSettings, modifier: Modifier = Modifier
 @Composable
 private fun AboutAppScreen(modifier: Modifier = Modifier) {
     val context = LocalContext.current
+    val installedVersion = remember {
+        runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }
+            .getOrNull() ?: "Unknown"
+    }
     fun openUrl(url: String) {
         runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
             .onFailure { Toast.makeText(context, "Could not open link", Toast.LENGTH_SHORT).show() }
@@ -826,7 +830,7 @@ private fun AboutAppScreen(modifier: Modifier = Modifier) {
                     Text("TA1Sy5jxd1EM6tMiuAV186ginYpVCdE6TP", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
                     TextButton(onClick = { copyAddress("USDT TRC-20", "TA1Sy5jxd1EM6tMiuAV186ginYpVCdE6TP") }) { Text("Copy") }
                 }
-                androidx.compose.material3.HorizontalDivider()
+                Spacer(Modifier.fillMaxWidth().height(1.dp).background(MaterialTheme.colorScheme.outlineVariant))
                 Text("BNB · BEP-20", style = MaterialTheme.typography.titleSmall)
                 Text("BNB Smart Chain", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -853,7 +857,7 @@ private fun AboutAppScreen(modifier: Modifier = Modifier) {
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("App updates", style = MaterialTheme.typography.titleLarge)
-                Text("Installed version: ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodyMedium)
+                Text("Installed version: $installedVersion", style = MaterialTheme.typography.bodyMedium)
                 Text("Check the official NotchGlow GitHub releases for newer versions. Updates are installed manually from the release page.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Button(onClick = { openUrl("https://github.com/AriyanD/NotchGlow/releases/latest") },
