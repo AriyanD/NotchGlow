@@ -89,6 +89,7 @@ class RingNotificationListener : NotificationListenerService() {
                 keepUntilUnlock = settings.keepUntilUnlock,
                 blinkCycleMs = if (settings.blinkWhileLocked) settings.blinkCycleSeconds * 1000L else 0L,
                 notificationColors = notificationColors,
+                senderName = sender,
             )
         )
     }
