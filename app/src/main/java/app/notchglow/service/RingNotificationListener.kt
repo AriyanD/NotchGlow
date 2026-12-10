@@ -4,8 +4,6 @@ import android.app.Notification
 import android.app.Person
 import android.app.KeyguardManager
 import android.content.ComponentName
-import android.hardware.display.DisplayManager
-import android.view.Display
 import android.os.Bundle
 import android.util.Log
 import android.service.notification.NotificationListenerService
@@ -68,10 +66,10 @@ class RingNotificationListener : NotificationListenerService() {
         // black-screen experience is reserved for notifications received while
         // the display is genuinely non-interactive.
         val power = getSystemService(POWER_SERVICE) as android.os.PowerManager
-        val display = (getSystemService(DISPLAY_SERVICE) as DisplayManager)
-            .getDisplay(Display.DEFAULT_DISPLAY)
-        val screenFullyOff = display?.state?.let { it == Display.STATE_OFF } ?: !power.isInteractive
-        if (!screenFullyOff && RingAccessibilityService.instance?.hasBlackNotificationSession() != true) return
+        // OFF and DOZE are both non-interactive. Rely on PowerManager instead of
+        // requiring the display state to equal STATE_OFF (which rejects many AOD devices).
+        val screenWasOff = !power.isInteractive
+        if (!screenWasOff && RingAccessibilityService.instance?.hasBlackNotificationSession() != true) return
         val notification = sbn.notification ?: return
         if (notification.flags and Notification.FLAG_ONGOING_EVENT != 0) return
         if (notification.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
@@ -98,7 +96,8 @@ class RingNotificationListener : NotificationListenerService() {
                 sourcePackage = pkg,
                 keepUntilUnlock = settings.keepUntilUnlock,
                 blinkCycleMs = if (settings.blinkWhileLocked) settings.blinkCycleSeconds * 1000L else 0L,
-                notificationColors = notificationColors
+                notificationColors = notificationColors,
+                arrivedWhileScreenOff = screenWasOff
             )
         )
     }
