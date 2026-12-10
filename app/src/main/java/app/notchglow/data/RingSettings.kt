@@ -161,8 +161,15 @@ class RingSettings(context: Context) {
     fun contactPixelArtDesign(pkg: String, sender: String): String? =
         prefs.getString(pixelContactKey(pkg, sender), null)
     fun setContactPixelArtDesign(pkg: String, sender: String, id: String?) {
-        val key = pixelContactKey(pkg, sender)
+        val displayName = sender.trim()
+        if (displayName.isBlank()) return
+        val key = pixelContactKey(pkg, displayName)
         prefs.edit().apply { if (id == null) remove(key) else putString(key, id) }.apply()
+        val names = prefs.getStringSet(contactNamesKey(pkg), emptySet()).orEmpty().toMutableSet()
+        if (names.none { normalizeContact(it) == normalizeContact(displayName) }) {
+            names.add(displayName)
+            prefs.edit().putStringSet(contactNamesKey(pkg), names).apply()
+        }
     }
     fun resolvePixelArtDesign(pkg: String?, sender: String?): PixelArtDesign? {
         val contactId = if (pkg != null && !sender.isNullOrBlank()) contactPixelArtDesign(pkg, sender) else null
