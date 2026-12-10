@@ -99,7 +99,9 @@ class RingView(context: Context) : View(context) {
     fun startPersistentBlink(cycleMs: Long) {
         animator?.cancel()
         animator = null
-        previewMode = false
+        // Persistent display uses the same steady rendering path as the preview,
+        // while blinkAlpha independently controls its visibility.
+        previewMode = true
         t = 0f
         blinkAnimator?.cancel()
         blinkAlpha = 1f
