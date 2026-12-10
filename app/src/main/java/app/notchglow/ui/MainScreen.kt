@@ -626,6 +626,7 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
     var keepPixelUntilUnlock by remember { mutableStateOf(settings.pixelArtKeepUntilUnlock) }
     var blinkPixel by remember { mutableStateOf(settings.pixelArtBlink) }
     var blinkCycle by remember { mutableIntStateOf(settings.pixelArtBlinkCycleSeconds) }
+    var pixelBrightness by remember { mutableIntStateOf(settings.pixelArtAlwaysOnBrightnessPercent) }
     var compact by remember { mutableStateOf(settings.pixelArtCompact) }
     var selectedApp by remember { mutableStateOf(apps.firstOrNull()?.pkg.orEmpty()) }
     var newContactName by remember { mutableStateOf("") }
@@ -647,7 +648,7 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
         settings.setPixelArtColors(cells)
     }
     fun resizeGrid(nextRows: Int, nextColumns: Int) {
-        if (nextRows == rows && nextColumns == columns) return
+        if (locked || (nextRows == rows && nextColumns == columns)) return
         settings.resizePixelArtGrid(nextRows, nextColumns)
         rows = nextRows
         columns = nextColumns
@@ -711,6 +712,13 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
                     keepPixelUntilUnlock = it
                     settings.pixelArtKeepUntilUnlock = it
                 }
+                if (keepPixelUntilUnlock) {
+                    Text("Pixel Art always-on brightness: $pixelBrightness%")
+                    Slider(pixelBrightness.toFloat(), {
+                        pixelBrightness = it.roundToInt().coerceIn(1, 30)
+                        settings.pixelArtAlwaysOnBrightnessPercent = pixelBrightness
+                    }, valueRange = 1f..30f, steps = 28)
+                }
                 SwitchRow("Blink Pixel Art independently", blinkPixel) {
                     blinkPixel = it
                     settings.pixelArtBlink = it
@@ -736,9 +744,9 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("LED matrix · ${columns} × ${rows}", style = MaterialTheme.typography.titleMedium)
                 Text("Rows: $rows")
-                Slider(rows.toFloat(), { resizeGrid(it.roundToInt().coerceIn(6, 40), columns) }, valueRange = 6f..40f, steps = 33)
+                Slider(rows.toFloat(), { resizeGrid(it.roundToInt().coerceIn(6, 40), columns) }, enabled = !locked, valueRange = 6f..40f, steps = 33)
                 Text("Columns: $columns")
-                Slider(columns.toFloat(), { resizeGrid(rows, it.roundToInt().coerceIn(3, 24)) }, valueRange = 3f..24f, steps = 20)
+                Slider(columns.toFloat(), { resizeGrid(rows, it.roundToInt().coerceIn(3, 24)) }, enabled = !locked, valueRange = 3f..24f, steps = 20)
                 fun gcd(a: Int, b: Int): Int = if (b == 0) a else gcd(b, a % b)
                 val divisor = gcd(columns, rows).coerceAtLeast(1)
                 Text("Canvas ratio: ${columns / divisor}:${rows / divisor}. The drawing surface follows the selected row and column counts. New installations start at 16:9.",
