@@ -12,6 +12,13 @@ class RingSettings(context: Context) {
     var enabled: Boolean
         get() = prefs.getBoolean("enabled", true)
         set(v) { prefs.edit().putBoolean("enabled", v).apply() }
+
+    var permissionsExpanded: Boolean
+        get() = prefs.getBoolean("permissions_panel_expanded", true)
+        set(v) { prefs.edit().putBoolean("permissions_panel_expanded", v).apply() }
+    var serviceHelpExpanded: Boolean
+        get() = prefs.getBoolean("service_help_panel_expanded", true)
+        set(v) { prefs.edit().putBoolean("service_help_panel_expanded", v).apply() }
     var durationMs: Int
         get() = prefs.getInt("duration_ms", 3000)
         set(v) { prefs.edit().putInt("duration_ms", v).apply() }
