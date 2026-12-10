@@ -1,7 +1,9 @@
 package app.notchglow.util
 
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.ComponentName
 import android.content.Context
+import android.view.accessibility.AccessibilityManager
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
@@ -14,12 +16,25 @@ object Permissions {
         NotificationManagerCompat.getEnabledListenerPackages(ctx).contains(ctx.packageName)
 
     fun isAccessibilityEnabled(ctx: Context): Boolean {
+        val expected = ComponentName(ctx, RingAccessibilityService::class.java)
+        val manager = ctx.getSystemService(Context.ACCESSIBILITY_SERVICE) as AccessibilityManager
+        val runtimeEnabled = runCatching {
+            manager.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK)
+                .any { info ->
+                    info.resolveInfo.serviceInfo.packageName == expected.packageName &&
+                        info.resolveInfo.serviceInfo.name == expected.className
+                }
+        }.getOrDefault(false)
+        if (runtimeEnabled) return true
+
+        // Fallback for OEM builds that return an incomplete runtime service list.
         val enabled = Settings.Secure.getString(
             ctx.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
-        ) ?: return false
-        val cn = ComponentName(ctx, RingAccessibilityService::class.java)
-        return enabled.split(':').any {
-            it.equals(cn.flattenToString(), true) || it.equals(cn.flattenToShortString(), true)
+        ).orEmpty()
+        return enabled.split(':').any { entry ->
+            val component = ComponentName.unflattenFromString(entry) ?: return@any false
+            component.packageName == expected.packageName &&
+                component.className.substringAfterLast('.') == expected.className.substringAfterLast('.')
         }
     }
 
