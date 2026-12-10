@@ -139,7 +139,7 @@ class RingView(context: Context) : View(context) {
     private fun drawLayer(canvas: Canvas, radius: Float, color: Int, alpha: Float, ringIndex: Int) {
         val segments = segmentCount.coerceIn(1, 8)
         if (blendSegments && segments > 1 && segmentColors.size > 1) {
-            drawBlendedLayer(canvas, radius, alpha, ringIndex)
+            drawBlendedLayer(canvas, radius, color, alpha, ringIndex)
             return
         }
         val gapAngle = if (segments > 1) 5f else 0f
@@ -158,7 +158,10 @@ class RingView(context: Context) : View(context) {
                 RingStyle.SWEEP -> if (previewMode) segmentSweep else min(segmentSweep, segmentSweep * (0.12f + 0.88f * t))
                 else -> segmentSweep
             }
-            val segmentColor = if (segmentColors.isNotEmpty()) segmentColors[i % segmentColors.size] else color
+            val segmentColor = if (segmentColors.isNotEmpty()) {
+                val chosen = segmentColors[i % segmentColors.size]
+                if (nestedColors.size > 1) ColorUtils.blendARGB(chosen, color, 0.35f) else chosen
+            } else color
             when (ringStyle) {
                 RingStyle.GLASS -> {
                     paint.style = Paint.Style.STROKE
@@ -222,8 +225,9 @@ class RingView(context: Context) : View(context) {
         }
     }
 
-    private fun drawBlendedLayer(canvas: Canvas, radius: Float, alpha: Float, ringIndex: Int) {
-        val colors = (segmentColors.map { it or (0xFF shl 24) } + segmentColors.first()).toIntArray()
+    private fun drawBlendedLayer(canvas: Canvas, radius: Float, baseColor: Int, alpha: Float, ringIndex: Int) {
+        val blended = if (nestedColors.size > 1) segmentColors.map { ColorUtils.blendARGB(it, baseColor, 0.35f) } else segmentColors
+        val colors = (blended.map { it or (0xFF shl 24) } + blended.first()).toIntArray()
         paint.style = Paint.Style.STROKE
         paint.strokeWidth = when (ringStyle) {
             RingStyle.GLASS -> thicknessPx * 0.82f
@@ -233,7 +237,7 @@ class RingView(context: Context) : View(context) {
         paint.shader = SweepGradient(cx, cy, colors, null)
         paint.color = Color.WHITE
         paint.alpha = (alpha * 255).toInt().coerceIn(0, 255)
-        val glowColor = segmentColors.first()
+        val glowColor = blended.first()
         val blur = when (ringStyle) {
             RingStyle.NEON -> thicknessPx * 4f
             RingStyle.SOFT, RingStyle.FROSTED_GLASS -> thicknessPx * 5f
