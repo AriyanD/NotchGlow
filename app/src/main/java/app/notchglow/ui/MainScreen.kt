@@ -693,7 +693,7 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
         undoStack = emptyList()
     }
     fun saveDesign() {
-        val id = settings.savePixelArtDesign(designName, rows, columns, cells, editingId)
+        val id = settings.savePixelArtDesign(designName, rows, columns, cells, existingId = editingId)
         editingId = id
         designs = settings.pixelArtDesigns()
         locked = true
@@ -781,9 +781,9 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("LED matrix · ${columns} × ${rows}", style = MaterialTheme.typography.titleMedium)
                 Text("Rows: $rows")
-                Slider(rows.toFloat(), { resizeGrid(it.roundToInt().coerceIn(6, 40), columns) }, enabled = !locked, valueRange = 6f..40f, steps = 33)
+                Slider(rows.toFloat(), { resizeGrid(it.roundToInt().coerceIn(3, 60), columns) }, enabled = !locked, valueRange = 3f..60f, steps = 56)
                 Text("Columns: $columns")
-                Slider(columns.toFloat(), { resizeGrid(rows, it.roundToInt().coerceIn(3, 24)) }, enabled = !locked, valueRange = 3f..24f, steps = 20)
+                Slider(columns.toFloat(), { resizeGrid(rows, it.roundToInt().coerceIn(3, 60)) }, enabled = !locked, valueRange = 3f..60f, steps = 56)
                 fun gcd(a: Int, b: Int): Int = if (b == 0) a else gcd(b, a % b)
                 val divisor = gcd(columns, rows).coerceAtLeast(1)
                 Text("Canvas ratio: ${columns / divisor}:${rows / divisor}. The drawing surface follows the selected row and column counts. New installations start at 9:16.",
@@ -836,7 +836,7 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
             Modifier.fillMaxWidth(0.78f).align(Alignment.CenterHorizontally)
                 .aspectRatio(columns.toFloat() / rows.toFloat())
                 .clip(RoundedCornerShape(10.dp))
-                .background(MaterialTheme.colorScheme.surfaceVariant)
+                .background(Color(0xFF18191B))
                 .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(10.dp))
                 .pointerInput(rows, columns, selectedColor, locked) {
                     fun paintAt(point: Offset) {
@@ -872,17 +872,17 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
                 val h = cellHeight - gap * 2f
                 val color = cells.getOrElse(index) { 0 }
                 if (color == 0) {
-                    drawRoundRect(Color(0xFF3D3D3D), Offset(left, top), androidx.compose.ui.geometry.Size(w, h), corner)
-                    drawRoundRect(Color(0xFF777777), Offset(left, top), androidx.compose.ui.geometry.Size(w, h), corner, style = Stroke(width = 0.8.dp.toPx()))
+                    drawRoundRect(Color(0xFF252629), Offset(left, top), androidx.compose.ui.geometry.Size(w, h), corner)
+                    drawRoundRect(Color(0xFF45474A), Offset(left, top), androidx.compose.ui.geometry.Size(w, h), corner, style = Stroke(width = 0.8.dp.toPx()))
                 } else {
                     val light = Color(color)
                     drawRoundRect(light.copy(alpha = 0.16f), Offset(left - gap * 0.35f, top - gap * 0.35f),
                         androidx.compose.ui.geometry.Size(w + gap * 0.7f, h + gap * 0.7f), corner)
                     drawRoundRect(Brush.radialGradient(
-                        colors = listOf(Color.White.copy(alpha = 0.98f), light.copy(alpha = 0.98f), light.copy(alpha = 0.72f)),
+                        colors = listOf(Color.White.copy(alpha = 0.78f), light.copy(alpha = 0.88f), light.copy(alpha = 0.68f)),
                         center = Offset(left + w * 0.46f, top + h * 0.42f), radius = maxOf(w, h) * 0.82f
                     ), Offset(left, top), androidx.compose.ui.geometry.Size(w, h), corner)
-                    drawRoundRect(Color.White.copy(alpha = 0.38f), Offset(left + gap, top + gap),
+                    drawRoundRect(Color.White.copy(alpha = 0.22f), Offset(left + gap, top + gap),
                         androidx.compose.ui.geometry.Size(w - gap * 2f, h - gap * 2f), corner, style = Stroke(width = 0.7.dp.toPx()))
                 }
             }
@@ -1151,7 +1151,7 @@ private fun AboutAppScreen(modifier: Modifier = Modifier) {
                 Text("Installed version: $installedVersion", style = MaterialTheme.typography.bodyMedium)
                 Text("Check the official NotchGlow GitHub releases for newer versions. Download and install any newer APK manually from the official release page.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Button(onClick = { openUrl("https://github.com/AriyanD/NotchGlow/releases") },
+                Button(onClick = { openUrl("https://github.com/AriyanD/NotchGlow/releases/latest") },
                     modifier = Modifier.fillMaxWidth()) { Text("Check for updates") }
             }
         }
