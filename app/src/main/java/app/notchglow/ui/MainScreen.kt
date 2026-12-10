@@ -629,6 +629,8 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
     var pixelBrightness by remember { mutableIntStateOf(settings.pixelArtAlwaysOnBrightnessPercent) }
     var compact by remember { mutableStateOf(settings.pixelArtCompact) }
     var selectedApp by remember { mutableStateOf(apps.firstOrNull()?.pkg.orEmpty()) }
+    var pixelAppSearch by remember { mutableStateOf("") }
+    var dialogPixelApp by remember { mutableStateOf<AppInfo?>(null) }
     var newContactName by remember { mutableStateOf("") }
     var newContactDesignId by remember { mutableStateOf<String?>(settings.selectedPixelArtDesignId) }
     var assignmentRefresh by remember { mutableIntStateOf(0) }
@@ -681,7 +683,7 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text("Pixel Art", style = MaterialTheme.typography.headlineMedium)
-        Text("Designs are saved in your gallery. After saving, a design is protected from accidental edits; tap Edit to change it.",
+        Text("Designs are saved in your gallery. After saving, a design is protected from accidental edits; tap the pencil to change it.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
         Card(Modifier.fillMaxWidth()) {
@@ -776,7 +778,7 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
                     }) { Text("＋ New") }
                     Spacer(Modifier.weight(1f))
                     if (locked) {
-                        Button(onClick = { locked = false }) { Text("✎ Edit") }
+                        TextButton(onClick = { locked = false }) { Text("✎") }
                     } else {
                         Button(onClick = { saveDesign() }) { Text("Save") }
                     }
@@ -796,7 +798,7 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
 
         Text("Design canvas", style = MaterialTheme.typography.titleMedium)
         Canvas(
-            Modifier.fillMaxWidth()
+            Modifier.fillMaxWidth(0.78f).align(Alignment.CenterHorizontally)
                 .aspectRatio(columns.toFloat() / rows.toFloat())
                 .clip(RoundedCornerShape(10.dp))
                 .background(Color.Black)
@@ -835,7 +837,8 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
                 val h = cellHeight - gap * 2f
                 val color = cells.getOrElse(index) { 0 }
                 if (color == 0) {
-                    drawRoundRect(Color.Black, Offset(left, top), androidx.compose.ui.geometry.Size(w, h), corner)
+                    drawRoundRect(Color(0xFF242424), Offset(left, top), androidx.compose.ui.geometry.Size(w, h), corner)
+                    drawRoundRect(Color(0xFF555555), Offset(left, top), androidx.compose.ui.geometry.Size(w, h), corner, style = Stroke(width = 0.8.dp.toPx()))
                 } else {
                     val light = Color(color)
                     drawRoundRect(light.copy(alpha = 0.16f), Offset(left - gap * 0.35f, top - gap * 0.35f),
@@ -859,24 +862,30 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
                 designs.forEachIndexed { index, design ->
                     Column(Modifier.width(112.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Box(Modifier.fillMaxWidth()) {
-                            Canvas(Modifier.fillMaxWidth().height(64.dp).clip(RoundedCornerShape(8.dp))
+                            Canvas(Modifier.size(88.dp).clip(RoundedCornerShape(8.dp))
                                 .background(Color.Black).border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(8.dp))) {
-                                val cw = size.width / design.columns
-                                val ch = size.height / design.rows
+                                val scale = minOf(size.width / design.columns, size.height / design.rows)
+                                val gridWidth = scale * design.columns
+                                val gridHeight = scale * design.rows
+                                val offsetX = (size.width - gridWidth) / 2f
+                                val offsetY = (size.height - gridHeight) / 2f
                                 design.colors.forEachIndexed { cellIndex, cellColor ->
                                     if (cellColor != 0) {
                                         val col = cellIndex % design.columns
                                         val row = cellIndex / design.columns
-                                        drawRoundRect(Color(cellColor), Offset(col * cw + 1.dp.toPx(), row * ch + 1.dp.toPx()),
-                                            androidx.compose.ui.geometry.Size((cw - 2.dp.toPx()).coerceAtLeast(1f), (ch - 2.dp.toPx()).coerceAtLeast(1f)),
+                                        drawRoundRect(Color(cellColor),
+                                            Offset(offsetX + col * scale + 1.dp.toPx(), offsetY + row * scale + 1.dp.toPx()),
+                                            androidx.compose.ui.geometry.Size((scale - 2.dp.toPx()).coerceAtLeast(1f), (scale - 2.dp.toPx()).coerceAtLeast(1f)),
                                             CornerRadius(2.dp.toPx()))
                                     }
                                 }
                             }
-                            TextButton(onClick = { deleteDesign = design.id }, modifier = Modifier.align(Alignment.TopEnd)) { Text("×") }
+                            TextButton(onClick = { deleteDesign = design.id }, modifier = Modifier.align(Alignment.TopEnd)
+                                .background(Color(0x99000000), CircleShape)) { Text("×") }
+                            TextButton(onClick = { loadDesign(design.id) }, modifier = Modifier.align(Alignment.BottomEnd)
+                                .background(Color(0x99000000), CircleShape)) { Text("✎") }
                         }
                         Text("${index + 1}. ${design.name}", style = MaterialTheme.typography.labelSmall, maxLines = 1)
-                        TextButton(onClick = { loadDesign(design.id) }, modifier = Modifier.fillMaxWidth()) { Text("✎ Edit") }
                     }
                 }
             }
@@ -1181,17 +1190,17 @@ private fun CustomColorDialog(initialColor: Int, onDismiss: () -> Unit, onPick: 
 }
 
 @Composable
-private fun AppRow(app: AppInfo, color: Int?, enabled: Boolean, onClick: () -> Unit) {
+private fun AppRow(app: AppInfo, color: Int?, enabled: Boolean, onClick: () -> Unit, compact: Boolean = false) {
     val ctx = LocalContext.current
     val icon = remember(app.pkg) {
         runCatching { ctx.packageManager.getApplicationIcon(app.pkg).toBitmap(96, 96).asImageBitmap() }.getOrNull()
     }
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 6.dp),
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = if (compact) 2.dp else 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        if (icon != null) Image(icon, null, Modifier.size(40.dp)) else Spacer(Modifier.size(40.dp))
-        Spacer(Modifier.width(12.dp))
+        if (icon != null) Image(icon, null, Modifier.size(if (compact) 28.dp else 40.dp)) else Spacer(Modifier.size(if (compact) 28.dp else 40.dp))
+        Spacer(Modifier.width(if (compact) 8.dp else 12.dp))
         Text(app.label, Modifier.weight(1f))
         when {
             !enabled -> Text("off", style = MaterialTheme.typography.labelMedium)
