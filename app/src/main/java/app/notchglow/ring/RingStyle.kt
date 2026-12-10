@@ -1,5 +1,8 @@
 package app.notchglow.ring
 
 enum class RingStyle {
-    SOLID, PULSE, SWEEP, NEON, SOFT, GLASS, FROSTED_GLASS, PRISM
+    SOLID, PULSE, SWEEP,
+    NEON, LED, SOFT,
+    // Legacy values retained only to decode old saved preferences during migration.
+    GLASS, FROSTED_GLASS, PRISM
 }
