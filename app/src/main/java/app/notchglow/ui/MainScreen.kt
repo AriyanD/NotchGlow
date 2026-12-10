@@ -178,7 +178,7 @@ fun MainScreen(settings: RingSettings) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text("Permissions and setup", style = MaterialTheme.typography.titleMedium)
                         Text(
-                            "Grant the first two permissions. Xiaomi options help keep the service running in the background.",
+                            "Complete the setup steps in order: allow restricted settings first on Android 13+ when installed from an APK, then grant Notification access and Accessibility. Xiaomi options help keep the service running in the background.",
                             style = MaterialTheme.typography.bodySmall
                         )
                         PermissionRow(
