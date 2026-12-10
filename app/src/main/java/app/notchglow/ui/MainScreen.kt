@@ -36,6 +36,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -657,12 +659,12 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
     var pixelAppSearch by remember { mutableStateOf("") }
     var dialogPixelApp by remember { mutableStateOf<AppInfo?>(null) }
     var assignmentRefresh by remember { mutableIntStateOf(0) }
-    val pixelScrollState = rememberScrollState()
+    val appSearchRequester = remember { BringIntoViewRequester() }
 
     LaunchedEffect(pixelAppSearch) {
         if (pixelAppSearch.isNotBlank()) {
             delay(100)
-            pixelScrollState.animateScrollTo(pixelScrollState.maxValue)
+            appSearchRequester.bringIntoView()
         }
     }
 
@@ -710,7 +712,7 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
     }
 
     Column(
-        modifier.fillMaxSize().verticalScroll(pixelScrollState).imePadding().padding(16.dp),
+        modifier.fillMaxSize().verticalScroll(rememberScrollState()).imePadding().padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text("Pixel Art", style = MaterialTheme.typography.headlineMedium)
@@ -932,7 +934,7 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
                     onValueChange = { pixelAppSearch = it },
                     placeholder = { Text("Search apps", color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.62f)) },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth().bringIntoViewRequester(appSearchRequester)
                 )
                 val matchingApps = apps.filter {
                     it.label.contains(pixelAppSearch, ignoreCase = true) ||
