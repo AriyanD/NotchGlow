@@ -2,9 +2,11 @@ package app.notchglow.ring
 
 import android.animation.ValueAnimator
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RectF
 import android.view.View
 import android.view.WindowInsets
@@ -15,19 +17,18 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
 
-/**
- * Draws an animated ring around the display cutout (punch-hole / notch).
- *
- * Cutout position comes from [WindowInsets.getDisplayCutout]; if the user enabled manual
- * calibration, [manualCenterX]/[manualCenterY]/[manualRadiusPx] are used instead.
- */
 class RingView(context: Context) : View(context) {
-
     var ringColor: Int = Color.CYAN
-    var ringStyle: RingStyle = RingStyle.PULSE
+    var ringStyle: RingStyle = RingStyle.GLASS
     var thicknessPx: Float = 8f
     var gapPx: Float = 8f
-
+    var segmentCount: Int = 1
+    var segmentColors: List<Int> = emptyList()
+    var nestedColors: List<Int> = emptyList()
+    var showIcon: Boolean = true
+    var appIcon: Bitmap? = null
+    var positionOffsetXPx: Float = 0f
+    var positionOffsetYPx: Float = 0f
     var manualCenterX: Float? = null
     var manualCenterY: Float? = null
     var manualRadiusPx: Float? = null
@@ -35,22 +36,17 @@ class RingView(context: Context) : View(context) {
     private var cx = 0f
     private var cy = 0f
     private var r = 0f
-    private var t = 0f // animation progress 0..1
+    private var t = 0f
     private var animator: ValueAnimator? = null
-
     private val oval = RectF()
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeCap = Paint.Cap.ROUND
-    }
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
+    private val iconPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val iconPath = Path()
 
-    override fun onAttachedToWindow() {
-        super.onAttachedToWindow()
-        requestApplyInsets()
-    }
-
+    override fun onAttachedToWindow() { super.onAttachedToWindow(); requestApplyInsets() }
     override fun onApplyWindowInsets(insets: WindowInsets): WindowInsets {
         locateCutout(insets)
+        invalidate()
         return super.onApplyWindowInsets(insets)
     }
 
@@ -58,21 +54,20 @@ class RingView(context: Context) : View(context) {
         val mx = manualCenterX
         val my = manualCenterY
         if (mx != null && my != null) {
-            cx = mx; cy = my; r = manualRadiusPx ?: (10 * resources.displayMetrics.density)
+            cx = mx + positionOffsetXPx
+            cy = my + positionOffsetYPx
+            r = manualRadiusPx ?: (10 * resources.displayMetrics.density)
             return
         }
         val dm = resources.displayMetrics
-        val rect = insets.displayCutout?.boundingRects
-            ?.filter { it.top <= dm.heightPixels / 4 }   // top cutouts only (portrait)
-            ?.minByOrNull { it.top }
+        val rect = insets.displayCutout?.boundingRects?.filter { it.top <= dm.heightPixels / 4 }?.minByOrNull { it.top }
         if (rect != null) {
-            cx = rect.exactCenterX()
-            cy = rect.exactCenterY()
+            cx = rect.exactCenterX() + positionOffsetXPx
+            cy = rect.exactCenterY() + positionOffsetYPx
             r = max(rect.width(), rect.height()) / 2f
         } else {
-            // Fallback guess: centered punch-hole near the top.
-            cx = dm.widthPixels / 2f
-            cy = 24 * dm.density
+            cx = dm.widthPixels / 2f + positionOffsetXPx
+            cy = 24 * dm.density + positionOffsetYPx
             r = 10 * dm.density
         }
     }
@@ -86,43 +81,92 @@ class RingView(context: Context) : View(context) {
             start()
         }
     }
+    fun stop() { animator?.cancel(); animator = null }
 
-    fun stop() {
-        animator?.cancel()
-        animator = null
-    }
-
-    /** Fade in over the first 10%, fade out over the last 20%. */
-    private fun envelope(t: Float): Float = min(1f, min(t / 0.1f, (1f - t) / 0.2f)).coerceIn(0f, 1f)
+    private fun envelope(progress: Float): Float =
+        min(1f, min(progress / 0.1f, (1f - progress) / 0.2f)).coerceIn(0f, 1f)
 
     override fun onDraw(canvas: Canvas) {
-        val radius = r + gapPx + thicknessPx / 2f
-        oval.set(cx - radius, cy - radius, cx + radius, cy + radius)
-        paint.strokeWidth = thicknessPx
-
+        super.onDraw(canvas)
+        if (r <= 0f) return
         val env = envelope(t)
-        when (ringStyle) {
-            RingStyle.SOLID -> {
-                applyColor(env)
-                canvas.drawCircle(cx, cy, radius, paint)
+        val breath = 0.5f + 0.5f * sin(2.0 * PI * 2.5 * t - PI / 2).toFloat()
+        val count = nestedColors.size.coerceIn(1, 4)
+        for (ringIndex in 0 until count) {
+            val radius = r + gapPx + thicknessPx / 2f + ringIndex * (thicknessPx + gapPx * 0.85f)
+            oval.set(cx - radius, cy - radius, cx + radius, cy + radius)
+            val alpha = when (ringStyle) {
+                RingStyle.PULSE -> env * (0.25f + 0.75f * breath)
+                RingStyle.SOFT -> env * 0.72f
+                else -> env
             }
-            RingStyle.PULSE -> {
-                val breath = 0.5f + 0.5f * sin(2.0 * PI * 3 * t - PI / 2).toFloat()
-                applyColor(env * (0.25f + 0.75f * breath))
-                canvas.drawCircle(cx, cy, radius, paint)
+            val baseColor = if (nestedColors.isNotEmpty()) nestedColors[ringIndex] else ringColor
+            drawLayer(canvas, radius, baseColor, alpha, ringIndex)
+        }
+        if (showIcon) drawAppIcon(canvas)
+    }
+
+    private fun drawLayer(canvas: Canvas, radius: Float, color: Int, alpha: Float, ringIndex: Int) {
+        val segments = segmentCount.coerceIn(1, 8)
+        val gapAngle = if (segments > 1) 5f else 0f
+        val segmentSweep = (360f / segments) - gapAngle
+        for (i in 0 until segments) {
+            val start = -90f + i * 360f / segments + gapAngle / 2f
+            val sweep = when (ringStyle) {
+                RingStyle.SWEEP -> min(segmentSweep, segmentSweep * (0.12f + 0.88f * t))
+                else -> segmentSweep
             }
-            RingStyle.SWEEP -> {
-                applyColor(env)
-                val sweep = min(1f, t / 0.3f) * 360f
-                canvas.drawArc(oval, -90f, sweep, false, paint)
+            val segmentColor = if (segmentColors.isNotEmpty()) segmentColors[i % segmentColors.size] else color
+            when (ringStyle) {
+                RingStyle.GLASS -> {
+                    paint.style = Paint.Style.STROKE
+                    paint.strokeWidth = thicknessPx * 1.18f
+                    paint.color = ColorUtils.setAlphaComponent(Color.BLACK, (alpha * 85).toInt().coerceIn(0,255))
+                    paint.clearShadowLayer()
+                    canvas.drawArc(oval, start, sweep, false, paint)
+                    paint.strokeWidth = thicknessPx * 0.82f
+                    paint.color = ColorUtils.setAlphaComponent(segmentColor, (alpha * 220).toInt().coerceIn(0,255))
+                    paint.setShadowLayer(thicknessPx * 2.8f, 0f, 0f, segmentColor)
+                    canvas.drawArc(oval, start, sweep, false, paint)
+                    paint.strokeWidth = max(1f, thicknessPx * 0.22f)
+                    paint.color = ColorUtils.setAlphaComponent(Color.WHITE, (alpha * 185).toInt().coerceIn(0,255))
+                    paint.clearShadowLayer()
+                    canvas.drawArc(oval, start + 1f, min(sweep - 2f, sweep * 0.62f), false, paint)
+                }
+                RingStyle.NEON -> {
+                    paint.strokeWidth = thicknessPx
+                    paint.color = ColorUtils.setAlphaComponent(segmentColor, (alpha * 255).toInt().coerceIn(0,255))
+                    paint.setShadowLayer(thicknessPx * 4f, 0f, 0f, segmentColor)
+                    canvas.drawArc(oval, start, sweep, false, paint)
+                    paint.clearShadowLayer()
+                }
+                RingStyle.SOFT -> {
+                    paint.strokeWidth = thicknessPx * 1.25f
+                    paint.color = ColorUtils.setAlphaComponent(segmentColor, (alpha * 170).toInt().coerceIn(0,255))
+                    paint.setShadowLayer(thicknessPx * 3.5f, 0f, 0f, segmentColor)
+                    canvas.drawArc(oval, start, sweep, false, paint)
+                    paint.clearShadowLayer()
+                }
+                RingStyle.PULSE, RingStyle.SOLID, RingStyle.SWEEP -> {
+                    paint.strokeWidth = thicknessPx
+                    paint.color = ColorUtils.setAlphaComponent(segmentColor, (alpha * 255).toInt().coerceIn(0,255))
+                    paint.setShadowLayer(thicknessPx * 2f, 0f, 0f, segmentColor)
+                    canvas.drawArc(oval, start, sweep, false, paint)
+                    paint.clearShadowLayer()
+                }
             }
         }
     }
 
-    private fun applyColor(alphaFraction: Float) {
-        val a = (255 * alphaFraction).toInt().coerceIn(0, 255)
-        val c = ColorUtils.setAlphaComponent(ringColor, a)
-        paint.color = c
-        paint.setShadowLayer(thicknessPx * 2f, 0f, 0f, c) // soft glow
+    private fun drawAppIcon(canvas: Canvas) {
+        val bitmap = appIcon ?: return
+        val size = (r * 1.25f).coerceAtLeast(1f)
+        val dst = RectF(cx - size / 2f, cy - size / 2f, cx + size / 2f, cy + size / 2f)
+        iconPath.reset()
+        iconPath.addRoundRect(dst, size * 0.24f, size * 0.24f, Path.Direction.CW)
+        val save = canvas.save()
+        canvas.clipPath(iconPath)
+        canvas.drawBitmap(bitmap, null, dst, iconPaint)
+        canvas.restoreToCount(save)
     }
 }
