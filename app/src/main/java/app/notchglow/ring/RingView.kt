@@ -114,7 +114,7 @@ class RingView(context: Context) : View(context) {
             paint.style = Paint.Style.STROKE
             paint.strokeWidth = thicknessPx * 1.25f
             paint.color = ColorUtils.setAlphaComponent(color, (alpha * 105).toInt().coerceIn(0, 255))
-            paint.setShadowLayer(thicknessPx * 2f, 0f, 0f, color)
+            paint.setShadowLayer(thicknessPx * 2f, 0f, 0f, ColorUtils.setAlphaComponent(color, (alpha * 105).toInt().coerceIn(0, 255)))
             canvas.drawCircle(cx, cy, radius, paint)
             paint.clearShadowLayer()
         }
@@ -135,7 +135,7 @@ class RingView(context: Context) : View(context) {
                     canvas.drawArc(oval, start, sweep, false, paint)
                     paint.strokeWidth = thicknessPx * 0.82f
                     paint.color = ColorUtils.setAlphaComponent(segmentColor, (alpha * 220).toInt().coerceIn(0,255))
-                    paint.setShadowLayer(thicknessPx * 2.8f, 0f, 0f, segmentColor)
+                    paint.setShadowLayer(thicknessPx * 2.8f, 0f, 0f, ColorUtils.setAlphaComponent(segmentColor, (alpha * 220).toInt().coerceIn(0, 255)))
                     canvas.drawArc(oval, start, sweep, false, paint)
                     paint.strokeWidth = max(1f, thicknessPx * 0.22f)
                     paint.color = ColorUtils.setAlphaComponent(Color.WHITE, (alpha * 185).toInt().coerceIn(0,255))
@@ -145,21 +145,21 @@ class RingView(context: Context) : View(context) {
                 RingStyle.NEON -> {
                     paint.strokeWidth = thicknessPx
                     paint.color = ColorUtils.setAlphaComponent(segmentColor, (alpha * 255).toInt().coerceIn(0,255))
-                    paint.setShadowLayer(thicknessPx * 4f, 0f, 0f, segmentColor)
+                    paint.setShadowLayer(thicknessPx * 4f, 0f, 0f, ColorUtils.setAlphaComponent(segmentColor, (alpha * 255).toInt().coerceIn(0, 255)))
                     canvas.drawArc(oval, start, sweep, false, paint)
                     paint.clearShadowLayer()
                 }
                 RingStyle.SOFT -> {
                     paint.strokeWidth = thicknessPx * 1.25f
                     paint.color = ColorUtils.setAlphaComponent(segmentColor, (alpha * 170).toInt().coerceIn(0,255))
-                    paint.setShadowLayer(thicknessPx * 3.5f, 0f, 0f, segmentColor)
+                    paint.setShadowLayer(thicknessPx * 3.5f, 0f, 0f, ColorUtils.setAlphaComponent(segmentColor, (alpha * 170).toInt().coerceIn(0, 255)))
                     canvas.drawArc(oval, start, sweep, false, paint)
                     paint.clearShadowLayer()
                 }
                 RingStyle.PULSE, RingStyle.SOLID, RingStyle.SWEEP -> {
                     paint.strokeWidth = thicknessPx
                     paint.color = ColorUtils.setAlphaComponent(segmentColor, (alpha * 255).toInt().coerceIn(0,255))
-                    paint.setShadowLayer(thicknessPx * 2f, 0f, 0f, segmentColor)
+                    paint.setShadowLayer(thicknessPx * 2f, 0f, 0f, ColorUtils.setAlphaComponent(segmentColor, (alpha * 255).toInt().coerceIn(0, 255)))
                     canvas.drawArc(oval, start, sweep, false, paint)
                     paint.clearShadowLayer()
                 }
