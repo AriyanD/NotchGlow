@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - feature/persistent-screen-and-multi-notification-colors
+      - feature/black-screen-user-brightness
   workflow_dispatch:
 
 permissions:
