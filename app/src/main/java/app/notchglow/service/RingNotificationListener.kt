@@ -9,6 +9,7 @@ import android.util.Log
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import app.notchglow.data.RingSettings
+import app.notchglow.data.PixelArtMode
 import app.notchglow.util.ServiceHealth
 
 class RingNotificationListener : NotificationListenerService() {
@@ -57,7 +58,7 @@ class RingNotificationListener : NotificationListenerService() {
 
     private fun handle(sbn: StatusBarNotification) {
         val settings = RingSettings(this)
-        if (!settings.enabled) return
+        if (!settings.enabled && settings.pixelArtMode != PixelArtMode.ALONE) return
         val pkg = sbn.packageName
         if (pkg == packageName || !settings.isAppEnabled(pkg)) return
         val keyguard = getSystemService(KEYGUARD_SERVICE) as KeyguardManager
