@@ -834,7 +834,7 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
             Modifier.fillMaxWidth(0.78f).align(Alignment.CenterHorizontally)
                 .aspectRatio(columns.toFloat() / rows.toFloat())
                 .clip(RoundedCornerShape(10.dp))
-                .background(Color.Black)
+                .background(MaterialTheme.colorScheme.surfaceVariant)
                 .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(10.dp))
                 .pointerInput(rows, columns, selectedColor, locked) {
                     fun paintAt(point: Offset) {
@@ -870,8 +870,8 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
                 val h = cellHeight - gap * 2f
                 val color = cells.getOrElse(index) { 0 }
                 if (color == 0) {
-                    drawRoundRect(Color(0xFF242424), Offset(left, top), androidx.compose.ui.geometry.Size(w, h), corner)
-                    drawRoundRect(Color(0xFF555555), Offset(left, top), androidx.compose.ui.geometry.Size(w, h), corner, style = Stroke(width = 0.8.dp.toPx()))
+                    drawRoundRect(Color(0xFF3D3D3D), Offset(left, top), androidx.compose.ui.geometry.Size(w, h), corner)
+                    drawRoundRect(Color(0xFF777777), Offset(left, top), androidx.compose.ui.geometry.Size(w, h), corner, style = Stroke(width = 0.8.dp.toPx()))
                 } else {
                     val light = Color(color)
                     drawRoundRect(light.copy(alpha = 0.16f), Offset(left - gap * 0.35f, top - gap * 0.35f),
