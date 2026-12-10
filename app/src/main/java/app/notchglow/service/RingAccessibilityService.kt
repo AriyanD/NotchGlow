@@ -174,8 +174,16 @@ class RingAccessibilityService : AccessibilityService() {
         handler.post {
             val view = ringView ?: return@post
             if (previewActive || userWakePending) return@post
+            val settings = RingSettings(this)
+            if (colors.size == 1) {
+                val pkg = currentSourcePackage
+                val hasContactRule = pkg != null && !currentSenderName.isNullOrBlank() &&
+                    settings.contactColor(pkg, currentSenderName) != null
+                val hasAppRule = pkg?.let(settings::hasAppAppearanceOverride) == true
+                if (!hasContactRule && !hasAppRule) currentBaseColor = colors.first()
+            }
             currentNotificationColors = colors
-            configureAppearance(view, RingSettings(this), currentSourcePackage, currentSenderName,
+            configureAppearance(view, settings, currentSourcePackage, currentSenderName,
                 currentBaseColor, currentNotificationColors)
             view.invalidate()
         }
