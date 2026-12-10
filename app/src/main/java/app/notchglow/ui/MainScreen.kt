@@ -661,6 +661,7 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
     var newContactName by remember { mutableStateOf("") }
     var newContactDesignId by remember { mutableStateOf<String?>(settings.selectedPixelArtDesignId) }
     var assignmentRefresh by remember { mutableIntStateOf(0) }
+    val pixelScrollState = rememberScrollState()
 
     LaunchedEffect(pixelAppSearch) {
         if (pixelAppSearch.isNotBlank()) {
@@ -712,7 +713,6 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
         locked = false
     }
 
-    val pixelScrollState = rememberScrollState()
     Column(
         modifier.fillMaxSize().verticalScroll(pixelScrollState).imePadding().padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -786,7 +786,7 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
                 Slider(columns.toFloat(), { resizeGrid(rows, it.roundToInt().coerceIn(3, 24)) }, enabled = !locked, valueRange = 3f..24f, steps = 20)
                 fun gcd(a: Int, b: Int): Int = if (b == 0) a else gcd(b, a % b)
                 val divisor = gcd(columns, rows).coerceAtLeast(1)
-                Text("Canvas ratio: ${columns / divisor}:${rows / divisor}. The drawing surface follows the selected row and column counts. New installations start at 16:9.",
+                Text("Canvas ratio: ${columns / divisor}:${rows / divisor}. The drawing surface follows the selected row and column counts. New installations start at 9:16.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
