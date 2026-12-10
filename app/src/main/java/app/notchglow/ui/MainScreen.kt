@@ -116,14 +116,13 @@ fun MainScreen(settings: RingSettings) {
     var blinkWhileLocked by remember { mutableStateOf(settings.blinkWhileLocked) }
     var blinkCycleSeconds by remember { mutableIntStateOf(settings.blinkCycleSeconds) }
     var thickness by remember { mutableStateOf(settings.thicknessDp) }
-    var gap by remember { mutableStateOf(settings.gapDp) }
-    var style by remember { mutableStateOf(settings.style) }
+    var motionStyle by remember { mutableStateOf(settings.motionStyle) }
+    var visualStyle by remember { mutableStateOf(settings.visualStyle) }
     var useNotifColor by remember { mutableStateOf(settings.useNotificationColor) }
     var defaultColor by remember { mutableIntStateOf(settings.defaultColor) }
     var showIcon by remember { mutableStateOf(settings.showAppIcon) }
     var segmentCount by remember { mutableIntStateOf(settings.segmentCount) }
     var nestedCount by remember { mutableIntStateOf(settings.nestedRingCount) }
-    var manual by remember { mutableStateOf(settings.manualCutout) }
     var manualX by remember { mutableStateOf(settings.manualXFraction) }
     var manualY by remember { mutableStateOf(settings.manualYDp) }
     var manualRadius by remember { mutableStateOf(settings.manualRadiusDp) }
@@ -139,7 +138,7 @@ fun MainScreen(settings: RingSettings) {
 
     LaunchedEffect(
         appResumed, a11yOk, defaultColor, showIcon, segmentCount, nestedCount,
-        thickness, gap, style, manual, manualX, manualY,
+        thickness, motionStyle, visualStyle, manualX, manualY,
         manualRadius, blendSegments, colorRefresh
     ) {
         if (appResumed && a11yOk) {
@@ -282,17 +281,12 @@ fun MainScreen(settings: RingSettings) {
                         Text("Adjust the camera center and ring dimensions here. Manual positioning replaces automatic cutout detection.", style = MaterialTheme.typography.bodySmall)
                         Text("Ring thickness: ${"%.1f".format(thickness)} dp")
                         Slider(thickness, { thickness = it; settings.thicknessDp = it }, valueRange = 1f..10f)
-                        Text("Distance from camera: ${"%.1f".format(gap)} dp")
-                        Slider(gap, { gap = it; settings.gapDp = it }, valueRange = 0f..14f)
-                        SwitchRow("Set camera position manually", manual) { manual = it; settings.manualCutout = it }
-                        if (manual) {
-                            Text("Manual horizontal position: ${(manualX * 100).roundToInt()}%")
-                            Slider(manualX, { manualX = it; settings.manualXFraction = it }, valueRange = 0.1f..0.9f)
-                            Text("Manual vertical position: ${manualY.roundToInt()} dp")
-                            Slider(manualY, { manualY = it; settings.manualYDp = it }, valueRange = 0f..120f)
-                            Text("Camera cutout radius: ${manualRadius.roundToInt()} dp")
-                            Slider(manualRadius, { manualRadius = it; settings.manualRadiusDp = it }, valueRange = 5f..32f)
-                        }
+                        Text("Horizontal camera position: ${(manualX * 100).roundToInt()}%")
+                        Slider(manualX, { manualX = it; settings.manualXFraction = it }, valueRange = 0.1f..0.9f)
+                        Text("Vertical camera position: ${manualY.roundToInt()} dp")
+                        Slider(manualY, { manualY = it; settings.manualYDp = it }, valueRange = 0f..120f)
+                        Text("Cutout radius: ${manualRadius.roundToInt()} dp")
+                        Slider(manualRadius, { manualRadius = it; settings.manualRadiusDp = it }, valueRange = 5f..32f)
                     }
                 }
             }
@@ -304,14 +298,14 @@ fun MainScreen(settings: RingSettings) {
                         Text("Motion effects", style = MaterialTheme.typography.titleSmall)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             listOf(RingStyle.SOLID, RingStyle.PULSE, RingStyle.SWEEP).forEach { option ->
-                                FilterChip(selected = style == option, onClick = { style = option; settings.style = option },
+                                FilterChip(selected = motionStyle == option, onClick = { motionStyle = option; settings.motionStyle = option },
                                     label = { Text(option.name.lowercase().replaceFirstChar { it.uppercase() }) })
                             }
                         }
                         Text("Visual effects", style = MaterialTheme.typography.titleSmall)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             listOf(RingStyle.NEON, RingStyle.SOFT, RingStyle.GLASS, RingStyle.FROSTED_GLASS, RingStyle.PRISM).forEach { option ->
-                                FilterChip(selected = style == option, onClick = { style = option; settings.style = option },
+                                FilterChip(selected = visualStyle == option, onClick = { visualStyle = option; settings.visualStyle = option },
                                     label = { Text(option.name.lowercase().replace('_', ' ').replaceFirstChar { it.uppercase() }) })
                             }
                         }
