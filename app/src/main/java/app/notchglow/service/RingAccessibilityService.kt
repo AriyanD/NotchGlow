@@ -283,9 +283,14 @@ class RingAccessibilityService : AccessibilityService() {
             currentSenderName = senderName
             currentBaseColor = color
             currentNotificationColors = notificationColors
-            val pixelArtDesign = if (!preview && settings.pixelArtMode != PixelArtMode.OFF)
+            val pixelArtEnabledForSource =
+                (sourcePackage == null || settings.isAppPixelArtEnabled(sourcePackage)) &&
+                (sourcePackage == null || senderName.isNullOrBlank() ||
+                    settings.isContactPixelArtEnabled(sourcePackage, senderName))
+            val pixelArtActive = !preview && settings.pixelArtMode != PixelArtMode.OFF &&
+                pixelArtEnabledForSource
+            val pixelArtDesign = if (pixelArtActive)
                 settings.resolvePixelArtDesign(sourcePackage, senderName) else null
-            val pixelArtActive = !preview && settings.pixelArtMode != PixelArtMode.OFF
             val ringActive = preview || (settings.enabled && settings.pixelArtMode != PixelArtMode.ALONE)
             persistentUntilUnlock = !preview && ringActive && keepUntilUnlock && keyguardLocked
             pixelArtPersistentUntilUnlock = pixelArtActive && settings.pixelArtKeepUntilUnlock && keyguardLocked
