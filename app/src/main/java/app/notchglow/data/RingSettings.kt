@@ -33,13 +33,6 @@ class RingSettings(context: Context) {
         get() = prefs.getBoolean("blend_segments", false)
         set(v) { prefs.edit().putBoolean("blend_segments", v).apply() }
 
-    // Fine positioning offsets are applied on top of the detected camera cutout.
-    var offsetXDp: Float
-        get() = prefs.getFloat("offset_x_dp", 0f)
-        set(v) { prefs.edit().putFloat("offset_x_dp", v).apply() }
-    var offsetYDp: Float
-        get() = prefs.getFloat("offset_y_dp", 0f)
-        set(v) { prefs.edit().putFloat("offset_y_dp", v).apply() }
     var manualCutout: Boolean
         get() = prefs.getBoolean("manual_cutout", false)
         set(v) { prefs.edit().putBoolean("manual_cutout", v).apply() }
