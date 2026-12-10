@@ -67,7 +67,7 @@ class RingSettings(context: Context) {
             migrateVisualStyleNames()
             return prefs.getString("visual_style", null)
                 ?.let { runCatching { RingStyle.valueOf(it) }.getOrNull() }
-                ?.takeIf { it in setOf(RingStyle.NEON, RingStyle.LED, RingStyle.SOFT) }
+                ?.takeIf { it in setOf(RingStyle.NEON, RingStyle.LED, RingStyle.SOFT, RingStyle.TUNGSTEN, RingStyle.CRYSTAL) }
                 ?: RingStyle.NEON
         }
         set(v) {
