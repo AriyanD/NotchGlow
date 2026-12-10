@@ -9,16 +9,11 @@ import android.os.PowerManager
 import android.view.Gravity
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
+import androidx.core.graphics.drawable.toBitmap
 import app.notchglow.data.RingSettings
 import app.notchglow.ring.RingView
 
-/**
- * Hosts the overlay window. We use an AccessibilityService only because it can add
- * TYPE_ACCESSIBILITY_OVERLAY windows without the "draw over other apps" permission.
- * It does not listen to or read any screen content.
- */
 class RingAccessibilityService : AccessibilityService() {
-
     private lateinit var wm: WindowManager
     private val handler = Handler(Looper.getMainLooper())
     private var ringView: RingView? = null
@@ -30,7 +25,6 @@ class RingAccessibilityService : AccessibilityService() {
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
         instance = this
     }
-
     override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
     override fun onInterrupt() = Unit
 
@@ -40,30 +34,37 @@ class RingAccessibilityService : AccessibilityService() {
         super.onDestroy()
     }
 
-    /** Safe to call from any thread. */
-    fun showRing(color: Int) {
+    fun showRing(color: Int, sourcePackage: String? = null) {
         handler.post {
             if (!::wm.isInitialized) return@post
             val s = RingSettings(this)
             val pm = getSystemService(POWER_SERVICE) as PowerManager
             val screenWasOff = !pm.isInteractive
             if (screenWasOff && !s.wakeScreen) return@post
-
             hideRing()
             if (screenWasOff) acquireWake(s.durationMs + 500L)
 
             val dm = resources.displayMetrics
+            val icon = if (s.showAppIcon && !sourcePackage.isNullOrBlank()) {
+                runCatching { packageManager.getApplicationIcon(sourcePackage).toBitmap(96, 96) }.getOrNull()
+            } else null
             val view = RingView(this).apply {
                 ringColor = color or (0xFF shl 24)
                 ringStyle = s.style
                 thicknessPx = s.thicknessDp * dm.density
                 gapPx = s.gapDp * dm.density
+                segmentCount = s.segmentCount
+                segmentColors = (0 until s.segmentCount).map { s.segmentColor(it) }
+                nestedColors = (0 until s.nestedRingCount).map { s.nestedColor(it) }
+                showIcon = s.showAppIcon
+                appIcon = icon
+                positionOffsetXPx = s.offsetXDp * dm.density
+                positionOffsetYPx = s.offsetYDp * dm.density
                 if (s.manualCutout) {
                     manualCenterX = dm.widthPixels * s.manualXFraction
                     manualCenterY = s.manualYDp * dm.density
                     manualRadiusPx = s.manualRadiusDp * dm.density
                 }
-                // Screen was off: black background so (on AMOLED) only the ring emits light.
                 if (screenWasOff) setBackgroundColor(Color.BLACK)
             }
 
@@ -78,10 +79,8 @@ class RingAccessibilityService : AccessibilityService() {
                 PixelFormat.TRANSLUCENT
             ).apply {
                 gravity = Gravity.TOP or Gravity.START
-                layoutInDisplayCutoutMode =
-                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
             }
-
             try {
                 wm.addView(view, lp)
                 ringView = view
@@ -95,10 +94,7 @@ class RingAccessibilityService : AccessibilityService() {
 
     private fun hideRing() {
         handler.removeCallbacks(hideRunnable)
-        ringView?.let {
-            it.stop()
-            runCatching { wm.removeView(it) }
-        }
+        ringView?.let { it.stop(); runCatching { wm.removeView(it) } }
         ringView = null
         releaseWake()
     }
@@ -112,15 +108,12 @@ class RingAccessibilityService : AccessibilityService() {
             "NotchGlow:wake"
         ).also { it.acquire(timeoutMs) }
     }
-
     private fun releaseWake() {
         wakeLock?.let { if (it.isHeld) it.release() }
         wakeLock = null
     }
 
     companion object {
-        /** Set while the service is connected. Used by the notification listener. */
-        @Volatile
-        var instance: RingAccessibilityService? = null
+        @Volatile var instance: RingAccessibilityService? = null
     }
 }
