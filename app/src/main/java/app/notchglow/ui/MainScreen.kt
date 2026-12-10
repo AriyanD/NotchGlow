@@ -131,6 +131,8 @@ fun MainScreen(settings: RingSettings) {
     var blendSegments by remember { mutableStateOf(settings.blendSegments) }
     var rulesVersion by remember { mutableIntStateOf(0) }
     var dialogApp by remember { mutableStateOf<AppInfo?>(null) }
+    var appSearchQuery by remember { mutableStateOf("") }
+    var splitNotificationColors by remember { mutableStateOf(settings.splitNotificationColors) }
 
     val apps by produceState(emptyList<AppInfo>()) {
         value = withContext(Dispatchers.Default) { loadApps(ctx) }
@@ -249,6 +251,13 @@ fun MainScreen(settings: RingSettings) {
                         SwitchRow("Show app icon below the ring", showIcon) { showIcon = it; settings.showAppIcon = it }
                         SwitchRow("Use notification app's accent color", useNotifColor) {
                             useNotifColor = it; settings.useNotificationColor = it
+                        }
+                        SwitchRow("Split ring colors for simultaneous app notifications", splitNotificationColors) {
+                            splitNotificationColors = it
+                            settings.splitNotificationColors = it
+                        }
+                        if (splitNotificationColors) {
+                            Text("When 2–5 different apps have active notifications, the ring is divided into equal colored sections using each app's assigned color. This takes priority over the manual section palette for that notification.", style = MaterialTheme.typography.bodySmall)
                         }
                         Text("Display duration: ${"%.1f".format(durationSec)} s")
                         Slider(durationSec, { durationSec = it; settings.durationMs = (it * 1000).roundToInt() }, valueRange = 1f..10f)
@@ -373,7 +382,20 @@ fun MainScreen(settings: RingSettings) {
             }
 
             item { Text("Apps", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp)) }
-            items(apps, key = { it.pkg }) { app ->
+            item {
+                OutlinedTextField(
+                    value = appSearchQuery,
+                    onValueChange = { appSearchQuery = it },
+                    label = { Text("Search apps") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            items(
+                apps.filter { it.label.contains(appSearchQuery, ignoreCase = true) ||
+                    it.pkg.contains(appSearchQuery, ignoreCase = true) },
+                key = { it.pkg }
+            ) { app ->
                 val refresh = rulesVersion
                 val color = remember(app.pkg, refresh) { settings.appColor(app.pkg) }
                 val appOn = remember(app.pkg, refresh) { settings.isAppEnabled(app.pkg) }
