@@ -203,7 +203,9 @@ class RingView(context: Context) : View(context) {
         if (r <= 0f) return
         val env = envelope(t) * blinkAlpha
         val pulse = heartbeat(t)
-        if (visualStyle == RingStyle.CRYSTAL) {
+        if (visualStyle == RingStyle.ELECTRIC) {
+            drawElectric(canvas, env * if (motionStyle == RingStyle.PULSE) pulse else 1f)
+        } else if (visualStyle == RingStyle.CRYSTAL) {
             drawCrystal(canvas, env * if (motionStyle == RingStyle.PULSE) pulse else 1f)
         } else {
             val count = nestedColors.size.coerceIn(1, 4)
@@ -221,6 +223,11 @@ class RingView(context: Context) : View(context) {
     }
 
     private fun drawLayer(canvas: Canvas, radius: Float, color: Int, alpha: Float, ringIndex: Int) {
+        if (motionStyle == RingStyle.SWEEP) {
+            val sweepColor = segmentColors.firstOrNull() ?: color
+            drawSweepTrail(canvas, radius, sweepColor, alpha)
+            return
+        }
         val segments = segmentCount.coerceIn(1, 8)
         if (blendSegments && segments > 1 && segmentColors.size > 1) {
             drawBlendedLayer(canvas, radius, color, alpha, ringIndex)
@@ -290,8 +297,8 @@ class RingView(context: Context) : View(context) {
     }
 
     private fun drawTungstenArc(canvas: Canvas, radius: Float, start: Float, sweep: Float, color: Int, alpha: Float) {
-        val warm = ColorUtils.blendARGB(color, Color.rgb(255, 139, 43), 0.72f)
-        val hot = ColorUtils.blendARGB(warm, Color.WHITE, 0.78f)
+        val warm = ColorUtils.blendARGB(color, Color.rgb(255, 139, 43), 0.30f)
+        val hot = ColorUtils.blendARGB(warm, Color.WHITE, 0.58f)
         oval.set(cx - radius, cy - radius, cx + radius, cy + radius)
         paint.style = Paint.Style.STROKE
         paint.strokeCap = Paint.Cap.ROUND
@@ -319,7 +326,7 @@ class RingView(context: Context) : View(context) {
         paint.clearShadowLayer()
     }
 
-    private fun drawCrystal(canvas: Canvas, alpha: Float) {
+    private fun drawElectric(canvas: Canvas, alpha: Float) {
         val shardCount = 11
         val lengths = floatArrayOf(20f, 34f, 26f, 43f, 23f, 38f, 29f, 47f, 25f, 36f, 21f)
         val widths = floatArrayOf(3.2f, 4.5f, 2.8f, 5.1f, 3.5f, 4.2f, 2.6f, 4.8f, 3.1f, 4.4f, 2.9f)
@@ -378,6 +385,71 @@ class RingView(context: Context) : View(context) {
             val sweepRadius = r + gapPx + 28f * resources.displayMetrics.density
             drawSweepTrail(canvas, sweepRadius, ringColor, alpha)
         }
+    }
+
+    private fun drawCrystal(canvas: Canvas, alpha: Float) {
+        // A dense crown of broad, adjoining crystal prisms radiating from the camera.
+        val shardCount = 24
+        val density = resources.displayMetrics.density
+        val inner = r + 1.5f * density
+        val heights = floatArrayOf(34f, 48f, 39f, 57f, 43f, 32f, 52f, 41f, 61f, 36f, 49f, 40f,
+            55f, 33f, 46f, 59f, 38f, 51f, 35f, 63f, 42f, 54f, 37f, 47f)
+        val colors = if (segmentColors.isNotEmpty()) segmentColors else listOf(ringColor)
+        for (i in 0 until shardCount) {
+            val centerAngle = -90f + i * (360f / shardCount)
+            val halfAngle = 180f / shardCount
+            val height = heights[i] * density
+            val sideHeight = heights[(i + 1) % shardCount] * density
+            val left = Math.toRadians((centerAngle - halfAngle).toDouble())
+            val right = Math.toRadians((centerAngle + halfAngle).toDouble())
+            val mid = Math.toRadians(centerAngle.toDouble())
+            val leftX = cx + kotlin.math.cos(left).toFloat() * inner
+            val leftY = cy + kotlin.math.sin(left).toFloat() * inner
+            val rightX = cx + kotlin.math.cos(right).toFloat() * inner
+            val rightY = cy + kotlin.math.sin(right).toFloat() * inner
+            val tipX = cx + kotlin.math.cos(mid).toFloat() * (inner + height)
+            val tipY = cy + kotlin.math.sin(mid).toFloat() * (inner + height)
+            val leftOuterX = cx + kotlin.math.cos(left).toFloat() * (inner + height * 0.82f)
+            val leftOuterY = cy + kotlin.math.sin(left).toFloat() * (inner + height * 0.82f)
+            val rightOuterX = cx + kotlin.math.cos(right).toFloat() * (inner + sideHeight * 0.82f)
+            val rightOuterY = cy + kotlin.math.sin(right).toFloat() * (inner + sideHeight * 0.82f)
+            val path = Path().apply {
+                moveTo(leftX, leftY)
+                lineTo(leftOuterX, leftOuterY)
+                if (i % 3 == 1) {
+                    lineTo(tipX, tipY)
+                } else {
+                    // Alternating clipped/flat tops and sharp facets.
+                    lineTo(tipX - kotlin.math.cos(mid).toFloat() * 3f * density,
+                        tipY - kotlin.math.sin(mid).toFloat() * 3f * density)
+                    lineTo(tipX + kotlin.math.cos(mid).toFloat() * 3f * density,
+                        tipY + kotlin.math.sin(mid).toFloat() * 3f * density)
+                }
+                lineTo(rightOuterX, rightOuterY)
+                lineTo(rightX, rightY)
+                close()
+            }
+            val color = colors[i % colors.size]
+            val facet = ColorUtils.blendARGB(color, Color.WHITE, if (i % 3 == 1) 0.38f else 0.20f)
+            paint.style = Paint.Style.FILL
+            paint.color = ColorUtils.setAlphaComponent(color, (alpha * 165f).toInt().coerceIn(0, 255))
+            paint.setShadowLayer(5f * density, 0f, 0f,
+                ColorUtils.setAlphaComponent(color, (alpha * 145f).toInt().coerceIn(0, 255)))
+            canvas.drawPath(path, paint)
+            paint.clearShadowLayer()
+            paint.color = ColorUtils.setAlphaComponent(facet, (alpha * 205f).toInt().coerceIn(0, 255))
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = max(0.7f * density, thicknessPx * 0.12f)
+            canvas.drawPath(path, paint)
+            // A central facet line gives each broad prism a glass-like cut surface.
+            paint.color = ColorUtils.setAlphaComponent(Color.WHITE, (alpha * 95f).toInt().coerceIn(0, 255))
+            paint.strokeWidth = max(0.5f * density, thicknessPx * 0.08f)
+            canvas.drawLine(cx + kotlin.math.cos(mid).toFloat() * inner,
+                cy + kotlin.math.sin(mid).toFloat() * inner,
+                tipX, tipY, paint)
+        }
+        paint.style = Paint.Style.STROKE
+        paint.strokeCap = Paint.Cap.ROUND
     }
 
     private fun drawSweepTrail(canvas: Canvas, radius: Float, color: Int, alpha: Float) {
