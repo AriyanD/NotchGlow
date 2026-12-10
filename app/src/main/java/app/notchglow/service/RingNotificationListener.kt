@@ -44,6 +44,13 @@ class RingNotificationListener : NotificationListenerService() {
 
     override fun onNotificationRemoved(sbn: StatusBarNotification, reason: Int) {
         activeColorNotifications.remove(sbn.key)
+        if (RingSettings(this).splitNotificationColors) {
+            val remainingColors = activeColorNotifications.values
+                .distinctBy { it.packageName }
+                .takeLast(5)
+                .map { it.color }
+            RingAccessibilityService.instance?.updateNotificationColors(remainingColors)
+        }
         super.onNotificationRemoved(sbn, reason)
     }
 
