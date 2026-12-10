@@ -85,14 +85,23 @@ fun MainScreen(settings: RingSettings) {
     val ctx = LocalContext.current
     var notifOk by remember { mutableStateOf(false) }
     var a11yOk by remember { mutableStateOf(false) }
+    var a11yRunning by remember { mutableStateOf(false) }
     var appResumed by remember { mutableStateOf(true) }
     LifecycleResumeEffect(Unit) {
         appResumed = true
         notifOk = Permissions.isNotificationListenerEnabled(ctx)
         a11yOk = Permissions.isAccessibilityEnabled(ctx)
+        a11yRunning = RingAccessibilityService.instance != null
         onPauseOrDispose {
             appResumed = false
             RingAccessibilityService.instance?.hidePreviewRing()
+        }
+    }
+
+    LaunchedEffect(appResumed, a11yOk) {
+        if (appResumed && a11yOk) {
+            delay(1200)
+            a11yRunning = RingAccessibilityService.instance != null
         }
     }
 
@@ -171,7 +180,11 @@ fun MainScreen(settings: RingSettings) {
                         PermissionRow(
                             "Accessibility service",
                             "Required to draw the ring above other apps. NotchGlow does not inspect screen text, taps, or window content. In Settings, open Downloaded / Installed apps → NotchGlow → Use service → Allow.",
-                            if (a11yOk) "Enabled" else "Required",
+                            when {
+                                !a11yOk -> "Required"
+                                a11yRunning -> "Enabled · Running"
+                                else -> "Enabled · waiting for Android service"
+                            },
                             "Open settings"
                         ) { Permissions.openAccessibilitySettings(ctx) }
                         PermissionRow(
