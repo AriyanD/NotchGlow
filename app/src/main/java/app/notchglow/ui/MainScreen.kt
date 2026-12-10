@@ -442,7 +442,8 @@ fun MainScreen(settings: RingSettings) {
                     Button(
                         onClick = {
                             if (contactName.isNotBlank()) {
-                                settings.setContactColor(app.pkg, contactName, contactColor)                                contactName = ""
+                                settings.setContactColor(app.pkg, contactName, contactColor)
+                                contactName = ""
                                 rulesVersion++
                             }
                         },
