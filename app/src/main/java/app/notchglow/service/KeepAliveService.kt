@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.IBinder
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import app.notchglow.MainActivity
 import app.notchglow.R
@@ -27,7 +28,10 @@ class KeepAliveService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         runCatching { startForeground(NOTIFICATION_ID, buildNotification()) }
-            .onFailure { stopSelf(startId) }
+            .onFailure {
+                Log.e(TAG, "Unable to enter foreground state", it)
+                stopSelf(startId)
+            }
         return START_STICKY
     }
 
@@ -64,6 +68,7 @@ class KeepAliveService : Service() {
     }
 
     companion object {
+        private const val TAG = "NotchGlow"
         private const val CHANNEL_ID = "notchglow_background"
         private const val NOTIFICATION_ID = 4101
 
@@ -72,7 +77,7 @@ class KeepAliveService : Service() {
             runCatching {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(intent)
                 else context.startService(intent)
-            }
+            }.onFailure { Log.w(TAG, "Unable to start background monitor", it) }
         }
 
         fun stop(context: Context) {
