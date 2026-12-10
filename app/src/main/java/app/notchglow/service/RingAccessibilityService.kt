@@ -65,7 +65,6 @@ class RingAccessibilityService : AccessibilityService() {
                     manualCenterY = s.manualYDp * dm.density
                     manualRadiusPx = s.manualRadiusDp * dm.density
                 }
-                if (screenWasOff) setBackgroundColor(Color.BLACK)
             }
 
             val lp = WindowManager.LayoutParams(
