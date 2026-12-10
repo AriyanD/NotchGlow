@@ -163,7 +163,7 @@ fun MainScreen(settings: RingSettings) {
         manualRadius, blendSegments, colorRefresh
     ) {
         if (appResumed && a11yOk && selectedTab == MainTab.NOTCH_GLOW &&
-            settings.pixelArtMode == PixelArtMode.OFF) {
+            settings.pixelArtMode != PixelArtMode.ALONE) {
             repeat(12) {
                 val service = RingAccessibilityService.instance
                 if (service != null) {
