@@ -26,6 +26,7 @@ class RingView(context: Context) : View(context) {
     var segmentColors: List<Int> = emptyList()
     var nestedColors: List<Int> = emptyList()
     var showIcon: Boolean = true
+    var previewMode: Boolean = false
     var appIcon: Bitmap? = null
     var positionOffsetXPx: Float = 0f
     var positionOffsetYPx: Float = 0f
@@ -83,7 +84,7 @@ class RingView(context: Context) : View(context) {
     }
     fun stop() { animator?.cancel(); animator = null }
 
-    private fun envelope(progress: Float): Float =
+    private fun envelope(progress: Float): Float = if (previewMode) 1f else
         min(1f, min(progress / 0.1f, (1f - progress) / 0.2f)).coerceIn(0f, 1f)
 
     override fun onDraw(canvas: Canvas) {
@@ -95,7 +96,7 @@ class RingView(context: Context) : View(context) {
         for (ringIndex in 0 until count) {
             val radius = r + gapPx + thicknessPx / 2f + ringIndex * (thicknessPx + gapPx * 0.85f)
             oval.set(cx - radius, cy - radius, cx + radius, cy + radius)
-            val alpha = when (ringStyle) {
+            val alpha = if (previewMode) 1f else when (ringStyle) {
                 RingStyle.PULSE -> env * (0.25f + 0.75f * breath)
                 RingStyle.SOFT -> env * 0.72f
                 else -> env
@@ -121,7 +122,7 @@ class RingView(context: Context) : View(context) {
         for (i in 0 until segments) {
             val start = -90f + i * 360f / segments + gapAngle / 2f
             val sweep = when (ringStyle) {
-                RingStyle.SWEEP -> min(segmentSweep, segmentSweep * (0.12f + 0.88f * t))
+                RingStyle.SWEEP -> if (previewMode) segmentSweep else min(segmentSweep, segmentSweep * (0.12f + 0.88f * t))
                 else -> segmentSweep
             }
             val segmentColor = if (segmentColors.isNotEmpty()) segmentColors[i % segmentColors.size] else color
@@ -172,7 +173,7 @@ class RingView(context: Context) : View(context) {
         // itself would be invisible on displays where the camera hole has no pixels.
         val size = (thicknessPx * 4f).coerceIn(18f * resources.displayMetrics.density, 30f * resources.displayMetrics.density)
         val iconCx = cx
-        val iconCy = cy + r + gapPx + thicknessPx + size * 0.62f
+        val iconCy = cy + r + gapPx + thicknessPx + size * 1.45f
         val dst = RectF(iconCx - size / 2f, iconCy - size / 2f, iconCx + size / 2f, iconCy + size / 2f)
         paint.style = Paint.Style.FILL
         paint.clearShadowLayer()
