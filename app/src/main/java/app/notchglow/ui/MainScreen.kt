@@ -1275,7 +1275,7 @@ private fun CustomColorDialog(initialColor: Int, onDismiss: () -> Unit, onPick: 
 }
 
 @Composable
-private fun AppRow(app: AppInfo, color: Int?, enabled: Boolean, onClick: () -> Unit, compact: Boolean = false) {
+private fun AppRow(app: AppInfo, color: Int?, enabled: Boolean, compact: Boolean = false, onClick: () -> Unit) {
     val ctx = LocalContext.current
     val icon = remember(app.pkg) {
         runCatching { ctx.packageManager.getApplicationIcon(app.pkg).toBitmap(96, 96).asImageBitmap() }.getOrNull()
