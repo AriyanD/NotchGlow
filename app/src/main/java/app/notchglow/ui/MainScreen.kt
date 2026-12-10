@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -134,6 +135,8 @@ fun MainScreen(settings: RingSettings) {
     var dialogApp by remember { mutableStateOf<AppInfo?>(null) }
     var appSearchQuery by remember { mutableStateOf("") }
     var splitNotificationColors by remember { mutableStateOf(settings.splitNotificationColors) }
+    var permissionsExpanded by remember { mutableStateOf(settings.permissionsExpanded) }
+    var serviceHelpExpanded by remember { mutableStateOf(settings.serviceHelpExpanded) }
 
     val apps by produceState(emptyList<AppInfo>()) {
         value = withContext(Dispatchers.Default) { loadApps(ctx) }
@@ -165,7 +168,7 @@ fun MainScreen(settings: RingSettings) {
     Scaffold { padding ->
         LazyColumn(
             contentPadding = padding,
-            modifier = Modifier.padding(horizontal = 16.dp),
+            modifier = Modifier.padding(horizontal = 16.dp).imePadding(),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             item {
@@ -177,25 +180,35 @@ fun MainScreen(settings: RingSettings) {
             item {
                 Card(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text("Permissions and setup", style = MaterialTheme.typography.titleMedium)
+                        Row(
+                            Modifier.fillMaxWidth().clickable {
+                                permissionsExpanded = !permissionsExpanded
+                                settings.permissionsExpanded = permissionsExpanded
+                            },
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Permissions and setup", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                            Text(if (permissionsExpanded) "▾" else "▸", color = MaterialTheme.colorScheme.primary)
+                        }
+                        if (permissionsExpanded) {
                         Text(
                             "Complete the setup steps in order: allow restricted settings first on Android 13+ when installed from an APK, then grant Notification access and Accessibility. Xiaomi options help keep the service running in the background.",
                             style = MaterialTheme.typography.bodySmall
                         )
                         PermissionRow(
-                            "Allow restricted settings",
+                            "1. Allow restricted settings",
                             "Required on Android 13+ when NotchGlow is installed from an APK. Open App info, tap the three-dot menu in the top-right, choose Allow restricted settings, and confirm. Android hides this control in the App info menu; the app cannot enable it or reliably read its status itself. Do this before granting Notification access or Accessibility.",
                             "First step · Android 13+",
                             "Open app info"
                         ) { Permissions.openAppDetails(ctx) }
                         PermissionRow(
-                            "Notification access",
+                            "2. Notification access",
                             "Required. Lets NotchGlow identify the source app and, when available, the notification sender/title so you can assign contact-specific colors. Message body text is not stored. Android's notification-access permission can expose notification contents to the service. In the next screen, enable Allow notification access and confirm.",
                             if (notifOk) "Enabled" else "Required",
                             "Open settings"
                         ) { Permissions.openNotificationListenerSettings(ctx) }
                         PermissionRow(
-                            "Accessibility service",
+                            "3. Accessibility service",
                             "Required to draw the ring above other apps. NotchGlow does not inspect screen text, taps, or window content. In Settings, open Downloaded / Installed apps → NotchGlow → Use service → Allow.",
                             when {
                                 !a11yOk -> "Required"
@@ -214,7 +227,7 @@ fun MainScreen(settings: RingSettings) {
                             "Unrestricted battery use",
                             "Recommended for reliable background monitoring. Allow NotchGlow to ignore battery optimization, or set Battery usage to Unrestricted / No restrictions in App info.",
                             if (Permissions.isIgnoringBatteryOptimizations(ctx)) "Unrestricted" else "Recommended",
-                            if (Permissions.isIgnoringBatteryOptimizations(ctx)) "Battery settings" else "Allow"
+                            "Open settings"
                         ) { Permissions.openBatterySettings(ctx) }
                         PermissionRow(
                             "App permissions",
@@ -223,13 +236,24 @@ fun MainScreen(settings: RingSettings) {
                             "Open settings"
                         ) { Permissions.openXiaomiAppPermissions(ctx) }
                     }
+                    }
                 }
             }
             item {
                 val autoRecovery = remember(a11yOk, notifOk) { ServiceHealth.canWriteSecureSettings(ctx) }
                 Card(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Service keeps turning off?", style = MaterialTheme.typography.titleMedium)
+                        Row(
+                            Modifier.fillMaxWidth().clickable {
+                                serviceHelpExpanded = !serviceHelpExpanded
+                                settings.serviceHelpExpanded = serviceHelpExpanded
+                            },
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Service keeps turning off?", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                            Text(if (serviceHelpExpanded) "▾" else "▸", color = MaterialTheme.colorScheme.primary)
+                        }
+                        if (serviceHelpExpanded) {
                         Text(
                             "NotchGlow now uses an ongoing foreground notification while notification rings are enabled, so dismissing its app screen from Recents does not normally stop background monitoring. Also allow unrestricted battery use and Auto-start where your phone provides it. On Xiaomi / HyperOS, lock NotchGlow in Recents. On Samsung, add it to Never sleeping apps; on OPPO / Realme / vivo / Huawei, allow background and auto-launch.",
                             style = MaterialTheme.typography.bodySmall
@@ -240,6 +264,7 @@ fun MainScreen(settings: RingSettings) {
                             Text("Optional auto-recovery: connect the phone to a PC once and run", style = MaterialTheme.typography.labelLarge)
                             Text("adb shell pm grant app.notchglow android.permission.WRITE_SECURE_SETTINGS", style = MaterialTheme.typography.bodySmall)
                             Text("This extra permission is optional; the foreground notification and system-bound listeners do not require ADB.", style = MaterialTheme.typography.bodySmall)
+                        }
                         }
                     }
                 }
@@ -335,7 +360,7 @@ fun MainScreen(settings: RingSettings) {
                         }
                         Text("Visual effects", style = MaterialTheme.typography.titleSmall)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            listOf(RingStyle.LED, RingStyle.NEON, RingStyle.SOFT, RingStyle.TUNGSTEN, RingStyle.CRYSTAL).forEach { option ->
+                            listOf(RingStyle.LED, RingStyle.NEON, RingStyle.SOFT, RingStyle.TUNGSTEN, RingStyle.ELECTRIC, RingStyle.CRYSTAL).forEach { option ->
                                 FilterChip(selected = visualStyle == option, onClick = { visualStyle = option; settings.visualStyle = option },
                                     label = { Text(option.name.lowercase().replace('_', ' ').replaceFirstChar { it.uppercase() }) })
                             }
@@ -446,8 +471,6 @@ fun MainScreen(settings: RingSettings) {
                     Text("Default color for this app")
                     ColorPalette(color ?: 0) { color = it; settings.setAppColor(app.pkg, it) }
 
-                    Text("Multi-color for this app", style = MaterialTheme.typography.titleSmall)
-                    Text("When enabled, this app uses its own section count and colors instead of the global multi-color settings.", style = MaterialTheme.typography.bodySmall)
                     SwitchRow("Use app-specific multi-color sections", appMultiColorEnabled) {
                         appMultiColorEnabled = it
                         settings.setAppMultiColorEnabled(app.pkg, it)
@@ -478,8 +501,6 @@ fun MainScreen(settings: RingSettings) {
                         }
                     }
 
-                    Text("Nested rings for this app", style = MaterialTheme.typography.titleSmall)
-                    Text("When enabled, this app uses its own ring count and colors instead of the global nested-ring settings.", style = MaterialTheme.typography.bodySmall)
                     SwitchRow("Use app-specific nested rings", appNestedRingsEnabled) {
                         appNestedRingsEnabled = it
                         settings.setAppNestedRingsEnabled(app.pkg, it)
