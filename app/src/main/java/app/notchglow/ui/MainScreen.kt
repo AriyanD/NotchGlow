@@ -628,6 +628,8 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
     var blinkCycle by remember { mutableIntStateOf(settings.pixelArtBlinkCycleSeconds) }
     var compact by remember { mutableStateOf(settings.pixelArtCompact) }
     var selectedApp by remember { mutableStateOf(apps.firstOrNull()?.pkg.orEmpty()) }
+    var newContactName by remember { mutableStateOf("") }
+    var newContactDesignId by remember { mutableStateOf<String?>(settings.selectedPixelArtDesignId) }
     var assignmentRefresh by remember { mutableIntStateOf(0) }
 
     fun snapshot() {
@@ -909,10 +911,28 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
                                 assignmentRefresh++
                             }
                         }
-                    } else {
-                        Text("No saved contacts for this app yet. Add contact names in Notch Glow → app settings.",
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
+                    Text("Add or assign a contact", style = MaterialTheme.typography.titleSmall)
+                    OutlinedTextField(
+                        value = newContactName,
+                        onValueChange = { newContactName = it },
+                        label = { Text("Contact or sender name") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    PixelArtDesignDropdown("Pixel Art for this contact", designs, newContactDesignId) {
+                        newContactDesignId = it
+                    }
+                    Button(
+                        onClick = {
+                            if (newContactName.isNotBlank() && newContactDesignId != null) {
+                                settings.setContactPixelArtDesign(currentApp.pkg, newContactName, newContactDesignId)
+                                newContactName = ""
+                                assignmentRefresh++
+                            }
+                        },
+                        enabled = newContactName.isNotBlank() && newContactDesignId != null
+                    ) { Text("Save contact assignment") }
                 }
             }
         }
