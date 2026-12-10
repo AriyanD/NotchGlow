@@ -44,19 +44,20 @@ class RingSettings(context: Context) {
         prefs.getString("style", null)?.let { runCatching { RingStyle.valueOf(it) }.getOrNull() }
 
     private fun migrateVisualStyleNames() {
-        if (prefs.getBoolean("visual_style_names_migrated_v2", false)) return
+        if (prefs.getBoolean("visual_style_names_migrated_v3", false)) return
+        val alreadyMigratedV2 = prefs.getBoolean("visual_style_names_migrated_v2", false)
         val stored = prefs.getString("visual_style", null) ?: prefs.getString("style", null)
         val migrated = when (stored) {
-            "GLASS", "FROSTED_GLASS", "PRISM" -> RingStyle.NEON
             "CRYSTAL" -> RingStyle.ELECTRIC
-            "NEON" -> RingStyle.LED
-            "SOFT" -> RingStyle.SOFT
-            "LED" -> RingStyle.LED
+            "GLASS", "FROSTED_GLASS", "PRISM" -> if (!alreadyMigratedV2) RingStyle.NEON else null
+            "NEON" -> if (!alreadyMigratedV2) RingStyle.LED else null
+            "SOFT" -> if (!alreadyMigratedV2) RingStyle.SOFT else null
+            "LED" -> if (!alreadyMigratedV2) RingStyle.LED else null
             else -> null
         }
         prefs.edit().apply {
             if (migrated != null) putString("visual_style", migrated.name)
-            putBoolean("visual_style_names_migrated_v2", true)
+            putBoolean("visual_style_names_migrated_v3", true)
         }.apply()
     }
 
