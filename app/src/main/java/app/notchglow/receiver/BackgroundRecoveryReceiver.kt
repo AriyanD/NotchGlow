@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.util.Log
 import app.notchglow.data.RingSettings
+import app.notchglow.data.PixelArtMode
 import app.notchglow.service.KeepAliveService
 import app.notchglow.util.Permissions
 import app.notchglow.util.ServiceHealth
