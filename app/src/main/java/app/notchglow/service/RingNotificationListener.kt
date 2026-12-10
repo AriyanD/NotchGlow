@@ -72,13 +72,18 @@ class RingNotificationListener : NotificationListenerService() {
     @Suppress("DEPRECATION")
     private fun extractSenderName(notification: Notification): String? {
         val extras = notification.extras ?: return null
-        val messages = extras.getParcelableArray(Notification.EXTRA_MESSAGES)
+        val messages = runCatching {
+            extras.getParcelableArray(Notification.EXTRA_MESSAGES)
+        }.getOrNull()
         messages?.asSequence()
             ?.filterIsInstance<Bundle>()
             ?.mapNotNull { message ->
-                val person = message.getParcelable("sender_person") as? Person
-                person?.name?.toString()?.takeIf { it.isNotBlank() }
-                    ?: message.getCharSequence("sender")?.toString()?.takeIf { it.isNotBlank() }
+                val personName = runCatching {
+                    (message.getParcelable("sender_person") as? Person)?.name?.toString()
+                }.getOrNull()?.takeIf(String::isNotBlank)
+                personName ?: runCatching {
+                    message.getCharSequence("sender")?.toString()
+                }.getOrNull()?.takeIf(String::isNotBlank)
             }
             ?.lastOrNull()
             ?.let { return it.trim() }

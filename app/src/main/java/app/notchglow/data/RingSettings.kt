@@ -4,7 +4,6 @@ import android.content.Context
 import android.graphics.Color
 import android.util.Base64
 import app.notchglow.ring.RingStyle
-import java.text.Normalizer
 import java.util.Locale
 
 class RingSettings(context: Context) {
@@ -143,7 +142,7 @@ class RingSettings(context: Context) {
         if (color == null) {
             prefs.edit().apply {
                 remove(key)
-                legacyKeys.forEach(::remove)
+                legacyKeys.forEach { remove(it) }
             }.apply()
             existing?.let { names.remove(it) }
         } else {

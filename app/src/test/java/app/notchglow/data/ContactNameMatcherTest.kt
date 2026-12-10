@@ -1,6 +1,7 @@
 package app.notchglow.data
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Test
 
 class ContactNameMatcherTest {
@@ -30,8 +31,9 @@ class ContactNameMatcherTest {
 
     @Test
     fun keepsDistinctWordsDistinct() {
-        assertEquals(false,
-            ContactNameMatcher.normalize("Ann") == ContactNameMatcher.normalize("Annual")
+        assertNotEquals(
+            ContactNameMatcher.normalize("Ann"),
+            ContactNameMatcher.normalize("Annual")
         )
     }
 }
