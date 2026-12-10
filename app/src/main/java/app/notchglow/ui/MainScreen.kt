@@ -31,7 +31,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -655,11 +654,8 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
     var blinkCycle by remember { mutableIntStateOf(settings.pixelArtBlinkCycleSeconds) }
     var pixelBrightness by remember { mutableIntStateOf(settings.pixelArtAlwaysOnBrightnessPercent) }
     var compact by remember { mutableStateOf(settings.pixelArtCompact) }
-    var selectedApp by remember { mutableStateOf(apps.firstOrNull()?.pkg.orEmpty()) }
     var pixelAppSearch by remember { mutableStateOf("") }
     var dialogPixelApp by remember { mutableStateOf<AppInfo?>(null) }
-    var newContactName by remember { mutableStateOf("") }
-    var newContactDesignId by remember { mutableStateOf<String?>(settings.selectedPixelArtDesignId) }
     var assignmentRefresh by remember { mutableIntStateOf(0) }
     val pixelScrollState = rememberScrollState()
 
