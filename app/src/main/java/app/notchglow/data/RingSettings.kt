@@ -114,6 +114,49 @@ class RingSettings(context: Context) {
     fun isAppEnabled(pkg: String): Boolean = prefs.getBoolean("app_enabled_$pkg", true)
     fun setAppEnabled(pkg: String, enabled: Boolean) { prefs.edit().putBoolean("app_enabled_$pkg", enabled).apply() }
 
+    // Per-app appearance overrides are opt-in. When disabled, the app inherits
+    // the corresponding global multi-color or nested-ring configuration.
+    fun isAppMultiColorEnabled(pkg: String): Boolean =
+        prefs.getBoolean("app_multi_color_enabled_$pkg", false)
+    fun setAppMultiColorEnabled(pkg: String, enabled: Boolean) {
+        prefs.edit().putBoolean("app_multi_color_enabled_$pkg", enabled).apply()
+    }
+    fun appSegmentCount(pkg: String): Int =
+        prefs.getInt("app_segment_count_$pkg", segmentCount).coerceIn(1, 8)
+    fun setAppSegmentCount(pkg: String, count: Int) {
+        prefs.edit().putInt("app_segment_count_$pkg", count.coerceIn(1, 8)).apply()
+    }
+    fun appSegmentColor(pkg: String, index: Int): Int =
+        prefs.getInt("app_segment_color_${pkg}_$index", segmentColor(index))
+    fun setAppSegmentColor(pkg: String, index: Int, color: Int) {
+        prefs.edit().putInt("app_segment_color_${pkg}_$index", color).apply()
+    }
+    fun appBlendSegments(pkg: String): Boolean =
+        prefs.getBoolean("app_blend_segments_$pkg", blendSegments)
+    fun setAppBlendSegments(pkg: String, enabled: Boolean) {
+        prefs.edit().putBoolean("app_blend_segments_$pkg", enabled).apply()
+    }
+
+    fun isAppNestedRingsEnabled(pkg: String): Boolean =
+        prefs.getBoolean("app_nested_rings_enabled_$pkg", false)
+    fun setAppNestedRingsEnabled(pkg: String, enabled: Boolean) {
+        prefs.edit().putBoolean("app_nested_rings_enabled_$pkg", enabled).apply()
+    }
+    fun appNestedRingCount(pkg: String): Int =
+        prefs.getInt("app_nested_ring_count_$pkg", nestedRingCount).coerceIn(1, 4)
+    fun setAppNestedRingCount(pkg: String, count: Int) {
+        prefs.edit().putInt("app_nested_ring_count_$pkg", count.coerceIn(1, 4)).apply()
+    }
+    fun appNestedColor(pkg: String, index: Int): Int =
+        prefs.getInt("app_nested_color_${pkg}_$index", nestedColor(index))
+    fun setAppNestedColor(pkg: String, index: Int, color: Int) {
+        prefs.edit().putInt("app_nested_color_${pkg}_$index", color).apply()
+    }
+
+    fun hasAppAppearanceOverride(pkg: String): Boolean =
+        appColor(pkg) != null || isAppMultiColorEnabled(pkg) || isAppNestedRingsEnabled(pkg)
+
+
     private fun normalizeContact(name: String): String = ContactNameMatcher.normalize(name)
 
     private fun encodedContactName(name: String): String =
