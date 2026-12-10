@@ -41,6 +41,8 @@ class RingView(context: Context) : View(context) {
     var pixelArtRows: Int = 20
     var pixelArtColumns: Int = 9
     var pixelArtColors: List<Int> = emptyList()
+    var pixelArtCompact: Boolean = false
+    var pixelArtBlinkAlpha: Float = 1f
 
     private var cx = 0f
     private var cy = 0f
@@ -49,6 +51,7 @@ class RingView(context: Context) : View(context) {
     private var animator: ValueAnimator? = null
     private var blinkAnimator: ValueAnimator? = null
     private var blinkAlpha = 1f
+    private var pixelArtBlinkAnimator: ValueAnimator? = null
     private var persistentMode = false
     private val oval = RectF()
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
@@ -171,12 +174,35 @@ class RingView(context: Context) : View(context) {
         invalidate()
     }
 
+    fun startPixelArtBlink(cycleMs: Long) {
+        pixelArtBlinkAnimator?.cancel()
+        pixelArtBlinkAnimator = null
+        pixelArtBlinkAlpha = 1f
+        if (cycleMs > 0L) {
+            pixelArtBlinkAnimator = ValueAnimator.ofFloat(1f, 0f).apply {
+                duration = (cycleMs / 2L).coerceAtLeast(250L)
+                repeatMode = ValueAnimator.REVERSE
+                repeatCount = ValueAnimator.INFINITE
+                interpolator = LinearInterpolator()
+                addUpdateListener {
+                    pixelArtBlinkAlpha = it.animatedValue as Float
+                    invalidate()
+                }
+                start()
+            }
+        }
+        invalidate()
+    }
+
     fun stop() {
         animator?.cancel()
         animator = null
         blinkAnimator?.cancel()
         blinkAnimator = null
+        pixelArtBlinkAnimator?.cancel()
+        pixelArtBlinkAnimator = null
         blinkAlpha = 1f
+        pixelArtBlinkAlpha = 1f
         persistentMode = false
     }
 
@@ -210,7 +236,7 @@ class RingView(context: Context) : View(context) {
         if (r <= 0f && !pixelArtEnabled) return
         val env = envelope(t) * blinkAlpha
         val pulse = heartbeat(t)
-        if (pixelArtEnabled) drawPixelArt(canvas, env)
+        if (pixelArtEnabled) drawPixelArt(canvas, pixelArtBlinkAlpha)
         if (!showRingEffect) return
         if (visualStyle == RingStyle.ELECTRIC) {
             drawElectric(canvas, env * if (motionStyle == RingStyle.PULSE) pulse else 1f)
@@ -236,10 +262,12 @@ class RingView(context: Context) : View(context) {
         val columns = pixelArtColumns.coerceIn(3, 24)
         if (pixelArtColors.isEmpty()) return
         val dm = resources.displayMetrics
-        val gridHeight = min(height * 0.68f, width * 0.90f * rows / columns)
+        val sizeFactor = if (pixelArtCompact) 0.36f else 0.68f
+        val widthFactor = if (pixelArtCompact) 0.50f else 0.90f
+        val gridHeight = min(height * sizeFactor, width * widthFactor * rows / columns)
         val gridWidth = gridHeight * columns / rows
         val left = (width - gridWidth) / 2f
-        val top = max(height * 0.17f, cy + r + 18f * dm.density)
+        val top = if (pixelArtCompact) (height - gridHeight) / 2f else max(height * 0.17f, cy + r + 18f * dm.density)
         val cellWidth = gridWidth / columns
         val cellHeight = gridHeight / rows
         val gap = max(1.4f * dm.density, min(cellWidth, cellHeight) * 0.075f)
@@ -254,9 +282,7 @@ class RingView(context: Context) : View(context) {
                 val cell = RectF(x + gap, y + gap, x + cellWidth - gap, y + cellHeight - gap)
                 cellPaint.shader = null
                 cellPaint.style = Paint.Style.FILL
-                cellPaint.color = Color.rgb(9, 10, 13)
                 cellPaint.clearShadowLayer()
-                canvas.drawRoundRect(cell, radius, radius, cellPaint)
                 if (color != 0) {
                     val glow = RectF(cell).apply { inset(-gap * 0.55f, -gap * 0.55f) }
                     cellPaint.color = ColorUtils.setAlphaComponent(color, (alpha * 55f).toInt().coerceIn(0, 255))
