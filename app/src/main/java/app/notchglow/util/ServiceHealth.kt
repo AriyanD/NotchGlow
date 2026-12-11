@@ -8,6 +8,7 @@ import android.provider.Settings
 import android.service.notification.NotificationListenerService
 import android.util.Log
 import app.notchglow.data.RingSettings
+import app.notchglow.data.PixelArtMode
 import app.notchglow.service.RingAccessibilityService
 import app.notchglow.service.RingNotificationListener
 import app.notchglow.service.KeepAliveService
@@ -19,7 +20,8 @@ object ServiceHealth {
         ctx.checkSelfPermission(Manifest.permission.WRITE_SECURE_SETTINGS) == PackageManager.PERMISSION_GRANTED
 
     fun ensureAccessibilityEnabled(ctx: Context): Boolean {
-        if (!RingSettings(ctx).enabled || !canWriteSecureSettings(ctx)) return false
+        val settings = RingSettings(ctx)
+        if ((!settings.enabled && settings.pixelArtMode == PixelArtMode.OFF) || !canWriteSecureSettings(ctx)) return false
         return runCatching {
             val cr = ctx.contentResolver
             val component = ComponentName(ctx, RingAccessibilityService::class.java)
@@ -50,7 +52,7 @@ object ServiceHealth {
         val settings = RingSettings(ctx)
         ensureAccessibilityEnabled(ctx)
         requestListenerRebindIfNeeded(ctx)
-        if (settings.enabled &&
+        if ((settings.enabled || settings.pixelArtMode != PixelArtMode.OFF) &&
             Permissions.isAccessibilityEnabled(ctx) &&
             Permissions.isNotificationListenerEnabled(ctx)
         ) {

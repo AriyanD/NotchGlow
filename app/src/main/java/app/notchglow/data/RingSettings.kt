@@ -6,12 +6,215 @@ import android.util.Base64
 import app.notchglow.ring.RingStyle
 import java.util.Locale
 
+enum class PixelArtMode { WITH_RING, ALONE, OFF }
+
+data class PixelArtDesign(val id: String, val name: String, val rows: Int, val columns: Int, val colors: List<Int>)
+
 class RingSettings(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("notchglow", Context.MODE_PRIVATE)
+
+    init {
+        if (!prefs.getBoolean("pixel_art_default_ratio_migrated_v1", false)) {
+            val wasOldDefault = prefs.getInt("pixel_art_rows", 20) == 20 &&
+                prefs.getInt("pixel_art_columns", 9) == 9 &&
+                prefs.getString("pixel_art_designs", "").isNullOrEmpty()
+            prefs.edit().apply {
+                if (wasOldDefault) {
+                    putInt("pixel_art_rows", 16)
+                    putInt("pixel_art_columns", 9)
+                }
+                putBoolean("pixel_art_default_ratio_migrated_v1", true)
+            }.apply()
+        }
+        if (!prefs.getBoolean("pixel_art_default_ratio_migrated_v2", false)) {
+            val rows = prefs.getInt("pixel_art_rows", 16)
+            val columns = prefs.getInt("pixel_art_columns", 9)
+            val colors = prefs.getString("pixel_art_colors", "").orEmpty()
+            val untouchedPriorDefault = rows == 9 && columns == 16 &&
+                prefs.getString("pixel_art_designs", "").isNullOrEmpty() &&
+                (colors.isBlank() || colors.split(',').all { it.toIntOrNull() == 0 })
+            prefs.edit().apply {
+                if (untouchedPriorDefault) {
+                    putInt("pixel_art_rows", 16)
+                    putInt("pixel_art_columns", 9)
+                    putString("pixel_art_colors", List(16 * 9) { 0 }.joinToString(","))
+                }
+                putBoolean("pixel_art_default_ratio_migrated_v2", true)
+            }.apply()
+        }
+    }
 
     var enabled: Boolean
         get() = prefs.getBoolean("enabled", true)
         set(v) { prefs.edit().putBoolean("enabled", v).apply() }
+
+    var permissionsExpanded: Boolean
+        get() = prefs.getBoolean("permissions_panel_expanded", true)
+        set(v) { prefs.edit().putBoolean("permissions_panel_expanded", v).apply() }
+    var serviceHelpExpanded: Boolean
+        get() = prefs.getBoolean("service_help_panel_expanded", true)
+        set(v) { prefs.edit().putBoolean("service_help_panel_expanded", v).apply() }
+
+    var pixelArtMode: PixelArtMode
+        get() = prefs.getString("pixel_art_mode", PixelArtMode.OFF.name)
+            ?.let { runCatching { PixelArtMode.valueOf(it) }.getOrNull() } ?: PixelArtMode.OFF
+        set(v) { prefs.edit().putString("pixel_art_mode", v.name).apply() }
+    var pixelArtRows: Int
+        get() = prefs.getInt("pixel_art_rows", 16).coerceIn(3, 60)
+        set(v) { prefs.edit().putInt("pixel_art_rows", v.coerceIn(3, 60)).apply() }
+    var pixelArtColumns: Int
+        get() = prefs.getInt("pixel_art_columns", 9).coerceIn(3, 60)
+        set(v) { prefs.edit().putInt("pixel_art_columns", v.coerceIn(3, 60)).apply() }
+    var pixelArtSelectedColor: Int
+        get() = prefs.getInt("pixel_art_selected_color", Color.CYAN)
+        set(v) { prefs.edit().putInt("pixel_art_selected_color", v).apply() }
+
+    fun pixelArtColors(): List<Int> {
+        val count = pixelArtRows * pixelArtColumns
+        val stored = prefs.getString("pixel_art_colors", "").orEmpty()
+            .split(',').mapNotNull { it.toIntOrNull() }
+        return List(count) { index -> stored.getOrNull(index) ?: 0 }
+    }
+    fun setPixelArtColors(colors: List<Int>) {
+        val normalized = List(pixelArtRows * pixelArtColumns) { colors.getOrElse(it) { 0 } }
+        prefs.edit().putString("pixel_art_colors", normalized.joinToString(",")).apply()
+    }
+    fun setPixelArtCell(index: Int, color: Int) {
+        val colors = pixelArtColors().toMutableList()
+        if (index !in colors.indices) return
+        colors[index] = color
+        setPixelArtColors(colors)
+    }
+    fun resizePixelArtGrid(rows: Int, columns: Int) {
+        val oldRows = pixelArtRows
+        val oldColumns = pixelArtColumns
+        val oldColors = pixelArtColors()
+        val newRows = rows.coerceIn(3, 60)
+        val newColumns = columns.coerceIn(3, 60)
+        val resized = MutableList(newRows * newColumns) { 0 }
+        for (row in 0 until minOf(oldRows, newRows)) {
+            for (column in 0 until minOf(oldColumns, newColumns)) {
+                resized[row * newColumns + column] = oldColors.getOrElse(row * oldColumns + column) { 0 }
+            }
+        }
+        prefs.edit().putInt("pixel_art_rows", newRows).putInt("pixel_art_columns", newColumns)
+            .putString("pixel_art_colors", resized.joinToString(",")).apply()
+    }
+
+    var pixelArtDurationMs: Int
+        get() = prefs.getInt("pixel_art_duration_ms", 4000).coerceIn(1000, 30000)
+        set(v) { prefs.edit().putInt("pixel_art_duration_ms", v.coerceIn(1000, 30000)).apply() }
+    var pixelArtKeepUntilUnlock: Boolean
+        get() = prefs.getBoolean("pixel_art_keep_until_unlock", false)
+        set(v) { prefs.edit().putBoolean("pixel_art_keep_until_unlock", v).apply() }
+    var pixelArtBlink: Boolean
+        get() = prefs.getBoolean("pixel_art_blink", false)
+        set(v) { prefs.edit().putBoolean("pixel_art_blink", v).apply() }
+    var pixelArtBlinkCycleSeconds: Int
+        get() = prefs.getInt("pixel_art_blink_cycle_seconds", 2).coerceIn(1, 10)
+        set(v) { prefs.edit().putInt("pixel_art_blink_cycle_seconds", v.coerceIn(1, 10)).apply() }
+    var pixelArtAlwaysOnBrightnessPercent: Int
+        get() = prefs.getInt("pixel_art_always_on_brightness_percent", 5).coerceIn(1, 30)
+        set(v) { prefs.edit().putInt("pixel_art_always_on_brightness_percent", v.coerceIn(1, 30)).apply() }
+    var pixelArtCompact: Boolean
+        get() = prefs.getBoolean("pixel_art_compact", false)
+        set(v) { prefs.edit().putBoolean("pixel_art_compact", v).apply() }
+    var selectedPixelArtDesignId: String?
+        get() = prefs.getString("pixel_art_selected_design", null)
+        set(v) { prefs.edit().putString("pixel_art_selected_design", v).apply() }
+
+    private fun encodeText(value: String): String =
+        Base64.encodeToString(value.toByteArray(Charsets.UTF_8), Base64.NO_WRAP or Base64.URL_SAFE)
+    private fun decodeText(value: String): String =
+        runCatching { String(Base64.decode(value, Base64.NO_WRAP or Base64.URL_SAFE), Charsets.UTF_8) }.getOrDefault("")
+
+    fun pixelArtDesigns(): List<PixelArtDesign> =
+        prefs.getString("pixel_art_designs", "").orEmpty().split(';').mapNotNull { item ->
+            val parts = item.split('~', limit = 5)
+            if (parts.size != 5) return@mapNotNull null
+            val rows = parts[2].toIntOrNull()?.coerceIn(3, 60) ?: return@mapNotNull null
+            val columns = parts[3].toIntOrNull()?.coerceIn(3, 60) ?: return@mapNotNull null
+            val colors = parts[4].split(',').mapNotNull { it.toIntOrNull() }
+            PixelArtDesign(parts[0], decodeText(parts[1]), rows, columns,
+                List(rows * columns) { colors.getOrElse(it) { 0 } })
+        }
+
+    private fun persistPixelArtDesigns(designs: List<PixelArtDesign>) {
+        val encoded = designs.joinToString(";") { design ->
+            listOf(design.id, encodeText(design.name), design.rows.toString(), design.columns.toString(),
+                design.colors.take(design.rows * design.columns).joinToString(",")).joinToString("~")
+        }
+        prefs.edit().putString("pixel_art_designs", encoded).apply()
+    }
+
+    fun savePixelArtDesign(name: String, rows: Int, columns: Int, colors: List<Int>, existingId: String? = null): String {
+        // App/contact assignments point to this ID. Editing a gallery item updates the same
+        // record in place so every assignment continues following the edited artwork.
+        val id = existingId ?: System.currentTimeMillis().toString()
+        val safeRows = rows.coerceIn(3, 60)
+        val safeColumns = columns.coerceIn(3, 60)
+        val design = PixelArtDesign(id, name.trim().ifBlank { "Design" }, safeRows, safeColumns,
+            List(safeRows * safeColumns) { colors.getOrElse(it) { 0 } })
+        val all = pixelArtDesigns().toMutableList()
+        val index = all.indexOfFirst { it.id == id }
+        if (index >= 0) all[index] = design else all.add(0, design)
+        persistPixelArtDesigns(all)
+        selectedPixelArtDesignId = id
+        return id
+    }
+
+    fun deletePixelArtDesign(id: String) {
+        persistPixelArtDesigns(pixelArtDesigns().filterNot { it.id == id })
+        if (selectedPixelArtDesignId == id) selectedPixelArtDesignId = null
+        prefs.all.keys.filter { it.startsWith("pixel_app_design_") || it.startsWith("pixel_contact_design_") }
+            .forEach { key -> if (prefs.getString(key, null) == id) prefs.edit().remove(key).apply() }
+    }
+
+    fun pixelArtDesign(id: String?): PixelArtDesign? =
+        id?.let { key -> pixelArtDesigns().firstOrNull { it.id == key } }
+
+    fun appPixelArtDesign(pkg: String): String? = prefs.getString("pixel_app_design_$pkg", null)
+    fun setAppPixelArtDesign(pkg: String, id: String?) {
+        prefs.edit().apply { if (id == null) remove("pixel_app_design_$pkg") else putString("pixel_app_design_$pkg", id) }.apply()
+    }
+    fun isAppPixelArtEnabled(pkg: String): Boolean = prefs.getBoolean("pixel_app_enabled_$pkg", true)
+    fun setAppPixelArtEnabled(pkg: String, enabled: Boolean) {
+        prefs.edit().putBoolean("pixel_app_enabled_$pkg", enabled).apply()
+    }
+    private fun pixelContactEnabledKey(pkg: String, sender: String) =
+        "pixel_contact_enabled_${pkg}_${encodeText(normalizeContact(sender))}"
+    fun isContactPixelArtEnabled(pkg: String, sender: String): Boolean =
+        prefs.getBoolean(pixelContactEnabledKey(pkg, sender), true)
+    fun setContactPixelArtEnabled(pkg: String, sender: String, enabled: Boolean) {
+        val displayName = sender.trim()
+        if (displayName.isNotBlank()) prefs.edit().putBoolean(pixelContactEnabledKey(pkg, displayName), enabled).apply()
+    }
+    private fun pixelContactKey(pkg: String, sender: String) =
+        "pixel_contact_design_${pkg}_${encodeText(normalizeContact(sender))}"
+    fun contactPixelArtDesign(pkg: String, sender: String): String? =
+        prefs.getString(pixelContactKey(pkg, sender), null)
+    fun setContactPixelArtDesign(pkg: String, sender: String, id: String?) {
+        val displayName = sender.trim()
+        if (displayName.isBlank()) return
+        val key = pixelContactKey(pkg, displayName)
+        prefs.edit().apply { if (id == null) remove(key) else putString(key, id) }.apply()
+        val names = prefs.getStringSet(contactNamesKey(pkg), emptySet()).orEmpty().toMutableSet()
+        if (names.none { normalizeContact(it) == normalizeContact(displayName) }) {
+            names.add(displayName)
+            prefs.edit().putStringSet(contactNamesKey(pkg), names).apply()
+        }
+    }
+    fun resolvePixelArtDesign(pkg: String?, sender: String?): PixelArtDesign? {
+        if (pkg != null && !isAppPixelArtEnabled(pkg)) return null
+        if (pkg != null && !sender.isNullOrBlank()) {
+            if (!isContactPixelArtEnabled(pkg, sender)) return null
+            val contactId = contactPixelArtDesign(pkg, sender)
+            if (contactId != null) return pixelArtDesign(contactId)
+        }
+        val appId = pkg?.let(::appPixelArtDesign)
+        return pixelArtDesign(appId ?: selectedPixelArtDesignId)
+    }
+
     var durationMs: Int
         get() = prefs.getInt("duration_ms", 3000)
         set(v) { prefs.edit().putInt("duration_ms", v).apply() }
@@ -36,6 +239,24 @@ class RingSettings(context: Context) {
     private fun legacyStyle(): RingStyle? =
         prefs.getString("style", null)?.let { runCatching { RingStyle.valueOf(it) }.getOrNull() }
 
+    private fun migrateVisualStyleNames() {
+        if (prefs.getBoolean("visual_style_names_migrated_v3", false)) return
+        val alreadyMigratedV2 = prefs.getBoolean("visual_style_names_migrated_v2", false)
+        val stored = prefs.getString("visual_style", null) ?: prefs.getString("style", null)
+        val migrated = when (stored) {
+            "CRYSTAL" -> RingStyle.ELECTRIC
+            "GLASS", "FROSTED_GLASS", "PRISM" -> if (!alreadyMigratedV2) RingStyle.NEON else null
+            "NEON" -> if (!alreadyMigratedV2) RingStyle.LED else null
+            "SOFT" -> if (!alreadyMigratedV2) RingStyle.SOFT else null
+            "LED" -> if (!alreadyMigratedV2) RingStyle.LED else null
+            else -> null
+        }
+        prefs.edit().apply {
+            if (migrated != null) putString("visual_style", migrated.name)
+            putBoolean("visual_style_names_migrated_v3", true)
+        }.apply()
+    }
+
     var motionStyle: RingStyle
         get() = prefs.getString("motion_style", null)?.let { runCatching { RingStyle.valueOf(it) }.getOrNull() }
             ?.takeIf { it in setOf(RingStyle.SOLID, RingStyle.PULSE, RingStyle.SWEEP) }
@@ -47,13 +268,16 @@ class RingSettings(context: Context) {
         }
 
     var visualStyle: RingStyle
-        get() = prefs.getString("visual_style", null)?.let { runCatching { RingStyle.valueOf(it) }.getOrNull() }
-            ?.takeIf { it in setOf(RingStyle.NEON, RingStyle.SOFT, RingStyle.GLASS, RingStyle.FROSTED_GLASS, RingStyle.PRISM) }
-            ?: legacyStyle()?.takeIf { it in setOf(RingStyle.NEON, RingStyle.SOFT, RingStyle.GLASS, RingStyle.FROSTED_GLASS, RingStyle.PRISM) }
-            ?: RingStyle.GLASS
+        get() {
+            migrateVisualStyleNames()
+            return prefs.getString("visual_style", null)
+                ?.let { runCatching { RingStyle.valueOf(it) }.getOrNull() }
+                ?.takeIf { it in RingStyle.visualStyles }
+                ?: RingStyle.NEON
+        }
         set(v) {
-            require(v in setOf(RingStyle.NEON, RingStyle.SOFT, RingStyle.GLASS, RingStyle.FROSTED_GLASS, RingStyle.PRISM))
-            prefs.edit().putString("visual_style", v.name).apply()
+            require(v in RingStyle.visualStyles)
+            prefs.edit().putString("visual_style", v.name).putBoolean("visual_style_names_migrated_v3", true).apply()
         }
     var defaultColor: Int
         get() = prefs.getInt("default_color", Color.parseColor("#00E5FF"))
@@ -113,6 +337,68 @@ class RingSettings(context: Context) {
     }
     fun isAppEnabled(pkg: String): Boolean = prefs.getBoolean("app_enabled_$pkg", true)
     fun setAppEnabled(pkg: String, enabled: Boolean) { prefs.edit().putBoolean("app_enabled_$pkg", enabled).apply() }
+
+    // Per-app appearance overrides are opt-in. When disabled, the app inherits
+    // the corresponding global multi-color or nested-ring configuration.
+    fun isAppMultiColorEnabled(pkg: String): Boolean =
+        prefs.getBoolean("app_multi_color_enabled_$pkg", false)
+    fun setAppMultiColorEnabled(pkg: String, enabled: Boolean) {
+        prefs.edit().apply {
+            putBoolean("app_multi_color_enabled_$pkg", enabled)
+            if (enabled) {
+                if (!prefs.contains("app_segment_count_$pkg")) putInt("app_segment_count_$pkg", segmentCount)
+                if (!prefs.contains("app_blend_segments_$pkg")) putBoolean("app_blend_segments_$pkg", blendSegments)
+                for (index in 0 until 8) {
+                    val key = "app_segment_color_${pkg}_$index"
+                    if (!prefs.contains(key)) putInt(key, segmentColor(index))
+                }
+            }
+        }.apply()
+    }
+    fun appSegmentCount(pkg: String): Int =
+        prefs.getInt("app_segment_count_$pkg", segmentCount).coerceIn(1, 8)
+    fun setAppSegmentCount(pkg: String, count: Int) {
+        prefs.edit().putInt("app_segment_count_$pkg", count.coerceIn(1, 8)).apply()
+    }
+    fun appSegmentColor(pkg: String, index: Int): Int =
+        prefs.getInt("app_segment_color_${pkg}_$index", segmentColor(index))
+    fun setAppSegmentColor(pkg: String, index: Int, color: Int) {
+        prefs.edit().putInt("app_segment_color_${pkg}_$index", color).apply()
+    }
+    fun appBlendSegments(pkg: String): Boolean =
+        prefs.getBoolean("app_blend_segments_$pkg", blendSegments)
+    fun setAppBlendSegments(pkg: String, enabled: Boolean) {
+        prefs.edit().putBoolean("app_blend_segments_$pkg", enabled).apply()
+    }
+
+    fun isAppNestedRingsEnabled(pkg: String): Boolean =
+        prefs.getBoolean("app_nested_rings_enabled_$pkg", false)
+    fun setAppNestedRingsEnabled(pkg: String, enabled: Boolean) {
+        prefs.edit().apply {
+            putBoolean("app_nested_rings_enabled_$pkg", enabled)
+            if (enabled) {
+                if (!prefs.contains("app_nested_ring_count_$pkg")) putInt("app_nested_ring_count_$pkg", nestedRingCount)
+                for (index in 0 until 4) {
+                    val key = "app_nested_color_${pkg}_$index"
+                    if (!prefs.contains(key)) putInt(key, nestedColor(index))
+                }
+            }
+        }.apply()
+    }
+    fun appNestedRingCount(pkg: String): Int =
+        prefs.getInt("app_nested_ring_count_$pkg", nestedRingCount).coerceIn(1, 4)
+    fun setAppNestedRingCount(pkg: String, count: Int) {
+        prefs.edit().putInt("app_nested_ring_count_$pkg", count.coerceIn(1, 4)).apply()
+    }
+    fun appNestedColor(pkg: String, index: Int): Int =
+        prefs.getInt("app_nested_color_${pkg}_$index", nestedColor(index))
+    fun setAppNestedColor(pkg: String, index: Int, color: Int) {
+        prefs.edit().putInt("app_nested_color_${pkg}_$index", color).apply()
+    }
+
+    fun hasAppAppearanceOverride(pkg: String): Boolean =
+        appColor(pkg) != null || isAppMultiColorEnabled(pkg) || isAppNestedRingsEnabled(pkg)
+
 
     private fun normalizeContact(name: String): String = ContactNameMatcher.normalize(name)
 

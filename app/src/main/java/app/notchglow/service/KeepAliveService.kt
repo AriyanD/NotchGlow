@@ -60,7 +60,7 @@ class KeepAliveService : Service() {
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_launcher)
             .setContentTitle("NotchGlow is active")
-            .setContentText("Watching for notifications while the screen is locked")
+            .setContentText("Watching for lock-screen notification effects")
             .setContentIntent(openApp)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setPriority(NotificationCompat.PRIORITY_LOW)

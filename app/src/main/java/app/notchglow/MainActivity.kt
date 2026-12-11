@@ -6,9 +6,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
+import androidx.compose.material3.Surface
 import app.notchglow.data.RingSettings
 import app.notchglow.ui.MainScreen
 import app.notchglow.util.ServiceHealth
@@ -19,8 +18,20 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         val settings = RingSettings(this)
         setContent {
-            MaterialTheme(colorScheme = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()) {
-                Surface { MainScreen(settings) }
+            MaterialTheme(colorScheme = darkColorScheme(
+                primary = androidx.compose.ui.graphics.Color(0xFF6F9B84),
+                onPrimary = androidx.compose.ui.graphics.Color(0xFF08110C),
+                secondary = androidx.compose.ui.graphics.Color(0xFF425951),
+                onSecondary = androidx.compose.ui.graphics.Color(0xFFF2F5F3),
+                background = androidx.compose.ui.graphics.Color(0xFF121516),
+                onBackground = androidx.compose.ui.graphics.Color(0xFFF2F2F2),
+                surface = androidx.compose.ui.graphics.Color(0xFF1A1E20),
+                onSurface = androidx.compose.ui.graphics.Color(0xFFF2F2F2),
+                surfaceVariant = androidx.compose.ui.graphics.Color(0xFF292F2D),
+                onSurfaceVariant = androidx.compose.ui.graphics.Color(0xFFC0C9C4),
+                outline = androidx.compose.ui.graphics.Color(0xFF46524C)
+            )) {
+                Surface(color = androidx.compose.ui.graphics.Color(0xFF121516)) { MainScreen(settings) }
             }
         }
     }

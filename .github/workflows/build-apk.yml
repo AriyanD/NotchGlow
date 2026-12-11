@@ -5,6 +5,11 @@ on:
     branches:
       - feature/persistent-screen-and-multi-notification-colors
       - feature/black-screen-user-brightness
+      - NEW1
+      - New2
+      - New3
+      - New4
+      - main
   workflow_dispatch:
 
 permissions:
@@ -34,27 +39,26 @@ jobs:
           fi
           mkdir -p "$HOME/.android"
           if [ ! -f "$HOME/.android/debug.keystore" ]; then
-            keytool -genkeypair -noprompt -v \
-              -keystore "$HOME/.android/debug.keystore" \
-              -storepass android \
-              -alias androiddebugkey \
-              -keypass android \
-              -dname "CN=Android Debug,O=Android,C=US" \
-              -keyalg RSA -keysize 2048 -validity 10000
+            keytool -genkeypair -noprompt -v -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey -keypass android -dname "CN=Android Debug,O=Android,C=US" -keyalg RSA -keysize 2048 -validity 10000
           fi
       - name: Run unit tests and build debug + release APKs
         run: gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease
+      - name: Give APK files clear download names
+        run: |
+          mkdir -p dist
+          cp app/build/outputs/apk/debug/*.apk dist/NotchGlow-debug.apk
+          cp app/build/outputs/apk/release/*.apk dist/NotchGlow-release.apk
       - name: Upload debug APK separately
         uses: actions/upload-artifact@v4
         with:
           name: NotchGlow-debug
-          path: app/build/outputs/apk/debug/*.apk
+          path: dist/NotchGlow-debug.apk
           if-no-files-found: error
           retention-days: 14
       - name: Upload release APK separately
         uses: actions/upload-artifact@v4
         with:
           name: NotchGlow-release
-          path: app/build/outputs/apk/release/*.apk
+          path: dist/NotchGlow-release.apk
           if-no-files-found: error
           retention-days: 14

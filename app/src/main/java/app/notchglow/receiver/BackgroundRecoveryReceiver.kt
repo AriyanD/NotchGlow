@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.util.Log
 import app.notchglow.data.RingSettings
+import app.notchglow.data.PixelArtMode
 import app.notchglow.service.KeepAliveService
 import app.notchglow.util.Permissions
 import app.notchglow.util.ServiceHealth
@@ -20,7 +21,8 @@ class BackgroundRecoveryReceiver : BroadcastReceiver() {
             action != Intent.ACTION_MY_PACKAGE_REPLACED &&
             action != Intent.ACTION_USER_UNLOCKED
         ) return
-        if (!RingSettings(context).enabled) return
+        val settings = RingSettings(context)
+        if (!settings.enabled && settings.pixelArtMode == PixelArtMode.OFF) return
 
         runCatching {
             ServiceHealth.ensureAccessibilityEnabled(context)

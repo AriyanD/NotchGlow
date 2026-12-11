@@ -1,69 +1,112 @@
 # NotchGlow
 
-A notification "LED" for punch-hole / notch phones (primarily **Xiaomi / HyperOS / MIUI**).
-Instead of waking the whole screen, a colored ring lights up **around the front camera cutout**.
-The color can be set **per app**.
+NotchGlow is a notification-light app for Android phones with a punch-hole or display notch. It draws a configurable glowing ring around the front-camera cutout when a notification arrives while the display is off. It is designed with Xiaomi, HyperOS and MIUI devices in mind, but may work on other Android devices whose cutout and lock-screen behavior are compatible.
 
-> Status: early scaffold (v0.1). Untested on real devices yet — expect rough edges.
+**Current release:** 1.0.0  
+**Android requirement:** Android 10 (API 29) or newer  
+**Application ID:** `app.notchglow`
+
+> NotchGlow relies on Android notification access and an Accessibility overlay service. The Accessibility service is used as the overlay host; it does not inspect screen content. Notification access is required to detect incoming notifications and apply your rules.
+
+## Features
+
+- Notification ring around the camera cutout, rather than a conventional full-screen notification light.
+- Per-app color rules, with a default color for apps without a custom rule.
+- Multiple visual styles, including LED, Neon, Soft, Tungsten, Electric, Crystal, Frosted and Liquid.
+- Motion effects such as pulse and sweep, with appearance and motion settings that can be combined.
+- Fine control over ring size, thickness, spacing, position and other appearance settings.
+- Per-app appearance and ring configuration, including multi-color and nested-ring options where supported.
+- Pixel Art editor for creating and applying small illuminated pixel designs.
+- Preview and test actions to check the appearance before relying on live notifications.
+- Background recovery support to help restore notification monitoring after device restarts or app updates.
+
+The exact appearance and availability of some effects depend on the phone's display cutout, Android version and device manufacturer's system modifications.
 
 ## How it works
 
-```
-NotificationListenerService ──► resolves color (per-app rule → notification accent → default)
-            │
-            ▼
-AccessibilityService (overlay host) ──► RingView (TYPE_ACCESSIBILITY_OVERLAY)
-            │                              • reads DisplayCutout bounds (or manual calibration)
-            │                              • animates a ring: pulse / sweep / solid
-            └─ screen off? → wake lock + black background ⇒ on AMOLED only the ring emits light
-```
+1. Android's Notification Listener receives notification events.
+2. NotchGlow resolves the ring configuration using the app-specific rule and the configured defaults.
+3. The overlay service positions a custom view around the display cutout and renders the selected colors and effects.
+4. When a notification arrives while the display is off, NotchGlow may wake the display with a black overlay so the ring can be visible.
 
-| Part | File |
-|---|---|
-| Receives notifications, picks color | `service/RingNotificationListener.kt` |
-| Shows/hides the overlay, wakes screen | `service/RingAccessibilityService.kt` |
-| Ring drawing + cutout detection | `ring/RingView.kt` |
-| Settings & per-app rules | `data/RingSettings.kt` |
-| Settings UI (Compose) | `ui/MainScreen.kt` |
-| Permission + Xiaomi settings shortcuts | `util/Permissions.kt` |
+## Installation
 
-## Build
+1. Download the latest **NotchGlow-<version>.apk** from the [GitHub Releases](https://github.com/AriyanD/NotchGlow/releases) page.
+2. Open the downloaded APK on your phone and approve installation from that source if Android asks.
+3. Launch NotchGlow and follow the in-app setup guide.
+4. Grant **Notification access** and enable the **NotchGlow Accessibility service**.
+5. On Xiaomi/HyperOS/MIUI, allow Autostart, set battery usage to **No restrictions**, and permit background pop-ups / lock-screen display when those options are available on your software version.
+6. Use the in-app preview or test action to check the ring position and appearance.
 
-Open the folder in Android Studio (Ladybug or newer), or:
+Only install APKs from this repository's official Releases page. A GitHub Actions artifact is a temporary build for testing and is not the recommended public download.
+
+## Important device settings
+
+Android manufacturers apply different background restrictions. If notifications stop appearing after some time, review the following settings:
+
+- **Notification access:** must remain enabled for NotchGlow.
+- **Accessibility:** keep the NotchGlow service enabled; it hosts the overlay.
+- **Battery:** disable aggressive battery restrictions for NotchGlow if the device offers that option.
+- **Autostart:** enable it on Xiaomi/HyperOS/MIUI devices when available.
+- **Background pop-ups / lock screen:** allow these permissions if your ROM requires them for overlays.
+
+Menu names vary by Android and HyperOS/MIUI version. Do not disable system security protections globally.
+
+## Display and compatibility notes
+
+- The black-background technique is most effective on **AMOLED/OLED** displays. On LCD screens, the backlight may illuminate the entire panel, so the effect will not look like a small isolated LED.
+- Android does not allow an ordinary overlay to draw on a fully sleeping display. NotchGlow therefore uses a controlled screen-wake/black-overlay approach. Whether it appears above the lock screen depends on the device and ROM.
+- Cutout geometry and camera placement differ between phones. Automatic cutout detection may need manual adjustment on some devices or when a manufacturer changes the cutout presentation.
+- Some manufacturers may stop background services despite the recommended settings. Behavior must be validated on the actual device.
+- NotchGlow requires Android 10 or later (API 29+).
+
+## Build from source
+
+Requirements: Android Studio with a compatible Android SDK, JDK 17, and Gradle 8.11.1 (the version used by repository workflows).
 
 ```bash
-gradle wrapper --gradle-version 8.11.1   # once, generates ./gradlew
-./gradlew assembleDebug
+./gradlew :app:testDebugUnitTest
+./gradlew :app:assembleDebug
 ```
 
-CI (`.github/workflows/build.yml`) builds a debug APK on every push.
+On Windows, use `gradlew.bat` instead of `./gradlew`.
 
-## Setup on the phone
+The GitHub Actions build workflow also creates debug and release-variant APKs for CI validation. These are test artifacts, not the official public release.
 
-1. Install the APK, open NotchGlow.
-2. Enable **Notification access** and the **Accessibility service** (used only to host the overlay; it reads nothing).
-3. Xiaomi: allow **Autostart**, set battery to **No restrictions**, and in app permissions allow **"Display pop-up windows while running in the background"** / **"Show on lock screen"**.
-4. Use **Test now** and **Test in 5 s** (then lock the screen) to try it.
+## Official release and signing
 
-## Known limitations / open questions
+Public releases are created from version tags such as `v1.0.0`. The release workflow verifies the persistent signing secrets, signs the APK with the project's dedicated release keystore, runs unit tests, builds the release APK, and attaches a versioned file such as **NotchGlow-v1.0.0.apk** to the GitHub Release.
 
-- **Black-background trick only works well on AMOLED.** On LCD phones the backlight will light the whole panel.
-- **Screen-off behavior is the hard part.** An overlay window can't draw on a sleeping display, so we wake the screen with a black overlay. Whether the overlay is visible *above the lock screen* varies by OS version/ROM — needs on-device testing. Alternatives to explore: a `showWhenLocked` + `turnScreenOn` Activity, full-screen-intent notification, AOD integration.
-- Cutout detection relies on `DisplayCutout`; some Xiaomi ROMs with "hide cutout" enabled report odd bounds → use manual calibration (settings exist in `RingSettings`, UI still TODO).
-- Not Play-Store friendly (AccessibilityService used for a non-accessibility purpose). Target: GitHub releases / F-Droid.
+Required repository Actions secrets:
 
-## Roadmap
+- `RELEASE_KEYSTORE_BASE64`
+- `RELEASE_KEYSTORE_PASSWORD`
+- `RELEASE_KEY_ALIAS`
+- `RELEASE_KEY_PASSWORD`
 
-- [ ] Manual calibration screen (drag/resize ring over the cutout)
-- [ ] Hex color picker, per-contact / per-channel / per-keyword rules
-- [ ] Respect Do Not Disturb, quiet hours, importance level
-- [ ] Persian (fa) translation + RTL polish
-- [ ] Lock-screen / AOD strategy experiments (see above)
-- [ ] Landscape support, multiple/odd cutout shapes
-- [ ] Ring brightness control, more animations
-- [ ] Unit tests for color resolution; instrumented tests for overlay
-- [ ] Migrate settings to DataStore; export/import settings
+Keep the keystore and its passwords private. Never commit them to the repository or use a temporary/debug key for a public release. Keep a secure backup of the release keystore: future updates must be signed with the same key to install as updates over an existing release.
+
+## Troubleshooting
+
+- **No ring appears:** confirm Notification access and Accessibility are enabled, then run the in-app test.
+- **Works in preview but not for notifications:** check notification access, app-specific notification rules and battery restrictions.
+- **Stops after reboot:** enable Autostart where available and check that Android has not disabled the Accessibility service.
+- **Ring is misplaced:** check the device's cutout settings and adjust the ring position/size controls.
+- **Whole screen glows:** this is a limitation of LCD backlights; AMOLED/OLED is recommended.
+- **APK cannot be installed:** download the APK again from the official Releases page and allow installation from the app used to open it. Do not permanently disable Play Protect or other security features.
+
+## Project structure
+
+| Path | Purpose |
+| --- | --- |
+| `app/src/main/java/app/notchglow/service/RingNotificationListener.kt` | Receives notification events and resolves notification colors |
+| `app/src/main/java/app/notchglow/service/RingAccessibilityService.kt` | Hosts and manages the overlay |
+| `app/src/main/java/app/notchglow/ring/RingView.kt` | Cutout positioning, ring drawing and animation |
+| `app/src/main/java/app/notchglow/data/RingSettings.kt` | Persisted ring and per-app settings |
+| `app/src/main/java/app/notchglow/ui/MainScreen.kt` | Settings, preview and Pixel Art interface |
+| `.github/workflows/build-apk.yml` | CI tests and APK artifacts |
+| `.github/workflows/release.yml` | Signed, versioned GitHub Releases |
 
 ## License
 
-MIT
+MIT. See [LICENSE](LICENSE).

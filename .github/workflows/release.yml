@@ -1,7 +1,7 @@
 name: Release APK
 
-# Push a tag like v0.1.1 to publish the APK on the repository Releases page.
-# workflow_dispatch also builds a downloadable Actions artifact without publishing a release.
+# Push a tag such as v1.0.0 to publish the APK on the repository Releases page.
+# Public releases require a persistent private signing key configured as repository secrets.
 on:
   push:
     tags:
@@ -28,9 +28,18 @@ jobs:
         with:
           gradle-version: "8.11.1"
 
-      # Optional: configure the four RELEASE_* secrets for a private, persistent signing key.
+      - name: Verify release signing secrets
+        env:
+          KS_PASS: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          if [ -z "$KS_B64" ] || [ -z "$KS_PASS" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASS" ]; then
+            echo "::error::Configure RELEASE_KEYSTORE_BASE64, RELEASE_KEYSTORE_PASSWORD, RELEASE_KEY_ALIAS and RELEASE_KEY_PASSWORD before publishing. A random/debug key must never sign public updates."
+            exit 1
+          fi
+
       - name: Decode release keystore
-        if: env.KS_B64 != ''
         env:
           KS_PASS: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
@@ -42,29 +51,10 @@ jobs:
           echo "RELEASE_KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
           echo "RELEASE_KEY_PASSWORD=$KEY_PASS" >> "$GITHUB_ENV"
 
-      - name: Prepare temporary test signing key
-        if: env.KS_B64 == ''
-        run: |
-          if [ -f app/debug.keystore ]; then
-            echo "Using committed app/debug.keystore (stable signature)."
-            exit 0
-          fi
-          echo "::warning title=Unstable signing key::app/debug.keystore is missing, so this APK is signed with a TEMPORARY random key. Every build then has a different signature: it cannot update the previous install (uninstall needed, all permissions reset). Run the Generate stable signing key workflow once and commit the file to app/."
-          mkdir -p "$HOME/.android"
-          if [ ! -f "$HOME/.android/debug.keystore" ]; then
-            keytool -genkeypair -noprompt -v \
-              -keystore "$HOME/.android/debug.keystore" \
-              -storepass android \
-              -alias androiddebugkey \
-              -keypass android \
-              -dname "CN=Android Debug,O=Android,C=US" \
-              -keyalg RSA -keysize 2048 -validity 10000
-          fi
+      - name: Run unit tests and build APKs
+        run: gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease
 
-      - name: Build release APK
-        run: gradle --no-daemon :app:assembleDebug :app:assembleRelease
-
-      - name: Name the APK
+      - name: Name the release APK
         run: cp app/build/outputs/apk/release/app-release.apk "NotchGlow-${GITHUB_REF_NAME//\//-}.apk"
 
       - uses: actions/upload-artifact@v4
