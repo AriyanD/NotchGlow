@@ -1248,15 +1248,15 @@ private fun AboutAppScreen(modifier: Modifier = Modifier) {
                 when (compareReleaseVersions(release.tag, installedVersion)) {
                     null -> {
                         updateAvailable = false
-                        updateMessage = "Latest release found (\${release.tag}), but its version format could not be compared with this installation."
+                        updateMessage = "Latest release found (${release.tag}), but its version format could not be compared with this installation."
                     }
                     in 1..Int.MAX_VALUE -> {
                         updateAvailable = true
-                        updateMessage = "A newer version is available: \${release.tag}."
+                        updateMessage = "A newer version is available: ${release.tag}."
                     }
                     else -> {
                         updateAvailable = false
-                        updateMessage = "You're up to date. Latest version: \${release.tag}."
+                        updateMessage = "You're up to date. Latest version: ${release.tag}."
                     }
                 }
             }.onFailure { error ->
@@ -1349,7 +1349,7 @@ private fun AboutAppScreen(modifier: Modifier = Modifier) {
                     Text(if (isCheckingForUpdates) "Checking…" else "Check for updates")
                 }
                 latestRelease?.let { release ->
-                    Text("Latest release: \${release.title} (\${release.tag})", style = MaterialTheme.typography.bodyMedium)
+                    Text("Latest release: ${release.title} (${release.tag})", style = MaterialTheme.typography.bodyMedium)
                     if (updateAvailable) {
                         if (release.notes.isNotBlank()) {
                             Text("Release notes", style = MaterialTheme.typography.titleSmall)
