@@ -10,8 +10,6 @@ updates:
       time: "04:00"
       timezone: "Etc/UTC"
     open-pull-requests-limit: 10
-    labels:
-      - "dependencies"
     groups:
       gradle-minor-and-patch:
         update-types:
@@ -27,6 +25,3 @@ updates:
       time: "04:30"
       timezone: "Etc/UTC"
     open-pull-requests-limit: 5
-    labels:
-      - "github-actions"
-      - "dependencies"
