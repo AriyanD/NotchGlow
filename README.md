@@ -6,7 +6,49 @@ NotchGlow is a notification-light app for Android phones with a punch-hole or di
 **Android requirement:** Android 10 (API 29) or newer  
 **Application ID:** `app.notchglow`
 
+## 💜 Support NotchGlow
+
+NotchGlow is free and built in spare time. If it is useful to you and you would like to support further development:
+
+<div align="center" dir="ltr">
+
+<table width="100%">
+<tr>
+<td width="33%" align="center" valign="top">
+
+<b dir="ltr">USDT · TRC-20</b><br><sub dir="ltr">TRON network</sub><br>&nbsp;<br>
+<img src="https://raw.githubusercontent.com/AriyanD/SpeakCoach/main/docs/QR/Tron.jpg" width="180" alt="TRON donation QR"><br>&nbsp;<br>
+<sub>TA1Sy5jxd1EM6tMiuAV186ginYpVCdE6TP</sub>
+
+</td>
+<td width="33%" align="center" valign="top">
+
+<b dir="ltr">BNB · BEP-20</b><br><sub dir="ltr">BNB Smart Chain</sub><br>&nbsp;<br>
+<img src="https://raw.githubusercontent.com/AriyanD/SpeakCoach/main/docs/QR/BNB.jpg" width="180" alt="BNB Smart Chain donation QR"><br>&nbsp;<br>
+<sub>0x8417CBbeafDB90Cd92105DEA44eEEb2434901b39</sub>
+
+</td>
+<td width="33%" align="center" valign="top">
+
+<b dir="ltr">Rial · CoffeeBede</b><br><sub dir="ltr">Donate in rials</sub><br>&nbsp;<br>
+<a href="https://www.coffeebede.com/ariyand"><img src="https://raw.githubusercontent.com/AriyanD/SpeakCoach/main/docs/QR/coffeebede.png" width="180" alt="CoffeeBede donation QR"></a><br>&nbsp;<br>
+<a href="https://www.coffeebede.com/ariyand"><b dir="ltr">☕ Buy me a coffee</b></a>
+
+</td>
+</tr>
+</table>
+
+<sub dir="ltr">⚠️ Always choose the matching network in your wallet; a transfer on the wrong network can be lost.</sub>
+
+</div>
+
+Support is entirely optional. Starring the repository, reporting bugs and sharing the app with a friend help just as much. 💜
+
 > NotchGlow relies on Android notification access and an Accessibility overlay service. The Accessibility service is used as the overlay host; it does not inspect screen content. Notification access is required to detect incoming notifications and apply your rules.
+
+<p align="center">
+  <img src="docs/media/poster-1-features-animated.webp" alt="NotchGlow animated feature overview" width="760">
+</p>
 
 ## Features
 
@@ -21,6 +63,10 @@ NotchGlow is a notification-light app for Android phones with a punch-hole or di
 - Background recovery support to help restore notification monitoring after device restarts or app updates.
 
 The exact appearance and availability of some effects depend on the phone's display cutout, Android version and device manufacturer's system modifications.
+
+<p align="center">
+  <img src="docs/media/poster-2-contacts-animated.webp" alt="NotchGlow per-contact notification color settings" width="620">
+</p>
 
 ## How it works
 
@@ -114,6 +160,44 @@ Keep the keystore and its passwords private. Never commit them to the repository
 | `app/src/main/java/app/notchglow/ui/MainScreen.kt` | Settings, preview and Pixel Art interface |
 | `.github/workflows/build-apk.yml` | CI tests and APK artifacts |
 | `.github/workflows/release.yml` | Signed, versioned GitHub Releases |
+
+## 💜 Support NotchGlow
+
+NotchGlow is free and built in spare time. If it is useful to you and you would like to support further development:
+
+<div align="center" dir="ltr">
+
+<table width="100%">
+<tr>
+<td width="33%" align="center" valign="top">
+
+<b dir="ltr">USDT · TRC-20</b><br><sub dir="ltr">TRON network</sub><br>&nbsp;<br>
+<img src="https://raw.githubusercontent.com/AriyanD/SpeakCoach/main/docs/QR/Tron.jpg" width="180" alt="TRON donation QR"><br>&nbsp;<br>
+<sub>TA1Sy5jxd1EM6tMiuAV186ginYpVCdE6TP</sub>
+
+</td>
+<td width="33%" align="center" valign="top">
+
+<b dir="ltr">BNB · BEP-20</b><br><sub dir="ltr">BNB Smart Chain</sub><br>&nbsp;<br>
+<img src="https://raw.githubusercontent.com/AriyanD/SpeakCoach/main/docs/QR/BNB.jpg" width="180" alt="BNB Smart Chain donation QR"><br>&nbsp;<br>
+<sub>0x8417CBbeafDB90Cd92105DEA44eEEb2434901b39</sub>
+
+</td>
+<td width="33%" align="center" valign="top">
+
+<b dir="ltr">Rial · CoffeeBede</b><br><sub dir="ltr">Donate in rials</sub><br>&nbsp;<br>
+<a href="https://www.coffeebede.com/ariyand"><img src="https://raw.githubusercontent.com/AriyanD/SpeakCoach/main/docs/QR/coffeebede.png" width="180" alt="CoffeeBede donation QR"></a><br>&nbsp;<br>
+<a href="https://www.coffeebede.com/ariyand"><b dir="ltr">☕ Buy me a coffee</b></a>
+
+</td>
+</tr>
+</table>
+
+<sub dir="ltr">⚠️ Always choose the matching network in your wallet; a transfer on the wrong network can be lost.</sub>
+
+</div>
+
+Support is entirely optional. Starring the repository, reporting bugs and sharing the app with a friend help just as much. 💜
 
 ## License
 
