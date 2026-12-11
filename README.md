@@ -4,7 +4,7 @@ A notification "LED" for punch-hole / notch phones (primarily **Xiaomi / HyperOS
 Instead of waking the whole screen, a colored ring lights up **around the front camera cutout**.
 The color can be set **per app**.
 
-> Status: preparing the v1.0.0 release. CI builds and unit tests pass; real-device validation is still required.
+> Status: v1.0.0 candidate on `New4`. UI polish, ring-effect fixes and preview responsiveness are being validated by CI; real-device testing is still required.
 
 ## How it works
 
