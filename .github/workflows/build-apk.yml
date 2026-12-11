@@ -8,6 +8,7 @@ on:
       - NEW1
       - New2
       - New3
+      - New4
   workflow_dispatch:
 
 permissions:
