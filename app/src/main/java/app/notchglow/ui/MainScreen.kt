@@ -223,6 +223,7 @@ fun MainScreen(settings: RingSettings) {
     var splitNotificationColors by remember { mutableStateOf(settings.splitNotificationColors) }
     var permissionsExpanded by remember { mutableStateOf(settings.permissionsExpanded) }
     var showServiceHelp by remember { mutableStateOf(false) }
+    var autoAccessibilityRecovery by remember { mutableStateOf(settings.autoAccessibilityRecovery) }
     var selectedTab by remember { mutableStateOf(MainTab.NOTCH_GLOW) }
 
     val apps by produceState(emptyList<AppInfo>()) {
@@ -318,26 +319,41 @@ fun MainScreen(settings: RingSettings) {
                             InfoButton { showServiceHelp = true }
                         }
                         if (showServiceHelp) {
-                            val autoRecovery = remember(a11yOk, notifOk) { ServiceHealth.canWriteSecureSettings(ctx) }
                             AlertDialog(
                                 onDismissRequest = { showServiceHelp = false },
                                 title = { Text("Service keeps turning off?") },
                                 text = {
                                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                         Text("NotchGlow uses an ongoing foreground notification while notification rings are enabled, so dismissing its app screen from Recents does not normally stop background monitoring. Also allow unrestricted battery use and Auto-start where your phone provides it. On Xiaomi / HyperOS, lock NotchGlow in Recents. On Samsung, add it to Never sleeping apps; on OPPO / Realme / vivo / Huawei, allow background and auto-launch.")
-                                        if (autoRecovery) {
-                                            Text("Accessibility auto-recovery is available. Background monitoring also shows an ongoing notification while enabled.")
-                                        } else {
-                                            Text("Optional auto-recovery: connect the phone to a PC once and run")
-                                            Text("adb shell pm grant app.notchglow android.permission.WRITE_SECURE_SETTINGS")
-                                            Text("This extra permission is optional; the foreground notification and system-bound listeners do not require ADB.")
+                                        when {
+                                            !autoAccessibilityRecovery -> Text("Accessibility auto-recovery is turned off. NotchGlow will not automatically re-enable the Accessibility service if Android or the phone manufacturer disables it.")
+                                            ServiceHealth.canWriteSecureSettings(ctx) -> Text("Accessibility auto-recovery is enabled and its optional system permission is granted.")
+                                            else -> {
+                                                Text("Accessibility auto-recovery is enabled, but needs a one-time optional ADB permission. Connect the phone to a PC and run:")
+                                                Text("adb shell pm grant app.notchglow android.permission.WRITE_SECURE_SETTINGS")
+                                            }
                                         }
+                                        Text("The extra ADB permission is not required for normal ring display or notification monitoring.")
                                     }
                                 },
                                 confirmButton = { TextButton(onClick = { showServiceHelp = false }) { Text("Got it") } }
                             )
                         }
                         if (permissionsExpanded) {
+                        SwitchRow("Automatically restore Accessibility", autoAccessibilityRecovery) {
+                            autoAccessibilityRecovery = it
+                            settings.autoAccessibilityRecovery = it
+                            ServiceHealth.check(ctx)
+                        }
+                        Text(
+                            if (autoAccessibilityRecovery) {
+                                "When enabled, NotchGlow can restore its Accessibility service if Android or the phone manufacturer turns it off. This requires the optional one-time ADB permission shown in the service help."
+                            } else {
+                                "When disabled, NotchGlow will respect manual deactivation and will not automatically turn Accessibility back on."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                         PermissionRow(
                             "1. Allow restricted settings",
                             "Required on Android 13+ when NotchGlow is installed from an APK. Open App info, tap the three-dot menu in the top-right, choose Allow restricted settings, and confirm. Android hides this control in the App info menu; the app cannot enable it or reliably read its status itself. Do this before granting Notification access or Accessibility.",

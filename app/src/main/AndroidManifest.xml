@@ -10,7 +10,7 @@
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
-    <!-- Optional one-time ADB grant can recover Accessibility if an OEM disables it. -->
+    <!-- Optional one-time ADB grant enables the user-controlled Accessibility auto-recovery setting. -->
     <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" tools:ignore="ProtectedPermissions" />
 
     <!-- Lets us list launchable apps without QUERY_ALL_PACKAGES. -->

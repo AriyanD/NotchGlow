@@ -48,6 +48,11 @@ class RingSettings(context: Context) {
         get() = prefs.getBoolean("enabled", true)
         set(v) { prefs.edit().putBoolean("enabled", v).apply() }
 
+    // Keep existing installations' behavior unchanged; users can opt out in settings.
+    var autoAccessibilityRecovery: Boolean
+        get() = prefs.getBoolean("auto_accessibility_recovery", true)
+        set(v) { prefs.edit().putBoolean("auto_accessibility_recovery", v).apply() }
+
     var permissionsExpanded: Boolean
         get() = prefs.getBoolean("permissions_panel_expanded", true)
         set(v) { prefs.edit().putBoolean("permissions_panel_expanded", v).apply() }
