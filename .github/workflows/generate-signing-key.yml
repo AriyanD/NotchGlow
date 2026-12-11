@@ -5,6 +5,11 @@ name: Generate stable signing key
 on:
   workflow_dispatch:
 
+# This workflow only reads repository contents; artifact upload does not need
+# additional GITHUB_TOKEN repository permissions.
+permissions:
+  contents: read
+
 jobs:
   keygen:
     runs-on: ubuntu-latest
