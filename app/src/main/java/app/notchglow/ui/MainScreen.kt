@@ -89,9 +89,71 @@ import app.notchglow.util.ServiceHealth
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
+import org.json.JSONObject
 import kotlin.math.roundToInt
 
 private data class AppInfo(val pkg: String, val label: String)
+private data class GithubReleaseInfo(
+    val tag: String,
+    val title: String,
+    val notes: String,
+    val pageUrl: String,
+    val apkUrl: String?
+)
+
+private fun fetchLatestGithubRelease(): GithubReleaseInfo {
+    val connection = (URL("https://api.github.com/repos/AriyanD/NotchGlow/releases/latest")
+        .openConnection() as HttpURLConnection)
+    try {
+        connection.requestMethod = "GET"
+        connection.connectTimeout = 10_000
+        connection.readTimeout = 15_000
+        connection.setRequestProperty("Accept", "application/vnd.github+json")
+        connection.setRequestProperty("User-Agent", "NotchGlow-Android")
+        val responseCode = connection.responseCode
+        if (responseCode != HttpURLConnection.HTTP_OK) {
+            throw IOException("GitHub returned HTTP $responseCode")
+        }
+        val json = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
+        val tag = json.optString("tag_name").trim()
+        val pageUrl = json.optString("html_url").trim()
+        if (tag.isEmpty() || !pageUrl.startsWith("https://github.com/")) {
+            throw IOException("GitHub returned an invalid release")
+        }
+        val assets = json.optJSONArray("assets")
+        val apkUrl = (0 until (assets?.length() ?: 0))
+            .mapNotNull { assets?.optJSONObject(it) }
+            .firstOrNull { it.optString("name").endsWith(".apk", ignoreCase = true) }
+            ?.optString("browser_download_url")
+            ?.takeIf { it.startsWith("https://github.com/") }
+        return GithubReleaseInfo(
+            tag = tag,
+            title = json.optString("name").ifBlank { tag },
+            notes = json.optString("body").trim(),
+            pageUrl = pageUrl,
+            apkUrl = apkUrl
+        )
+    } finally {
+        connection.disconnect()
+    }
+}
+
+private fun compareReleaseVersions(current: String, latest: String): Int? {
+    val pattern = Regex("^v?(\\\\d+)\\\\.(\\\\d+)\\\\.(\\\\d+)$")
+    val currentParts = pattern.matchEntire(current.trim())?.groupValues?.drop(1)?.map { it.toIntOrNull() ?: return null }
+        ?: return null
+    val latestParts = pattern.matchEntire(latest.trim())?.groupValues?.drop(1)?.map { it.toIntOrNull() ?: return null }
+        ?: return null
+    for (index in 0..2) {
+        val comparison = currentParts[index].compareTo(latestParts[index])
+        if (comparison != 0) return comparison
+    }
+    return 0
+}
 private enum class MainTab { NOTCH_GLOW, PIXEL_ART, ABOUT_APP }
 private val palette = listOf(
     "#FF1744", "#FF9100", "#FFEA00", "#00E676", "#00E5FF", "#2979FF",
@@ -1169,6 +1231,44 @@ private fun AboutAppScreen(modifier: Modifier = Modifier) {
         runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }
             .getOrNull() ?: "Unknown"
     }
+    val updateScope = rememberCoroutineScope()
+    var isCheckingForUpdates by remember { mutableStateOf(false) }
+    var updateMessage by remember { mutableStateOf("Tap Check for updates to look for the latest public release.") }
+    var latestRelease by remember { mutableStateOf<GithubReleaseInfo?>(null) }
+    var updateAvailable by remember { mutableStateOf(false) }
+    fun checkForUpdates() {
+        if (isCheckingForUpdates) return
+        isCheckingForUpdates = true
+        updateMessage = "Checking the official GitHub releases…"
+        updateScope.launch {
+            val result = runCatching { withContext(Dispatchers.IO) { fetchLatestGithubRelease() } }
+            result.onSuccess { release ->
+                latestRelease = release
+                when (compareReleaseVersions(installedVersion, release.tag)) {
+                    null -> {
+                        updateAvailable = false
+                        updateMessage = "Latest release found (\${release.tag}), but its version format could not be compared with this installation."
+                    }
+                    in 1..Int.MAX_VALUE -> {
+                        updateAvailable = true
+                        updateMessage = "A newer version is available: \${release.tag}."
+                    }
+                    else -> {
+                        updateAvailable = false
+                        updateMessage = "You're up to date. Latest version: \${release.tag}."
+                    }
+                }
+            }.onFailure { error ->
+                latestRelease = null
+                updateAvailable = false
+                updateMessage = when {
+                    error.message?.contains("HTTP 404") == true -> "No public release was found. Make the repository public and publish the first release, then check again."
+                    else -> "Could not check for updates. Check your internet connection and try again."
+                }
+            }
+            isCheckingForUpdates = false
+        }
+    }
     fun openUrl(url: String) {
         runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
             .onFailure { Toast.makeText(context, "Could not open link", Toast.LENGTH_SHORT).show() }
@@ -1241,10 +1341,29 @@ private fun AboutAppScreen(modifier: Modifier = Modifier) {
                 Text("App updates", style = MaterialTheme.typography.titleLarge)
                 HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.75f))
                 Text("Installed version: $installedVersion", style = MaterialTheme.typography.bodyMedium)
-                Text("Check the official NotchGlow GitHub releases for newer versions. Download and install any newer APK manually from the official release page.",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Button(onClick = { openUrl("https://github.com/AriyanD/NotchGlow/releases/latest") },
-                    modifier = Modifier.fillMaxWidth()) { Text("Check for updates") }
+                Text(updateMessage, style = MaterialTheme.typography.bodySmall,
+                    color = if (updateAvailable) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                Button(onClick = { checkForUpdates() }, enabled = !isCheckingForUpdates,
+                    modifier = Modifier.fillMaxWidth()) {
+                    Text(if (isCheckingForUpdates) "Checking…" else "Check for updates")
+                }
+                latestRelease?.let { release ->
+                    Text("Latest release: \${release.title} (\${release.tag})", style = MaterialTheme.typography.bodyMedium)
+                    if (updateAvailable) {
+                        if (release.notes.isNotBlank()) {
+                            Text("Release notes", style = MaterialTheme.typography.titleSmall)
+                            Text(release.notes.take(1600), style = MaterialTheme.typography.bodySmall)
+                        }
+                        Button(onClick = { openUrl(release.apkUrl ?: release.pageUrl) },
+                            modifier = Modifier.fillMaxWidth()) {
+                            Text(if (release.apkUrl != null) "Download update APK" else "Open release page")
+                        }
+                        Text("After downloading, open the APK and confirm Android’s installation prompt. The update must be signed with the same release key as the installed app.",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                TextButton(onClick = { openUrl("https://github.com/AriyanD/NotchGlow/releases") },
+                    modifier = Modifier.fillMaxWidth()) { Text("View all releases") }
             }
         }
         Spacer(Modifier.height(8.dp))
