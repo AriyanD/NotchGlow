@@ -7,6 +7,7 @@ on:
       - feature/black-screen-user-brightness
       - NEW1
       - New2
+      - New3
   workflow_dispatch:
 
 permissions:
@@ -36,12 +37,12 @@ jobs:
           fi
           mkdir -p "$HOME/.android"
           if [ ! -f "$HOME/.android/debug.keystore" ]; then
-            keytool -genkeypair -noprompt -v \
-              -keystore "$HOME/.android/debug.keystore" \
-              -storepass android \
-              -alias androiddebugkey \
-              -keypass android \
-              -dname "CN=Android Debug,O=Android,C=US" \
+            keytool -genkeypair -noprompt -v \\
+              -keystore "$HOME/.android/debug.keystore" \\
+              -storepass android \\
+              -alias androiddebugkey \\
+              -keypass android \\
+              -dname "CN=Android Debug,O=Android,C=US" \\
               -keyalg RSA -keysize 2048 -validity 10000
           fi
       - name: Run unit tests and build debug + release APKs
