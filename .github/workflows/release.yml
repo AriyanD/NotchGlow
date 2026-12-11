@@ -57,7 +57,7 @@ jobs:
       - name: Name the release APK
         run: cp app/build/outputs/apk/release/app-release.apk "NotchGlow-${GITHUB_REF_NAME//\//-}.apk"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: notchglow-release-apk
           path: NotchGlow-*.apk

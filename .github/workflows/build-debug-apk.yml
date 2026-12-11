@@ -51,7 +51,7 @@ jobs:
         run: gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease
 
       - name: Upload debug APK
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: delaram-debug-apk
           path: app/build/outputs/apk/debug/*.apk
@@ -59,7 +59,7 @@ jobs:
           retention-days: 14
 
       - name: Upload release APK (non-debuggable, recommended for installing)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: delaram-release-apk
           path: app/build/outputs/apk/release/*.apk
