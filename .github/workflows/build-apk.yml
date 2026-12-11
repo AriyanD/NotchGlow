@@ -9,6 +9,7 @@ on:
       - New2
       - New3
       - New4
+      - main
   workflow_dispatch:
 
 permissions:
@@ -42,17 +43,22 @@ jobs:
           fi
       - name: Run unit tests and build debug + release APKs
         run: gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease
+      - name: Give APK files clear download names
+        run: |
+          mkdir -p dist
+          cp app/build/outputs/apk/debug/*.apk dist/NotchGlow-debug.apk
+          cp app/build/outputs/apk/release/*.apk dist/NotchGlow-release.apk
       - name: Upload debug APK separately
         uses: actions/upload-artifact@v4
         with:
           name: NotchGlow-debug
-          path: app/build/outputs/apk/debug/*.apk
+          path: dist/NotchGlow-debug.apk
           if-no-files-found: error
           retention-days: 14
       - name: Upload release APK separately
         uses: actions/upload-artifact@v4
         with:
           name: NotchGlow-release
-          path: app/build/outputs/apk/release/*.apk
+          path: dist/NotchGlow-release.apk
           if-no-files-found: error
           retention-days: 14
