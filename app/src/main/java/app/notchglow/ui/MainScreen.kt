@@ -62,6 +62,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -143,7 +144,7 @@ private fun fetchLatestGithubRelease(): GithubReleaseInfo {
 }
 
 private fun compareReleaseVersions(current: String, latest: String): Int? {
-    val pattern = Regex("^v?(\\\\d+)\\\\.(\\\\d+)\\\\.(\\\\d+)$")
+    val pattern = Regex("""^v?(\d+)\.(\d+)\.(\d+)$""")
     val currentParts = pattern.matchEntire(current.trim())?.groupValues?.drop(1)?.map { it.toIntOrNull() ?: return null }
         ?: return null
     val latestParts = pattern.matchEntire(latest.trim())?.groupValues?.drop(1)?.map { it.toIntOrNull() ?: return null }
@@ -1244,7 +1245,7 @@ private fun AboutAppScreen(modifier: Modifier = Modifier) {
             val result = runCatching { withContext(Dispatchers.IO) { fetchLatestGithubRelease() } }
             result.onSuccess { release ->
                 latestRelease = release
-                when (compareReleaseVersions(installedVersion, release.tag)) {
+                when (compareReleaseVersions(release.tag, installedVersion)) {
                     null -> {
                         updateAvailable = false
                         updateMessage = "Latest release found (\${release.tag}), but its version format could not be compared with this installation."
