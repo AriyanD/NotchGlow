@@ -29,6 +29,14 @@ The exact appearance and availability of some effects depend on the phone's disp
 3. The overlay service positions a custom view around the display cutout and renders the selected colors and effects.
 4. When a notification arrives while the display is off, NotchGlow may wake the display with a black overlay so the ring can be visible.
 
+## Play Protect and installation safety
+
+NotchGlow uses Android's **Notification access** to detect incoming notifications and an **Accessibility service** to host its visual overlay. These are sensitive capabilities, but they are required for the app's core features; the Accessibility service is used to display the overlay and is not intended to inspect screen content.
+
+Google Play Protect may show an **“App blocked to protect your device”** warning when an app is installed directly from an internet source (such as a browser or file manager) and requests sensitive permissions that are commonly abused by malicious apps, including notification access or Accessibility. This type of warning can be related to Android's sideloading protections and does **not, by itself, establish that NotchGlow contains malware**. However, it should not be ignored: only install an authentic build from this repository's official Releases page, and verify that the release is published by the NotchGlow project.
+
+Keep Google Play Protect and other Android security protections enabled. Do not disable them globally to install NotchGlow. The exact reason for a warning is determined by Google's device-side checks; this explanation describes a possible Android protection mechanism, not a confirmed diagnosis of every warning. If Play Protect identifies the app as harmful, do not proceed with installation; the developer should investigate and, where appropriate, submit an appeal to Google.
+
 ## Installation
 
 1. Download the latest **NotchGlow-<version>.apk** from the [GitHub Releases](https://github.com/AriyanD/NotchGlow/releases) page.
