@@ -5,20 +5,26 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.RadialGradient
 import android.graphics.Shader
 import android.graphics.SweepGradient
+import android.os.SystemClock
 import android.view.View
 import android.view.WindowInsets
 import android.view.animation.LinearInterpolator
 import androidx.core.graphics.ColorUtils
-import kotlin.math.max
-import kotlin.math.min
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.floor
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sin
 
 class RingView(context: Context) : View(context) {
     var ringColor: Int = Color.CYAN
@@ -249,6 +255,13 @@ class RingView(context: Context) : View(context) {
             drawElectric(canvas, env * if (motionStyle == RingStyle.PULSE) pulse else 1f)
         } else if (visualStyle == RingStyle.CRYSTAL) {
             drawCrystal(canvas, env * if (motionStyle == RingStyle.PULSE) pulse else 1f)
+        } else if (visualStyle == RingStyle.FROSTED) {
+            drawFrosted(canvas, env * if (motionStyle == RingStyle.PULSE) pulse else 1f)
+            // Time-driven style: keep animating while it is on screen.
+            postInvalidateOnAnimation()
+        } else if (visualStyle == RingStyle.LIQUID) {
+            drawLiquid(canvas, env * if (motionStyle == RingStyle.PULSE) pulse else 1f)
+            postInvalidateOnAnimation()
         } else {
             val count = nestedColors.size.coerceIn(1, 4)
             for (ringIndex in 0 until count) {
@@ -499,69 +512,597 @@ class RingView(context: Context) : View(context) {
         }
     }
 
-    private fun drawCrystal(canvas: Canvas, alpha: Float) {
-        // A dense crown of broad, adjoining crystal prisms radiating from the camera.
-        val shardCount = 24
-        val density = resources.displayMetrics.density
-        val inner = r + 1.5f * density
-        val heights = floatArrayOf(34f, 48f, 39f, 57f, 43f, 32f, 52f, 41f, 61f, 36f, 49f, 40f,
-            55f, 33f, 46f, 59f, 38f, 51f, 35f, 63f, 42f, 54f, 37f, 47f)
-        val colors = if (segmentColors.isNotEmpty()) segmentColors else listOf(ringColor)
-        for (i in 0 until shardCount) {
-            val centerAngle = -90f + i * (360f / shardCount)
-            val halfAngle = 180f / shardCount
-            val height = heights[i] * density
-            val sideHeight = heights[(i + 1) % shardCount] * density
-            val left = Math.toRadians((centerAngle - halfAngle).toDouble())
-            val right = Math.toRadians((centerAngle + halfAngle).toDouble())
-            val mid = Math.toRadians(centerAngle.toDouble())
-            val leftX = cx + kotlin.math.cos(left).toFloat() * inner
-            val leftY = cy + kotlin.math.sin(left).toFloat() * inner
-            val rightX = cx + kotlin.math.cos(right).toFloat() * inner
-            val rightY = cy + kotlin.math.sin(right).toFloat() * inner
-            val tipX = cx + kotlin.math.cos(mid).toFloat() * (inner + height)
-            val tipY = cy + kotlin.math.sin(mid).toFloat() * (inner + height)
-            val leftOuterX = cx + kotlin.math.cos(left).toFloat() * (inner + height * 0.82f)
-            val leftOuterY = cy + kotlin.math.sin(left).toFloat() * (inner + height * 0.82f)
-            val rightOuterX = cx + kotlin.math.cos(right).toFloat() * (inner + sideHeight * 0.82f)
-            val rightOuterY = cy + kotlin.math.sin(right).toFloat() * (inner + sideHeight * 0.82f)
-            val path = Path().apply {
-                moveTo(leftX, leftY)
-                lineTo(leftOuterX, leftOuterY)
-                if (i % 3 == 1) {
-                    lineTo(tipX, tipY)
+    // ------------------------------------------------------------------------------------
+    // Crystal: a natural quartz-like cluster. Hexagonal prisms with pyramid terminations
+    // grow outward from the camera. Everything scales with the camera radius, so the
+    // "Cutout radius" slider also controls how tall the crystals are.
+    // ------------------------------------------------------------------------------------
+
+    private class CrystalFacet(val path: Path, val brightness: Float, val tip: Boolean)
+
+    private class CrystalShape(
+        val x: Float,
+        val y: Float,
+        val axisDeg: Float,
+        val angleDeg: Float,
+        val length: Float,
+        val small: Boolean,
+        val fills: List<CrystalFacet>,
+        val edges: Path,
+        val outline: Path,
+        val phantom: Path?,
+        val streak: Path?,
+    )
+
+    private class CrystalCache(
+        val cx: Float,
+        val cy: Float,
+        val r: Float,
+        val gap: Float,
+        val thickness: Float,
+        val shapes: List<CrystalShape>,
+        val haloRadius: Float,
+    ) {
+        var haloColor: Int = 0
+        var haloShader: Shader? = null
+    }
+
+    private var crystalCache: CrystalCache? = null
+
+    /** Deterministic pseudo-random value in [0, 1) so the cluster never changes between frames. */
+    private fun crystalRnd(i: Int, salt: Int): Float {
+        val v = sin(i * 12.9898 + salt * 78.233) * 43758.5453
+        return (v - floor(v)).toFloat()
+    }
+
+    private fun rad(deg: Float): Float = (deg * (PI / 180.0)).toFloat()
+
+    /** One hexagonal prism in local coordinates: +x runs along the crystal axis, away from the camera. */
+    private fun buildCrystalShape(
+        seed: Int,
+        angleDeg: Float,
+        length: Float,
+        width: Float,
+        lean: Float,
+        small: Boolean,
+        baseX: Float,
+        baseY: Float,
+    ): CrystalShape {
+        val phi = crystalRnd(seed, if (small) 61 else 11) * 60f
+        val axis = angleDeg + lean
+        val tipHeight = width * (if (small) 0.9f else 0.85f + crystalRnd(seed, 12) * 0.55f)
+        val shaft = max(length - tipHeight, length * 0.45f)
+        val tipLength = length - shaft
+        val apexY = (crystalRnd(seed, 13) - 0.5f) * width * 0.32f
+        val blunt = !small && crystalRnd(seed, 14) > 0.78f
+
+        var maxSin = 0f
+        for (k in 0 until 6) maxSin = max(maxSin, abs(sin(rad(phi + 60f * k))))
+        val scale = (width / 2f) / max(maxSin, 0.5f)
+        val axisRad = rad(axis)
+        val latX = -sin(axisRad)
+        val latY = cos(axisRad)
+
+        // Faces of the hexagon that point toward the viewer: [yStart, yEnd, brightness].
+        val faces = ArrayList<FloatArray>(3)
+        for (k in 0 until 6) {
+            val normal = rad(phi + 60f * k + 30f)
+            val facing = cos(normal)
+            if (facing <= 0.03f) continue
+            val ya = scale * sin(rad(phi + 60f * k))
+            val yb = scale * sin(rad(phi + 60f * (k + 1)))
+            val towardLight = sin(normal) * (latX * LIGHT_X + latY * LIGHT_Y)
+            val b = (0.50f + 0.22f * facing + 0.50f * towardLight).coerceIn(0.12f, 1f)
+            faces.add(floatArrayOf(min(ya, yb), max(ya, yb), b))
+        }
+        faces.sortBy { it[0] }
+        if (faces.isEmpty()) faces.add(floatArrayOf(-width / 2f, width / 2f, 0.6f))
+
+        val fills = ArrayList<CrystalFacet>(faces.size * 2)
+        for (f in faces) {
+            val y0 = f[0]
+            val y1 = f[1]
+            val shaftPath = Path().apply {
+                moveTo(0f, y0); lineTo(shaft, y0); lineTo(shaft, y1); lineTo(0f, y1); close()
+            }
+            fills.add(CrystalFacet(shaftPath, f[2], false))
+            val tipPath = Path().apply {
+                moveTo(shaft, y0)
+                if (blunt) {
+                    lineTo(length, apexY + y0 * 0.32f)
+                    lineTo(length, apexY + y1 * 0.32f)
                 } else {
-                    // Alternating clipped/flat tops and sharp facets.
-                    lineTo(tipX - kotlin.math.cos(mid).toFloat() * 3f * density,
-                        tipY - kotlin.math.sin(mid).toFloat() * 3f * density)
-                    lineTo(tipX + kotlin.math.cos(mid).toFloat() * 3f * density,
-                        tipY + kotlin.math.sin(mid).toFloat() * 3f * density)
+                    lineTo(length, apexY)
                 }
-                lineTo(rightOuterX, rightOuterY)
-                lineTo(rightX, rightY)
+                lineTo(shaft, y1)
                 close()
             }
-            val color = colors[i % colors.size]
-            val facet = ColorUtils.blendARGB(color, Color.WHITE, if (i % 3 == 1) 0.38f else 0.20f)
+            fills.add(CrystalFacet(tipPath, min(1f, f[2] + 0.14f), true))
+        }
+
+        val yTop = faces.first()[0]
+        val yBottom = faces.last()[1]
+
+        // Edges between faces, running up the shaft and into the termination.
+        val edges = Path()
+        val boundaries = ArrayList<Float>(faces.size + 1)
+        faces.forEachIndexed { index, f ->
+            if (index == 0) boundaries.add(f[0])
+            boundaries.add(f[1])
+        }
+        for (y in boundaries) {
+            edges.moveTo(0f, y)
+            edges.lineTo(shaft, y)
+            edges.lineTo(length, if (blunt) apexY + y * 0.32f else apexY)
+        }
+
+        // Silhouette. The base is left open: it disappears into the cluster.
+        val outline = Path().apply {
+            moveTo(0f, yTop)
+            lineTo(shaft, yTop)
+            if (blunt) {
+                lineTo(length, apexY + yTop * 0.32f)
+                lineTo(length, apexY + yBottom * 0.32f)
+            } else {
+                lineTo(length, apexY)
+            }
+            lineTo(shaft, yBottom)
+            lineTo(0f, yBottom)
+        }
+
+        // Growth "phantoms": faint nested terminations inside the crystal.
+        var phantom: Path? = null
+        if (!small && crystalRnd(seed, 16) > 0.35f) {
+            phantom = Path().apply {
+                val x0 = shaft * (0.38f + crystalRnd(seed, 17) * 0.3f)
+                val half = (yBottom - yTop) * 0.30f
+                val mid = (yTop + yBottom) / 2f
+                moveTo(x0, mid - half)
+                lineTo(x0 + tipLength * 0.7f, mid + (apexY - mid) * 0.4f)
+                lineTo(x0, mid + half)
+                if (crystalRnd(seed, 18) > 0.5f) {
+                    val x1 = x0 - shaft * 0.2f
+                    moveTo(x1, mid - half * 0.75f)
+                    lineTo(x1 + tipLength * 0.55f, mid + (apexY - mid) * 0.3f)
+                    lineTo(x1, mid + half * 0.75f)
+                }
+            }
+        }
+
+        // A bright glassy streak along the face that catches the most light.
+        var streak: Path? = null
+        if (!small) {
+            val lit = faces.maxByOrNull { it[2] } ?: faces.first()
+            val yy = lit[0] + (lit[1] - lit[0]) * 0.3f
+            streak = Path().apply {
+                moveTo(shaft * 0.08f, yy)
+                lineTo(shaft * (0.55f + crystalRnd(seed, 19) * 0.35f), yy)
+            }
+        }
+
+        return CrystalShape(baseX, baseY, axis, angleDeg, length, small, fills, edges, outline, phantom, streak)
+    }
+
+    private fun buildCrystalCache(): CrystalCache {
+        val density = resources.displayMetrics.density
+        val inner = r + gapPx * 0.6f
+        // The thickness slider gently changes how fat the crystals are.
+        val girth = (0.72f + thicknessPx / density * 0.09f).coerceIn(0.75f, 1.6f)
+        val mainCount = 13
+        val smallCount = 24
+        val spacing = (2.0 * PI * inner / mainCount).toFloat()
+        val shapes = ArrayList<CrystalShape>(mainCount + smallCount)
+
+        // Short stubby crystals at the root of the cluster, drawn first (behind).
+        for (i in 0 until smallCount) {
+            val angle = -90f + (i + crystalRnd(i, 21) * 0.9f) * (360f / smallCount)
+            val length = (1.0f + crystalRnd(i, 22) * 1.5f) * r
+            val width = spacing * (0.75f + crystalRnd(i, 23) * 0.5f) * girth
+            val lean = (crystalRnd(i, 24) - 0.5f) * 44f
+            val a = rad(angle)
+            val rootRadius = r + gapPx * 0.15f
+            shapes.add(
+                buildCrystalShape(100 + i, angle, length, width, lean, true,
+                    cx + cos(a) * rootRadius, cy + sin(a) * rootRadius)
+            )
+        }
+
+        // Main crystals: a few tall, several medium, some short. Shortest first so the tall ones sit in front.
+        val mains = ArrayList<CrystalShape>(mainCount)
+        val step = 360f / mainCount
+        for (i in 0 until mainCount) {
+            val angle = -90f + i * step + (crystalRnd(i, 1) - 0.5f) * step * 0.5f
+            val pick = crystalRnd(i, 2)
+            val units = when {
+                pick < 0.28f -> 3.7f + crystalRnd(i, 3) * 1.2f
+                pick < 0.68f -> 2.5f + crystalRnd(i, 3) * 1.0f
+                else -> 1.5f + crystalRnd(i, 3) * 0.8f
+            }
+            val length = units * r
+            val width = spacing * (1.2f + crystalRnd(i, 4) * 0.7f) * girth * (0.9f + 0.14f * (units - 2.5f))
+            val lean = (crystalRnd(i, 5) - 0.5f) * 13f
+            val a = rad(angle)
+            mains.add(
+                buildCrystalShape(i, angle, length, width, lean, false,
+                    cx + cos(a) * inner, cy + sin(a) * inner)
+            )
+        }
+        mains.sortBy { it.length }
+        shapes.addAll(mains)
+        val tallest = mains.maxOfOrNull { it.length } ?: r
+        return CrystalCache(cx, cy, r, gapPx, thicknessPx, shapes, inner + tallest * 0.9f)
+    }
+
+    private fun drawCrystal(canvas: Canvas, alpha: Float) {
+        val density = resources.displayMetrics.density
+        var cache = crystalCache
+        if (cache == null || cache.cx != cx || cache.cy != cy || cache.r != r ||
+            cache.gap != gapPx || cache.thickness != thicknessPx
+        ) {
+            cache = buildCrystalCache()
+            crystalCache = cache
+        }
+
+        // Soft halo behind the whole cluster.
+        val haloColor = ringColor or (0xFF shl 24)
+        if (cache.haloShader == null || cache.haloColor != haloColor) {
+            cache.haloColor = haloColor
+            cache.haloShader = RadialGradient(
+                cx, cy, cache.haloRadius,
+                intArrayOf(
+                    ColorUtils.setAlphaComponent(haloColor, 87),
+                    ColorUtils.setAlphaComponent(haloColor, 87),
+                    ColorUtils.setAlphaComponent(haloColor, 31),
+                    ColorUtils.setAlphaComponent(haloColor, 0)
+                ),
+                floatArrayOf(0f, (r * 0.8f / cache.haloRadius).coerceIn(0f, 0.3f), 0.5f, 1f),
+                Shader.TileMode.CLAMP
+            )
+        }
+        paint.style = Paint.Style.FILL
+        paint.clearShadowLayer()
+        paint.shader = cache.haloShader
+        paint.alpha = (alpha * 255f).toInt().coerceIn(0, 255)
+        canvas.drawCircle(cx, cy, cache.haloRadius, paint)
+        paint.shader = null
+
+        val palette = segmentColors.takeIf { it.isNotEmpty() }
+        val lineWidth = max(0.6f * density, thicknessPx * 0.1f)
+        val sweeping = motionStyle == RingStyle.SWEEP
+        val head = -90f + t * 360f
+
+        for (shape in cache.shapes) {
+            val base = (if (palette != null) {
+                val turn = ((shape.angleDeg + 90f) % 360f + 360f) % 360f
+                palette[(turn / 360f * palette.size).toInt().coerceIn(0, palette.size - 1)]
+            } else ringColor) or (0xFF shl 24)
+
+            var boost = 0f
+            if (sweeping) {
+                val behind = ((head - shape.angleDeg) % 360f + 360f) % 360f
+                if (behind < 110f) {
+                    val q = 1f - behind / 110f
+                    boost = q * q
+                }
+            }
+            val dim = if (shape.small) 0.72f else 1f
+
+            canvas.save()
+            canvas.translate(shape.x, shape.y)
+            canvas.rotate(shape.axisDeg)
+
             paint.style = Paint.Style.FILL
-            paint.color = ColorUtils.setAlphaComponent(color, (alpha * 165f).toInt().coerceIn(0, 255))
-            paint.setShadowLayer(5f * density, 0f, 0f,
-                ColorUtils.setAlphaComponent(color, (alpha * 145f).toInt().coerceIn(0, 255)))
-            canvas.drawPath(path, paint)
-            paint.clearShadowLayer()
-            paint.color = ColorUtils.setAlphaComponent(facet, (alpha * 205f).toInt().coerceIn(0, 255))
+            for (facet in shape.fills) {
+                val b = facet.brightness
+                var color = if (b > 0.5f) {
+                    ColorUtils.blendARGB(base, Color.WHITE, ((b - 0.5f) * 1.8f).coerceIn(0f, 1f))
+                } else {
+                    ColorUtils.blendARGB(base, Color.BLACK, ((0.5f - b) * 1.5f).coerceIn(0f, 1f))
+                }
+                if (boost > 0f) color = ColorUtils.blendARGB(color, Color.WHITE, (boost * 0.6f).coerceIn(0f, 1f))
+                val a = (0.26f + 0.68f * b + (if (facet.tip) 0.06f else 0f) + boost * 0.2f) * dim * alpha
+                paint.color = ColorUtils.setAlphaComponent(color, (a * 255f).toInt().coerceIn(0, 255))
+                canvas.drawPath(facet.path, paint)
+            }
+
             paint.style = Paint.Style.STROKE
-            paint.strokeWidth = max(0.7f * density, thicknessPx * 0.12f)
-            canvas.drawPath(path, paint)
-            // A central facet line gives each broad prism a glass-like cut surface.
-            paint.color = ColorUtils.setAlphaComponent(Color.WHITE, (alpha * 95f).toInt().coerceIn(0, 255))
-            paint.strokeWidth = max(0.5f * density, thicknessPx * 0.08f)
-            canvas.drawLine(cx + kotlin.math.cos(mid).toFloat() * inner,
-                cy + kotlin.math.sin(mid).toFloat() * inner,
-                tipX, tipY, paint)
+            paint.strokeCap = Paint.Cap.ROUND
+            paint.strokeJoin = Paint.Join.ROUND
+            paint.strokeWidth = lineWidth * 0.8f
+            paint.color = ColorUtils.setAlphaComponent(
+                ColorUtils.blendARGB(base, Color.WHITE, 0.7f), (0.55f * dim * alpha * 255f).toInt().coerceIn(0, 255))
+            canvas.drawPath(shape.edges, paint)
+            shape.phantom?.let {
+                paint.strokeWidth = lineWidth * 0.7f
+                paint.color = ColorUtils.setAlphaComponent(
+                    ColorUtils.blendARGB(base, Color.WHITE, 0.8f), (0.32f * alpha * 255f).toInt().coerceIn(0, 255))
+                canvas.drawPath(it, paint)
+            }
+            shape.streak?.let {
+                paint.strokeWidth = lineWidth * 1.2f
+                paint.color = ColorUtils.setAlphaComponent(
+                    Color.WHITE, ((0.30f + boost * 0.3f) * alpha * 255f).toInt().coerceIn(0, 255))
+                canvas.drawPath(it, paint)
+            }
+            paint.strokeWidth = lineWidth
+            paint.color = ColorUtils.setAlphaComponent(
+                ColorUtils.blendARGB(base, Color.WHITE, (0.55f + boost * 0.3f).coerceIn(0f, 1f)),
+                (0.88f * dim * alpha * 255f).toInt().coerceIn(0, 255))
+            canvas.drawPath(shape.outline, paint)
+            canvas.restore()
         }
         paint.style = Paint.Style.STROKE
         paint.strokeCap = Paint.Cap.ROUND
+        paint.strokeJoin = Paint.Join.MITER
+    }
+
+    // ------------------------------------------------------------------------------------
+    // Frosted glass and Liquid. Both are driven by wall-clock time (flowPhase) and keep
+    // redrawing themselves while visible, independent of the motion style.
+    // ------------------------------------------------------------------------------------
+
+    private var paletteShaderCache: SweepGradient? = null
+    private var paletteShaderList: List<Int>? = null
+    private var paletteShaderCx = 0f
+    private var paletteShaderCy = 0f
+
+    private var sheenShaderCache: SweepGradient? = null
+    private var sheenShaderColor = 0
+    private var sheenShaderCx = 0f
+    private var sheenShaderCy = 0f
+
+    private var liquidShaderCache: SweepGradient? = null
+    private var liquidShaderColor = 0
+    private var liquidShaderCx = 0f
+    private var liquidShaderCy = 0f
+
+    private var grainDots: FloatArray? = null
+    private var grainRadius = 0f
+    private var grainBand = 0f
+    private var grainCx = 0f
+    private var grainCy = 0f
+
+    private val shaderMatrix = Matrix()
+    private val liquidPath = Path()
+    private val liquidCenter = FloatArray(LIQUID_POINTS)
+    private val liquidWidth = FloatArray(LIQUID_POINTS)
+
+    private fun flowPhase(periodMs: Long): Float =
+        (SystemClock.uptimeMillis() % periodMs).toFloat() / periodMs.toFloat()
+
+    /** Multi-color gradient around the ring (null for a single color). Starts at the top like the arcs. */
+    private fun paletteShader(): SweepGradient? {
+        val list = segmentColors
+        if (list.size < 2) return null
+        val cached = paletteShaderCache
+        if (cached != null && paletteShaderList === list && paletteShaderCx == cx && paletteShaderCy == cy) return cached
+        val colors = IntArray(list.size + 1) { list[it % list.size] or (0xFF shl 24) }
+        val shader = SweepGradient(cx, cy, colors, null)
+        shaderMatrix.setRotate(-90f, cx, cy)
+        shader.setLocalMatrix(shaderMatrix)
+        paletteShaderCache = shader
+        paletteShaderList = list
+        paletteShaderCx = cx
+        paletteShaderCy = cy
+        return shader
+    }
+
+    private fun colorAtAngle(deg: Float, fallback: Int): Int {
+        val list = segmentColors
+        if (list.size < 2) return fallback
+        val turn = (((deg + 90f) % 360f) + 360f) % 360f
+        return list[(turn / 360f * list.size).toInt().coerceIn(0, list.size - 1)] or (0xFF shl 24)
+    }
+
+    private fun drawBand(canvas: Canvas, radius: Float, width: Float, color: Int, alpha: Float, shader: Shader?) {
+        paint.style = Paint.Style.STROKE
+        paint.shader = shader
+        paint.strokeWidth = width
+        paint.color = color or (0xFF shl 24)
+        paint.alpha = (alpha * 255f).toInt().coerceIn(0, 255)
+        canvas.drawCircle(cx, cy, radius, paint)
+        paint.shader = null
+    }
+
+    private fun sheenShader(base: Int): SweepGradient {
+        val cached = sheenShaderCache
+        if (cached != null && sheenShaderColor == base && sheenShaderCx == cx && sheenShaderCy == cy) return cached
+        val clear = 0x00FFFFFF
+        val white = ColorUtils.setAlphaComponent(Color.WHITE, 140)
+        val tint = ColorUtils.setAlphaComponent(ColorUtils.blendARGB(base, Color.WHITE, 0.5f), 90)
+        val shader = SweepGradient(
+            cx, cy,
+            intArrayOf(clear, clear, white, clear, clear, tint, clear, clear),
+            floatArrayOf(0f, 0.10f, 0.20f, 0.30f, 0.62f, 0.70f, 0.78f, 1f)
+        )
+        sheenShaderCache = shader
+        sheenShaderColor = base
+        sheenShaderCx = cx
+        sheenShaderCy = cy
+        return shader
+    }
+
+    private fun drawFrosted(canvas: Canvas, alpha: Float) {
+        val density = resources.displayMetrics.density
+        val band = max(thicknessPx * 1.9f, 3f * density)
+        val radius = r + gapPx + band / 2f
+        val flow = flowPhase(if (motionStyle == RingStyle.SWEEP) 4_500L else 9_000L)
+        val base = ringColor or (0xFF shl 24)
+        val palette = paletteShader()
+        paint.clearShadowLayer()
+
+        // Soft bloom, then the milky body of the glass.
+        for (i in FROST_BLOOM_WIDTH.indices) {
+            drawBand(canvas, radius, band * FROST_BLOOM_WIDTH[i], base, FROST_BLOOM_ALPHA[i] * alpha, palette)
+        }
+        drawBand(canvas, radius, band, ColorUtils.blendARGB(base, Color.WHITE, 0.30f), 0.44f * alpha, palette)
+        drawBand(canvas, radius, band * 0.55f, ColorUtils.blendARGB(base, Color.WHITE, 0.62f), 0.22f * alpha, null)
+
+        // A broad sheen slowly travelling around the glass.
+        val sheen = sheenShader(base)
+        shaderMatrix.setRotate(flow * 360f, cx, cy)
+        sheen.setLocalMatrix(shaderMatrix)
+        paint.style = Paint.Style.STROKE
+        paint.shader = sheen
+        paint.alpha = (alpha * 255f).toInt().coerceIn(0, 255)
+        paint.strokeWidth = band
+        canvas.drawCircle(cx, cy, radius, paint)
+        paint.strokeWidth = max(1f, band * 0.09f)
+        canvas.drawCircle(cx, cy, radius + band / 2f, paint)
+        paint.shader = null
+
+        // Polished rims.
+        val rimWidth = max(0.8f, band * 0.06f)
+        drawBand(canvas, radius + band / 2f, rimWidth, Color.WHITE, 0.42f * alpha, null)
+        drawBand(canvas, radius - band / 2f, rimWidth, Color.WHITE, 0.22f * alpha, null)
+
+        // Fine frosted grain.
+        var dots = grainDots
+        if (dots == null || grainRadius != radius || grainBand != band || grainCx != cx || grainCy != cy) {
+            dots = FloatArray(FROST_GRAIN_COUNT * 4)
+            for (i in 0 until FROST_GRAIN_COUNT) {
+                val a = crystalRnd(i, 31) * (2.0 * PI).toFloat()
+                val offset = (crystalRnd(i, 32) - 0.5f) * band * 0.92f
+                dots[i * 4] = cx + cos(a) * (radius + offset)
+                dots[i * 4 + 1] = cy + sin(a) * (radius + offset)
+                dots[i * 4 + 2] = (0.35f + crystalRnd(i, 33) * 0.7f) * density * 0.55f
+                dots[i * 4 + 3] = 0.10f + crystalRnd(i, 34) * 0.28f
+            }
+            grainDots = dots
+            grainRadius = radius
+            grainBand = band
+            grainCx = cx
+            grainCy = cy
+        }
+        paint.style = Paint.Style.FILL
+        for (i in 0 until FROST_GRAIN_COUNT) {
+            paint.color = ColorUtils.setAlphaComponent(
+                Color.WHITE, (dots[i * 4 + 3] * alpha * 255f).toInt().coerceIn(0, 255))
+            canvas.drawCircle(dots[i * 4], dots[i * 4 + 1], dots[i * 4 + 2], paint)
+        }
+        paint.style = Paint.Style.STROKE
+    }
+
+    private fun liquidShader(base: Int): SweepGradient {
+        val cached = liquidShaderCache
+        if (cached != null && liquidShaderColor == base && liquidShaderCx == cx && liquidShaderCy == cy) return cached
+        val dark = ColorUtils.blendARGB(base, Color.BLACK, 0.45f)
+        val light = ColorUtils.blendARGB(base, Color.WHITE, 0.70f)
+        val shader = SweepGradient(
+            cx, cy,
+            intArrayOf(dark, base, light, base, dark, dark),
+            floatArrayOf(0f, 0.22f, 0.36f, 0.5f, 0.75f, 1f)
+        )
+        liquidShaderCache = shader
+        liquidShaderColor = base
+        liquidShaderCx = cx
+        liquidShaderCy = cy
+        return shader
+    }
+
+    private fun drawLiquid(canvas: Canvas, alpha: Float) {
+        val density = resources.displayMetrics.density
+        val tau = (2.0 * PI).toFloat()
+        val band = max(thicknessPx * 1.8f, 3f * density)
+        val radius = r + gapPx + band * 0.7f
+        val flow = flowPhase(if (motionStyle == RingStyle.SWEEP) 3_500L else 7_000L)
+        val base = ringColor or (0xFF shl 24)
+        val palette = paletteShader()
+        if (palette != null) {
+            shaderMatrix.setRotate(-flow * 360f - 90f, cx, cy)
+            palette.setLocalMatrix(shaderMatrix)
+        }
+        paint.clearShadowLayer()
+
+        for (i in LIQUID_GLOW_WIDTH.indices) {
+            drawBand(canvas, radius, band * LIQUID_GLOW_WIDTH[i], base, LIQUID_GLOW_ALPHA[i] * alpha, palette)
+        }
+
+        // The liquid body: a ring whose centerline and thickness slowly slosh.
+        for (i in 0 until LIQUID_POINTS) {
+            val theta = i.toFloat() / LIQUID_POINTS * tau
+            liquidWidth[i] = band * (0.72f + 0.28f *
+                (0.55f * sin(2f * theta - tau * flow) + 0.45f * sin(3f * theta + tau * 2f * flow)))
+            liquidCenter[i] = radius +
+                band * 0.14f * sin(5f * theta - tau * flow * 3f) +
+                band * 0.10f * sin(2f * theta + tau * flow)
+        }
+        liquidPath.rewind()
+        for (i in 0 until LIQUID_POINTS) {
+            val theta = i.toFloat() / LIQUID_POINTS * tau
+            val rr = liquidCenter[i] + liquidWidth[i] / 2f
+            val x = cx + cos(theta) * rr
+            val y = cy + sin(theta) * rr
+            if (i == 0) liquidPath.moveTo(x, y) else liquidPath.lineTo(x, y)
+        }
+        liquidPath.close()
+        for (i in LIQUID_POINTS - 1 downTo 0) {
+            val theta = i.toFloat() / LIQUID_POINTS * tau
+            val rr = liquidCenter[i] - liquidWidth[i] / 2f
+            val x = cx + cos(theta) * rr
+            val y = cy + sin(theta) * rr
+            if (i == LIQUID_POINTS - 1) liquidPath.moveTo(x, y) else liquidPath.lineTo(x, y)
+        }
+        liquidPath.close()
+
+        val body: Shader = palette ?: liquidShader(base).also {
+            shaderMatrix.setRotate(-flow * 360f, cx, cy)
+            it.setLocalMatrix(shaderMatrix)
+        }
+        paint.style = Paint.Style.FILL
+        paint.shader = body
+        paint.alpha = (0.93f * alpha * 255f).toInt().coerceIn(0, 255)
+        canvas.drawPath(liquidPath, paint)
+        paint.shader = null
+
+        // Droplets drifting around the ring at different speeds.
+        for (j in LIQUID_DROPLET_SPEED.indices) {
+            val angle = tau * (flow * LIQUID_DROPLET_SPEED[j] + LIQUID_DROPLET_OFFSET[j])
+            val dropRadius = radius + band * LIQUID_DROPLET_RADIAL[j]
+            val px = cx + cos(angle) * dropRadius
+            val py = cy + sin(angle) * dropRadius
+            val size = band * LIQUID_DROPLET_SIZE[j]
+            val tint = colorAtAngle(angle * (180f / PI.toFloat()), base)
+            val light = ColorUtils.blendARGB(tint, Color.WHITE, 0.7f)
+            paint.color = ColorUtils.setAlphaComponent(tint, (0.28f * alpha * 255f).toInt().coerceIn(0, 255))
+            canvas.drawCircle(px, py, size * 1.5f, paint)
+            paint.color = ColorUtils.setAlphaComponent(light, (0.60f * alpha * 255f).toInt().coerceIn(0, 255))
+            canvas.drawCircle(px, py, size * 0.9f, paint)
+            paint.color = ColorUtils.setAlphaComponent(Color.WHITE, (0.95f * alpha * 255f).toInt().coerceIn(0, 255))
+            canvas.drawCircle(px - size * 0.12f, py - size * 0.14f, size * 0.42f, paint)
+        }
+
+        // Specular glints sliding over the surface.
+        paint.style = Paint.Style.STROKE
+        paint.strokeCap = Paint.Cap.ROUND
+        paint.strokeWidth = max(1f, band * 0.10f)
+        val glintRadius = radius + band * 0.17f
+        oval.set(cx - glintRadius, cy - glintRadius, cx + glintRadius, cy + glintRadius)
+        for (k in LIQUID_GLINT_OFFSET.indices) {
+            val start = (flow + LIQUID_GLINT_OFFSET[k]) * 360f - 17f
+            paint.color = ColorUtils.setAlphaComponent(
+                Color.WHITE, (LIQUID_GLINT_ALPHA[k] * 0.85f * alpha * 255f).toInt().coerceIn(0, 255))
+            canvas.drawArc(oval, start, LIQUID_GLINT_SWEEP[k], false, paint)
+        }
+    }
+
+    private companion object {
+        // Light comes from the upper left of the screen.
+        const val LIGHT_X = -0.507f
+        const val LIGHT_Y = -0.862f
+        const val LIQUID_POINTS = 140
+        const val FROST_GRAIN_COUNT = 110
+        val FROST_BLOOM_WIDTH = floatArrayOf(3.4f, 2.5f, 1.75f)
+        val FROST_BLOOM_ALPHA = floatArrayOf(0.05f, 0.08f, 0.12f)
+        val LIQUID_GLOW_WIDTH = floatArrayOf(3.2f, 2.2f, 1.5f)
+        val LIQUID_GLOW_ALPHA = floatArrayOf(0.06f, 0.10f, 0.14f)
+        val LIQUID_DROPLET_SPEED = floatArrayOf(1f, -2f, 3f)
+        val LIQUID_DROPLET_OFFSET = floatArrayOf(0f, 0.33f, 0.66f)
+        val LIQUID_DROPLET_SIZE = floatArrayOf(0.50f, 0.34f, 0.26f)
+        val LIQUID_DROPLET_RADIAL = floatArrayOf(0f, 0.5f, -0.4f)
+        val LIQUID_GLINT_OFFSET = floatArrayOf(0f, 0.5f)
+        val LIQUID_GLINT_SWEEP = floatArrayOf(70f, 38f)
+        val LIQUID_GLINT_ALPHA = floatArrayOf(0.8f, 0.5f)
     }
 
     private fun drawSweepTrail(canvas: Canvas, radius: Float, color: Int, alpha: Float) {

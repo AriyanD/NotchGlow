@@ -27,6 +27,11 @@ AccessibilityService (overlay host) ──► RingView (TYPE_ACCESSIBILITY_OVERL
 | Settings UI (Compose) | `ui/MainScreen.kt` |
 | Permission + Xiaomi settings shortcuts | `util/Permissions.kt` |
 
+## Behavior notes
+
+- The light is for a **dark, sleeping display only**. If the screen is already on and showing the lock screen when a notification arrives, NotchGlow stays out of the way. The display state is captured by the listener at the moment the notification is posted (`RingRequest.screenOffAtPost`), and the overlay service only makes an exception for a session it started itself (e.g. a second notification arriving during a ring).
+- Visual effects: LED, Neon, Soft, Tungsten, Electric, **Crystal** (quartz-like cluster of hexagonal prisms growing outward from the camera; their height follows the *Cutout radius* slider), **Frosted** (frosted-glass band with grain and a moving sheen) and **Liquid** (a flowing, sloshing liquid ring with droplets). Frosted and Liquid animate continuously while visible.
+
 ## Build
 
 Open the folder in Android Studio (Ladybug or newer), or:

@@ -5,6 +5,7 @@ import android.app.Person
 import android.app.KeyguardManager
 import android.content.ComponentName
 import android.os.Bundle
+import android.os.PowerManager
 import android.util.Log
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
@@ -57,6 +58,9 @@ class RingNotificationListener : NotificationListenerService() {
     }
 
     private fun handle(sbn: StatusBarNotification) {
+        // Capture the display state first, before anything (including our own wake)
+        // can change it. The light is meant for a sleeping display only.
+        val screenOffAtPost = !(getSystemService(POWER_SERVICE) as PowerManager).isInteractive
         val settings = RingSettings(this)
         if (!settings.enabled && settings.pixelArtMode == PixelArtMode.OFF) return
         val pkg = sbn.packageName
@@ -91,6 +95,7 @@ class RingNotificationListener : NotificationListenerService() {
                 blinkCycleMs = if (settings.blinkWhileLocked) settings.blinkCycleSeconds * 1000L else 0L,
                 notificationColors = notificationColors,
                 senderName = sender,
+                screenOffAtPost = screenOffAtPost,
             )
         )
     }

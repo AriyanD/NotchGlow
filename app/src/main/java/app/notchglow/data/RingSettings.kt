@@ -272,11 +272,11 @@ class RingSettings(context: Context) {
             migrateVisualStyleNames()
             return prefs.getString("visual_style", null)
                 ?.let { runCatching { RingStyle.valueOf(it) }.getOrNull() }
-                ?.takeIf { it in setOf(RingStyle.NEON, RingStyle.LED, RingStyle.SOFT, RingStyle.TUNGSTEN, RingStyle.ELECTRIC, RingStyle.CRYSTAL) }
+                ?.takeIf { it in RingStyle.visualStyles }
                 ?: RingStyle.NEON
         }
         set(v) {
-            require(v in setOf(RingStyle.NEON, RingStyle.LED, RingStyle.SOFT, RingStyle.TUNGSTEN, RingStyle.ELECTRIC, RingStyle.CRYSTAL))
+            require(v in RingStyle.visualStyles)
             prefs.edit().putString("visual_style", v.name).putBoolean("visual_style_names_migrated_v3", true).apply()
         }
     var defaultColor: Int
