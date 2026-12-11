@@ -205,13 +205,18 @@ class RingAccessibilityService : AccessibilityService() {
             view.gapPx = settings.gapDp * resources.displayMetrics.density
             configureAppearance(view, settings, currentSourcePackage, currentSenderName, color, currentNotificationColors)
             view.showIcon = settings.showAppIcon
-            view.appIcon = if (settings.showAppIcon) {
-                runCatching { packageManager.getApplicationIcon(packageName).toBitmap(96, 96) }.getOrNull()
-            } else null
+            if (!settings.showAppIcon) {
+                view.appIcon = null
+            } else if (view.appIcon == null) {
+                view.appIcon = runCatching {
+                    packageManager.getApplicationIcon(packageName).toBitmap(96, 96)
+                }.getOrNull()
+            }
             val dm = resources.displayMetrics
             view.manualCenterX = dm.widthPixels * settings.manualXFraction
             view.manualCenterY = settings.manualYDp * dm.density
             view.manualRadiusPx = settings.manualRadiusDp * dm.density
+            view.requestApplyInsets()
             view.invalidate()
         }
     }
