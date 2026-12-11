@@ -31,7 +31,7 @@ class MainActivity : ComponentActivity() {
                 onSurfaceVariant = androidx.compose.ui.graphics.Color(0xFFC0C9C4),
                 outline = androidx.compose.ui.graphics.Color(0xFF46524C)
             )) {
-                Surface(color = androidx.compose.ui.graphics.Color(0xFF000000)) { MainScreen(settings) }
+                Surface(color = androidx.compose.ui.graphics.Color(0xFF121516)) { MainScreen(settings) }
             }
         }
     }
