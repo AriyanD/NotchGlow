@@ -1194,6 +1194,7 @@ private fun AboutAppScreen(modifier: Modifier = Modifier) {
                 ) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("💜 Support NotchGlow", style = MaterialTheme.typography.titleLarge)
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.75f))
                 Text("NotchGlow is free and built in spare time. If it is useful to you and you would like to support further development, you can use one of the options below.",
                     style = MaterialTheme.typography.bodyMedium)
                 Text("USDT · TRC-20", style = MaterialTheme.typography.titleSmall)
@@ -1226,6 +1227,7 @@ private fun AboutAppScreen(modifier: Modifier = Modifier) {
                 ) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Developer", style = MaterialTheme.typography.titleLarge)
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.75f))
                 Text("Designed and developed by AriyanD", style = MaterialTheme.typography.bodyMedium)
                 TextButton(onClick = { openUrl("https://github.com/AriyanD") }) { Text("GitHub profile · github.com/AriyanD") }
                 TextButton(onClick = { openUrl("https://github.com/AriyanD/NotchGlow") }) { Text("NotchGlow repository") }
@@ -1239,6 +1241,7 @@ private fun AboutAppScreen(modifier: Modifier = Modifier) {
                 ) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("App updates", style = MaterialTheme.typography.titleLarge)
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.75f))
                 Text("Installed version: $installedVersion", style = MaterialTheme.typography.bodyMedium)
                 Text("Check the official NotchGlow GitHub releases for newer versions. Download and install any newer APK manually from the official release page.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
