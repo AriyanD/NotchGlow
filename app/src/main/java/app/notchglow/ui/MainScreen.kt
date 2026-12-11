@@ -275,10 +275,6 @@ fun MainScreen(settings: RingSettings) {
                             )
                         }
                         if (permissionsExpanded) {
-                        Text(
-                            "Complete the setup steps in order: allow restricted settings first on Android 13+ when installed from an APK, then grant Notification access and Accessibility. Xiaomi options help keep the service running in the background.",
-                            style = MaterialTheme.typography.bodySmall
-                        )
                         PermissionRow(
                             "1. Allow restricted settings",
                             "Required on Android 13+ when NotchGlow is installed from an APK. Open App info, tap the three-dot menu in the top-right, choose Allow restricted settings, and confirm. Android hides this control in the App info menu; the app cannot enable it or reliably read its status itself. Do this before granting Notification access or Accessibility.",
