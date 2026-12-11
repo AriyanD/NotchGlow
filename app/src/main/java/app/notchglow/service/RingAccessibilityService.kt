@@ -188,6 +188,34 @@ class RingAccessibilityService : AccessibilityService() {
         showOverlay(color, packageName, preview = true)
     }
 
+    fun refreshPreviewRing(color: Int) {
+        previewColor = color
+        handler.post {
+            val view = ringView
+            if (!previewActive || view == null) {
+                showPreviewRing(color)
+                return@post
+            }
+            val settings = RingSettings(this)
+            currentBaseColor = color
+            view.ringColor = color or (0xFF shl 24)
+            view.motionStyle = settings.motionStyle
+            view.visualStyle = settings.visualStyle
+            view.thicknessPx = settings.thicknessDp * resources.displayMetrics.density
+            view.gapPx = settings.gapDp * resources.displayMetrics.density
+            configureAppearance(view, settings, currentSourcePackage, currentSenderName, color, currentNotificationColors)
+            view.showIcon = settings.showAppIcon
+            view.appIcon = if (settings.showAppIcon) {
+                runCatching { packageManager.getApplicationIcon(packageName).toBitmap(96, 96) }.getOrNull()
+            } else null
+            val dm = resources.displayMetrics
+            view.manualCenterX = dm.widthPixels * settings.manualXFraction
+            view.manualCenterY = settings.manualYDp * dm.density
+            view.manualRadiusPx = settings.manualRadiusDp * dm.density
+            view.invalidate()
+        }
+    }
+
     fun hidePreviewRing() {
         handler.post {
             previewRequested = false
