@@ -21,7 +21,7 @@ object ServiceHealth {
 
     fun ensureAccessibilityEnabled(ctx: Context): Boolean {
         val settings = RingSettings(ctx)
-        if ((!settings.enabled && settings.pixelArtMode == PixelArtMode.OFF) || !canWriteSecureSettings(ctx)) return false
+        if (!settings.autoAccessibilityRecovery || (!settings.enabled && settings.pixelArtMode == PixelArtMode.OFF) || !canWriteSecureSettings(ctx)) return false
         return runCatching {
             val cr = ctx.contentResolver
             val component = ComponentName(ctx, RingAccessibilityService::class.java)
