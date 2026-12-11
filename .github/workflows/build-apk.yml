@@ -1,6 +1,9 @@
 name: Build NotchGlow APKs
 
 on:
+  pull_request:
+    branches:
+      - main
   push:
     branches:
       - feature/persistent-screen-and-multi-notification-colors
