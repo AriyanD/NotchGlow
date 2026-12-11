@@ -580,6 +580,7 @@ fun MainScreen(settings: RingSettings) {
                                 appSegmentCount = it.roundToInt().coerceIn(1, 8)
                                 settings.setAppSegmentCount(app.pkg, appSegmentCount)
                             },
+                            modifier = Modifier.padding(horizontal = 12.dp),
                             valueRange = 1f..8f,
                             steps = 6
                         )
@@ -610,6 +611,7 @@ fun MainScreen(settings: RingSettings) {
                                 appNestedRingCount = it.roundToInt().coerceIn(1, 4)
                                 settings.setAppNestedRingCount(app.pkg, appNestedRingCount)
                             },
+                            modifier = Modifier.padding(horizontal = 12.dp),
                             valueRange = 1f..4f,
                             steps = 2
                         )
