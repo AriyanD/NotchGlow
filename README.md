@@ -199,7 +199,3 @@ NotchGlow is free and built in spare time. If it is useful to you and you would 
 </div>
 
 Support is entirely optional. Starring the repository, reporting bugs and sharing the app with a friend help just as much. 💜
-
-## License
-
-MIT. See [LICENSE](LICENSE).
