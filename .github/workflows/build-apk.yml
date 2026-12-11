@@ -52,14 +52,14 @@ jobs:
           cp app/build/outputs/apk/debug/*.apk dist/NotchGlow-debug.apk
           cp app/build/outputs/apk/release/*.apk dist/NotchGlow-release.apk
       - name: Upload debug APK separately
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: NotchGlow-debug
           path: dist/NotchGlow-debug.apk
           if-no-files-found: error
           retention-days: 14
       - name: Upload release APK separately
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: NotchGlow-release
           path: dist/NotchGlow-release.apk
