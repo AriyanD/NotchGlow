@@ -1704,12 +1704,12 @@ private fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Un
 @Composable
 private fun ColorPalette(selected: Int, onPick: (Int) -> Unit) {
     var showPicker by remember { mutableStateOf(false) }
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         palette.forEach { color ->
-            Box(Modifier.size(if (color == selected) 40.dp else 32.dp)
+            Box(Modifier.size(if (color == selected) 34.dp else 30.dp)
                 .clip(CircleShape).background(Color(color)).clickable { onPick(color) })
         }
-        Box(Modifier.size(36.dp).clip(CircleShape)
+        Box(Modifier.size(32.dp).clip(CircleShape)
             .background(MaterialTheme.colorScheme.secondaryContainer).clickable { showPicker = true },
             contentAlignment = Alignment.Center) { Text("+", style = MaterialTheme.typography.titleLarge) }
     }
