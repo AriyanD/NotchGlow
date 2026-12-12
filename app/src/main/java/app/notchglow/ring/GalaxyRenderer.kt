@@ -19,8 +19,10 @@ import kotlin.math.sin
 /**
  * Galaxy: the camera is the Sun, a glowing Earth (with its Moon) orbits it among twinkling
  * stars, drifting dust and the odd shooting star.
- *  - Earth is blue/green by default; an explicitly chosen color tints it.
- *  - "Number of rings" adds Mars, Jupiter and Saturn on orbits further out.
+ *  - Earth is a solid, bright blue/green ball by default; an explicitly chosen color recolors it
+ *    (ocean in that color, continents in a shifted hue so it still reads as a planet).
+ *  - "Number of rings" adds Mars, Jupiter and Saturn on orbits further out. They are drawn as
+ *    solid, luminous balls (not just a trail) and are larger than in the first version.
  *  - Ring thickness pushes every orbit further from the Sun.
  */
 internal class GalaxyRenderer : ThemeRenderer() {
@@ -49,10 +51,10 @@ internal class GalaxyRenderer : ThemeRenderer() {
     private var nextMeteorIn = 0.6f
 
     private val planets = arrayOf(
-        Planet(88f, 15.5f, 0.42f, -0.94f, 24),
-        Planet(114f, 10f, 0.30f, 2.4f, 16),
-        Planet(142f, 19f, 0.20f, 4.6f, 12),
-        Planet(170f, 14f, 0.14f, 1.0f, 10)
+        Planet(90f, 19.5f, 0.42f, -0.94f, 24),
+        Planet(124f, 14.5f, 0.30f, 2.4f, 16),
+        Planet(160f, 23f, 0.20f, 4.6f, 12),
+        Planet(198f, 16.5f, 0.14f, 1.0f, 10)
     )
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -88,18 +90,15 @@ internal class GalaxyRenderer : ThemeRenderer() {
         floatArrayOf(0f, 0.6f, 1f), Shader.TileMode.CLAMP
     )
 
-    // Planet look, in "base planet" coordinates (radius 15.5) so every planet scales alike.
-    private val earthHalo: Shader = RadialGradient(
-        0f, 0f, 30f, intArrayOf(argb(90, 200, 255, 0.55f), argb(90, 200, 255, 0f)),
-        floatArrayOf(0.5f, 1f), Shader.TileMode.CLAMP
-    )
+    // Planet look, in "base planet" coordinates (radius BALL) so every planet scales alike.
+    // Colors are deliberately light and saturated so the balls read well on a black screen.
     private val nightShade: Shader = RadialGradient(
-        7f, 7f, 24f, intArrayOf(argb(2, 10, 30, 0f), argb(2, 10, 30, 0.12f), argb(2, 10, 30, 0.42f)),
+        7f, 7f, 24f, intArrayOf(argb(10, 30, 70, 0f), argb(10, 30, 70, 0.08f), argb(10, 30, 70, 0.30f)),
         floatArrayOf(0.35f, 0.7f, 1f), Shader.TileMode.CLAMP
     )
-    private val marsShader: Shader = sphere(Color.rgb(240, 150, 110), Color.rgb(210, 96, 58), Color.rgb(112, 42, 22))
-    private val jupiterShader: Shader = sphere(Color.rgb(236, 208, 168), Color.rgb(201, 143, 90), Color.rgb(112, 74, 42))
-    private val saturnShader: Shader = sphere(Color.rgb(246, 226, 172), Color.rgb(217, 183, 106), Color.rgb(128, 98, 44))
+    private val marsShader: Shader = sphere(Color.rgb(255, 196, 156), Color.rgb(244, 124, 84), Color.rgb(188, 76, 48))
+    private val jupiterShader: Shader = sphere(Color.rgb(255, 238, 205), Color.rgb(236, 184, 126), Color.rgb(186, 126, 80))
+    private val saturnShader: Shader = sphere(Color.rgb(255, 246, 206), Color.rgb(246, 216, 144), Color.rgb(204, 164, 96))
     private val planetHalos = HashMap<Int, Shader>()
 
     private var oceanKey = Int.MIN_VALUE
@@ -108,12 +107,16 @@ internal class GalaxyRenderer : ThemeRenderer() {
     private var landB = 0
     private var rim = 0
     private var trailColor = 0
+    private var earthHalo = 0
 
     private fun sphere(light: Int, mid: Int, dark: Int): Shader = RadialGradient(
         -5.4f, -5.4f, 24f, intArrayOf(light, mid, dark), floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP
     )
 
-    override fun extent(p: ThemeParams): Float = 215f * p.spread.coerceAtLeast(1f) + 30f
+    override fun extent(p: ThemeParams): Float = 240f * p.spread.coerceAtLeast(1f) + 20f
+
+    private fun hsv(h: Float, sat: Float, v: Float): Int =
+        Color.HSVToColor(floatArrayOf(((h % 360f) + 360f) % 360f, sat.coerceIn(0f, 1f), v.coerceIn(0f, 1f)))
 
     private fun applyPalette(p: ThemeParams) {
         val key = if (p.custom) (p.color or (0xFF shl 24)) else 0
@@ -121,25 +124,42 @@ internal class GalaxyRenderer : ThemeRenderer() {
         oceanKey = key
         if (p.custom) {
             val c = p.color or (0xFF shl 24)
-            oceanShader = sphere(mixColor(c, Color.WHITE, 0.5f), c, mixColor(c, Color.BLACK, 0.45f))
-            landA = mixColor(c, Color.WHITE, 0.6f)
-            landB = mixColor(c, Color.BLACK, 0.3f)
-            rim = withAlphaF(mixColor(c, Color.WHITE, 0.65f), 0.65f)
-            trailColor = c
+            val hv = FloatArray(3)
+            Color.colorToHSV(c, hv)
+            if (hv[1] < 0.15f) {
+                // White / grey pick: keep it neutral but bright.
+                oceanShader = sphere(Color.WHITE, mixColor(c, Color.WHITE, 0.55f), mixColor(c, Color.BLACK, 0.2f))
+                landA = mixColor(c, Color.BLACK, 0.25f)
+                landB = mixColor(c, Color.BLACK, 0.4f)
+                rim = argb(255, 255, 255, 0.7f)
+                trailColor = Color.WHITE
+                earthHalo = Color.WHITE
+            } else {
+                val h = hv[0]
+                val sMid = hv[1].coerceIn(0.55f, 0.95f)
+                // Always light: value stays high no matter how dark the picked color is.
+                oceanShader = sphere(hsv(h, sMid * 0.45f, 1f), hsv(h, sMid, 1f), hsv(h, sMid, 0.8f))
+                // Continents sit 60 degrees down the wheel (blue -> green, like the default).
+                landA = hsv(h - 60f, 0.6f, 1f)
+                landB = hsv(h - 60f, 0.8f, 0.9f)
+                rim = withAlphaF(hsv(h, 0.25f, 1f), 0.7f)
+                trailColor = hsv(h, 0.6f, 1f)
+                earthHalo = hsv(h, 0.5f, 1f)
+            }
         } else {
-            oceanShader = sphere(Color.rgb(125, 211, 252), Color.rgb(56, 189, 248), Color.rgb(2, 132, 199))
-            landA = Color.rgb(74, 222, 128)
-            landB = Color.rgb(34, 197, 94)
-            rim = argb(165, 232, 255, 0.65f)
+            oceanShader = sphere(Color.rgb(160, 228, 255), Color.rgb(64, 190, 255), Color.rgb(24, 142, 232))
+            landA = Color.rgb(104, 242, 150)
+            landB = Color.rgb(56, 214, 112)
+            rim = argb(190, 240, 255, 0.7f)
             trailColor = Color.rgb(80, 185, 255)
+            earthHalo = Color.rgb(110, 210, 255)
         }
     }
 
     override fun render(canvas: Canvas, p: ThemeParams) {
         applyPalette(p)
         drawStars(canvas)
-        paint.fill(0)
-        paint.shader = nebula
+        paint.fillShader(nebula)
         canvas.drawCircle(0f, 0f, 134f, paint)
         paint.shader = null
         drawMeteors(canvas)
@@ -202,6 +222,7 @@ internal class GalaxyRenderer : ThemeRenderer() {
             val tx = m.x - m.vx / sp * m.length
             val ty = m.y - m.vy / sp * m.length
             addPaint.style = Paint.Style.STROKE
+            addPaint.color = Color.BLACK // opaque: the paint alpha would otherwise dim the gradient
             addPaint.strokeWidth = 2.2f
             addPaint.strokeCap = Paint.Cap.ROUND
             addPaint.shader = LinearGradient(
@@ -222,6 +243,7 @@ internal class GalaxyRenderer : ThemeRenderer() {
         canvas.save()
         canvas.scale(pulse, pulse)
         addPaint.style = Paint.Style.FILL
+        addPaint.color = Color.BLACK
         addPaint.shader = sunGlow
         canvas.drawCircle(0f, 0f, DESIGN_CAM_R + 30f, addPaint)
         addPaint.shader = null
@@ -242,7 +264,7 @@ internal class GalaxyRenderer : ThemeRenderer() {
 
         // Faint orbit path, then a fading comet-like trail behind the planet.
         canvas.drawCircle(0f, 0f, orbit, dashPaint)
-        val tc = when (index) { 0 -> trailColor; 1 -> Color.rgb(255, 130, 90); 2 -> Color.rgb(255, 200, 140); else -> Color.rgb(250, 225, 150) }
+        val tc = when (index) { 0 -> trailColor; 1 -> Color.rgb(255, 150, 100); 2 -> Color.rgb(255, 215, 160); else -> Color.rgb(255, 235, 170) }
         paint.style = Paint.Style.STROKE
         paint.shader = null
         paint.strokeCap = Paint.Cap.ROUND
@@ -259,8 +281,8 @@ internal class GalaxyRenderer : ThemeRenderer() {
 
         canvas.save()
         canvas.translate(x, y)
-        if (index == 0) drawMoon(canvas)
-        val s = pl.radius / 15.5f
+        val s = pl.radius / BALL
+        if (index == 0) drawMoon(canvas, pl.radius)
         canvas.scale(s, s)
         when (index) {
             0 -> drawEarth(canvas)
@@ -272,55 +294,71 @@ internal class GalaxyRenderer : ThemeRenderer() {
     }
 
     private fun halo(canvas: Canvas, color: Int) {
+        if (planetHalos.size > 16) planetHalos.clear()
         val shader = planetHalos.getOrPut(color) {
             RadialGradient(0f, 0f, 30f, intArrayOf(withAlphaF(color, 0.45f), withAlphaF(color, 0f)),
                 floatArrayOf(0.5f, 1f), Shader.TileMode.CLAMP)
         }
-        paint.fill(0); paint.shader = shader
+        paint.fillShader(shader)
         canvas.drawCircle(0f, 0f, 30f, paint)
         paint.shader = null
+    }
+
+    /** Clip to the planet disc (base coordinates) while [block] paints its surface. */
+    private inline fun onBall(canvas: Canvas, block: () -> Unit) {
+        canvas.save()
+        path.rewind(); path.addCircle(0f, 0f, BALL, Path.Direction.CW); canvas.clipPath(path)
+        block()
+        canvas.restore()
+    }
+
+    private fun blob(canvas: Canvas, cx: Float, cy: Float, rx: Float, ry: Float, rot: Float, color: Int) {
+        paint.fill(color)
+        canvas.save(); canvas.translate(cx, cy); canvas.rotate(rot * 180f / PI.toFloat())
+        canvas.drawOval(-rx, -ry, rx, ry, paint); canvas.restore()
+    }
+
+    /** Wraps a scrolling x into [-22, 22) so a surface feature re-enters just after leaving the disc. */
+    private fun wrap(x: Float): Float {
+        var v = (x + 22f) % 44f
+        if (v < 0f) v += 44f
+        return v - 22f
     }
 
     private fun drawEarth(canvas: Canvas) {
-        paint.fill(0); paint.shader = earthHalo
-        canvas.drawCircle(0f, 0f, 30f, paint)
-        paint.shader = oceanShader
-        canvas.drawCircle(0f, 0f, 15.5f, paint)
+        halo(canvas, earthHalo)
+        paint.fillShader(oceanShader)
+        canvas.drawCircle(0f, 0f, BALL, paint)
         paint.shader = null
 
-        canvas.save()
-        path.rewind(); path.addCircle(0f, 0f, 15.5f, Path.Direction.CW)
-        canvas.clipPath(path)
-        val off = ((t * 2.2f) % 37.2f) - 18.6f
-        fun land(cx: Float, cy: Float, rx: Float, ry: Float, rot: Float, color: Int) {
-            paint.fill(color)
-            canvas.save(); canvas.translate(cx, cy); canvas.rotate(rot * 180f / PI.toFloat())
-            canvas.drawOval(-rx, -ry, rx, ry, paint); canvas.restore()
+        onBall(canvas) {
+            val sx = t * 2.2f
+            // Four continents spread over one full turn, so there is always green in view.
+            blob(canvas, wrap(-3f + sx), -4f, 6.8f, 4.8f, 0.4f, landA)
+            blob(canvas, wrap(6f + sx), 4f, 5.5f, 4.2f, -0.3f, landB)
+            blob(canvas, wrap(-18f + sx), 2f, 5.2f, 4.0f, 0.2f, landA)
+            blob(canvas, wrap(14f + sx), -2f, 4.6f, 3.6f, 0.5f, landB)
+            val cl = argb(255, 255, 255, 0.5f)
+            blob(canvas, wrap(-6f - sx * 0.5f), -7f, 7f, 1.8f, -0.2f, cl)
+            blob(canvas, wrap(4f - sx * 0.4f), 8f, 6f, 1.6f, 0.15f, cl)
+            paint.fillShader(nightShade)
+            canvas.drawRect(-BALL, -BALL, BALL, BALL, paint)
+            paint.shader = null
         }
-        land(off - 3f, -4f, 6.8f, 4.8f, 0.4f, landA)
-        land(off + 6f, 4f, 5.5f, 4.2f, -0.3f, landB)
-        land(off - 18f, 2f, 5.2f, 4.0f, 0.2f, landA)
-        land(-off * 0.5f, -6f, 7f, 1.8f, -0.2f, argb(255, 255, 255, 0.45f))
-        land(off * 0.4f, 7f, 6f, 1.6f, 0.15f, argb(255, 255, 255, 0.45f))
-        paint.fill(0); paint.shader = nightShade
-        canvas.drawRect(-15.5f, -15.5f, 15.5f, 15.5f, paint)
-        paint.shader = null
-        canvas.restore()
 
         paint.style = Paint.Style.STROKE; paint.strokeWidth = 1f; paint.color = rim
-        canvas.drawCircle(0f, 0f, 15.2f, paint)
+        canvas.drawCircle(0f, 0f, BALL - 0.3f, paint)
     }
 
-    private fun drawMoon(canvas: Canvas) {
+    private fun drawMoon(canvas: Canvas, earthRadius: Float) {
+        val orbit = earthRadius + 12f
         paint.style = Paint.Style.STROKE; paint.shader = null; paint.strokeWidth = 0.8f
-        paint.color = argb(200, 215, 240, 0.15f)
-        canvas.drawCircle(0f, 0f, 28f, paint)
+        paint.color = argb(200, 215, 240, 0.2f)
+        canvas.drawCircle(0f, 0f, orbit, paint)
         val a = t * 2.1f
-        val mx = cos(a) * 28f
-        val my = sin(a) * 28f
-        canvas.save(); canvas.translate(mx, my)
-        paint.fill(0); paint.shader = moonShader
-        canvas.drawCircle(0f, 0f, 5.2f, paint)
+        canvas.save(); canvas.translate(cos(a) * orbit, sin(a) * orbit)
+        paint.fillShader(moonShader)
+        canvas.drawCircle(0f, 0f, 5.6f, paint)
         paint.shader = null
         paint.fill(argb(90, 98, 115, 0.45f))
         canvas.drawCircle(-1.4f, -0.8f, 1.1f, paint)
@@ -330,50 +368,68 @@ internal class GalaxyRenderer : ThemeRenderer() {
 
     private fun drawMars(canvas: Canvas) {
         halo(canvas, Color.rgb(255, 140, 90))
-        paint.fill(0); paint.shader = marsShader
-        canvas.drawCircle(0f, 0f, 15.5f, paint)
+        paint.fillShader(marsShader)
+        canvas.drawCircle(0f, 0f, BALL, paint)
         paint.shader = null
-        canvas.save()
-        path.rewind(); path.addCircle(0f, 0f, 15.5f, Path.Direction.CW); canvas.clipPath(path)
-        paint.fill(argb(120, 50, 30, 0.35f)); canvas.drawOval(-9f + (t * 1.2f) % 18f - 4f, -3f, -2f + (t * 1.2f) % 18f - 4f, 3f, paint)
-        paint.fill(argb(255, 240, 230, 0.7f)); canvas.drawOval(-6f, -15.5f, 6f, -11f, paint)
-        canvas.restore()
+        onBall(canvas) {
+            val sx = wrap(t * 1.2f - 6f)
+            blob(canvas, sx, -2f, 6.5f, 3.2f, 0.2f, argb(168, 62, 36, 0.5f))
+            blob(canvas, wrap(sx + 17f), 5f, 4.5f, 2.4f, -0.2f, argb(168, 62, 36, 0.4f))
+            paint.fill(argb(255, 245, 238, 0.85f)); canvas.drawOval(-6.5f, -15.5f, 6.5f, -11f, paint)
+            paint.fill(argb(255, 245, 238, 0.6f)); canvas.drawOval(-4.5f, 12.5f, 4.5f, 15.5f, paint)
+        }
     }
 
     private fun drawJupiter(canvas: Canvas) {
-        halo(canvas, Color.rgb(255, 200, 140))
-        paint.fill(0); paint.shader = jupiterShader
-        canvas.drawCircle(0f, 0f, 15.5f, paint)
+        halo(canvas, Color.rgb(255, 205, 145))
+        paint.fillShader(jupiterShader)
+        canvas.drawCircle(0f, 0f, BALL, paint)
         paint.shader = null
-        canvas.save()
-        path.rewind(); path.addCircle(0f, 0f, 15.5f, Path.Direction.CW); canvas.clipPath(path)
-        paint.fill(argb(181, 115, 63, 0.5f)); canvas.drawRect(-16f, -9f, 16f, -5.5f, paint)
-        paint.fill(argb(240, 220, 185, 0.55f)); canvas.drawRect(-16f, -2.5f, 16f, 1f, paint)
-        paint.fill(argb(168, 100, 58, 0.55f)); canvas.drawRect(-16f, 3.5f, 16f, 7f, paint)
-        paint.fill(argb(184, 74, 42, 0.8f))
-        val spot = ((t * 1.6f) % 40f) - 20f
-        canvas.drawOval(spot - 2.4f, 4.2f, spot + 2.4f, 6.4f, paint)
-        canvas.restore()
+        onBall(canvas) {
+            paint.fill(argb(222, 150, 96, 0.6f)); canvas.drawRect(-16f, -13f, 16f, -11f, paint)
+            paint.fill(argb(205, 128, 78, 0.7f)); canvas.drawRect(-16f, -9f, 16f, -5.5f, paint)
+            paint.fill(argb(255, 242, 220, 0.65f)); canvas.drawRect(-16f, -2.5f, 16f, 1f, paint)
+            paint.fill(argb(198, 118, 72, 0.7f)); canvas.drawRect(-16f, 3.5f, 16f, 7f, paint)
+            paint.fill(argb(226, 160, 108, 0.55f)); canvas.drawRect(-16f, 10f, 16f, 12.5f, paint)
+            val spot = wrap(t * 1.6f - 6f)
+            paint.fill(argb(232, 88, 52, 0.95f))
+            canvas.drawOval(spot - 3.2f, 3.8f, spot + 3.2f, 6.8f, paint)
+        }
     }
 
     private fun drawSaturn(canvas: Canvas) {
-        halo(canvas, Color.rgb(250, 225, 150))
+        halo(canvas, Color.rgb(255, 232, 160))
         canvas.save()
         canvas.rotate(-20f)
-        oval.set(-29f, -7.5f, 29f, 7.5f)
-        paint.style = Paint.Style.STROKE; paint.shader = null
-        // Back half of the rings, then the planet, then the front half.
-        paint.strokeWidth = 3.4f; paint.color = argb(230, 200, 140, 0.55f)
-        canvas.drawArc(oval, 180f, 180f, false, paint)
-        paint.fill(0); paint.shader = saturnShader
-        canvas.drawCircle(0f, 0f, 15.5f, paint)
+        // Back half of the rings (above the planet), then the ball, then the front half.
+        saturnRings(canvas, 180f)
+        paint.fillShader(saturnShader)
+        canvas.drawCircle(0f, 0f, BALL, paint)
         paint.shader = null
-        paint.style = Paint.Style.STROKE
-        paint.strokeWidth = 3.4f; paint.color = argb(240, 215, 160, 0.8f)
-        canvas.drawArc(oval, 0f, 180f, false, paint)
-        paint.strokeWidth = 1f; paint.color = argb(120, 90, 40, 0.5f)
-        oval.set(-24f, -6.2f, 24f, 6.2f)
-        canvas.drawArc(oval, 0f, 180f, false, paint)
+        onBall(canvas) {
+            paint.fill(argb(214, 168, 96, 0.4f)); canvas.drawRect(-16f, -7f, 16f, -4.5f, paint)
+            paint.fill(argb(255, 240, 200, 0.4f)); canvas.drawRect(-16f, 0f, 16f, 2.5f, paint)
+            paint.fill(argb(206, 156, 90, 0.4f)); canvas.drawRect(-16f, 6f, 16f, 8.5f, paint)
+        }
+        saturnRings(canvas, 0f)
         canvas.restore()
+    }
+
+    /** One half of Saturn's rings: [startAngle] 180 = far side (top), 0 = near side (bottom). */
+    private fun saturnRings(canvas: Canvas, startAngle: Float) {
+        paint.style = Paint.Style.STROKE; paint.shader = null
+        oval.set(-31f, -8.4f, 31f, 8.4f)
+        paint.strokeWidth = 3.4f; paint.color = argb(246, 212, 140, if (startAngle == 0f) 0.95f else 0.7f)
+        canvas.drawArc(oval, startAngle, 180f, false, paint)
+        oval.set(-24f, -6.4f, 24f, 6.4f)
+        paint.strokeWidth = 3.2f; paint.color = argb(255, 236, 184, if (startAngle == 0f) 1f else 0.78f)
+        canvas.drawArc(oval, startAngle, 180f, false, paint)
+        oval.set(-27.5f, -7.4f, 27.5f, 7.4f) // thin dark gap between the two bands
+        paint.strokeWidth = 0.8f; paint.color = argb(120, 80, 30, 0.45f)
+        canvas.drawArc(oval, startAngle, 180f, false, paint)
+    }
+
+    private companion object {
+        const val BALL = 15.5f
     }
 }

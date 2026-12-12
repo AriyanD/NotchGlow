@@ -21,7 +21,7 @@ import kotlin.math.sqrt
 /**
  * Poop: five lumpy brown pieces (with corn kernels and wet spots) wrap the camera, green
  * stink waves rise off them, and flies circle around and sometimes land on the pieces.
- * The palette is deliberately fixed; this theme ignores the chosen ring color.
+ * The palette is deliberately fixed (bright browns so it reads on a black screen); this theme ignores the chosen ring color.
  */
 internal class PoopRenderer : ThemeRenderer() {
     private class Mark(val u: Float, val v: Float, val rx: Float, val ry: Float, val dark: Boolean)
@@ -41,24 +41,24 @@ internal class PoopRenderer : ThemeRenderer() {
 
     private val pieces = listOf(
         Piece(-0.55f, 1.68f, 51f, 11.2f, 1.5f, droopEnd = 32f, pullXEnd = 24f, sCurve = true, roundEnd = true,
-            organic = true, phase = 0f, shade = shade("#331A0A", "#6B3D1D", "#875029", "#4D2811"),
+            organic = true, phase = 0f, shade = shade("#6E3A16", "#B26B34", "#D98B4A", "#955320"),
             corns = listOf(Corn(0.24f, -0.18f, 3.4f, 0.4f), Corn(0.68f, 0.16f, 3.8f, -0.6f)),
             marks = listOf(Mark(0.12f, 0.10f, 4.5f, 2.2f, true), Mark(0.27f, -0.25f, 6f, 2.8f, false),
                 Mark(0.48f, -0.05f, 7.2f, 3.2f, true), Mark(0.71f, 0.28f, 5.5f, 2.5f, false))),
         Piece(1.38f, 1.68f, 53f, 9.4f, -2.4f, roundStart = true, phase = 1.4f,
-            shade = shade("#2E1608", "#633719", "#7D4823", "#46230E"), corns = emptyList(),
+            shade = shade("#683614", "#A8622E", "#CF8444", "#8C4D1E"), corns = emptyList(),
             marks = listOf(Mark(0.24f, -0.16f, 4f, 2f, true), Mark(0.58f, 0.22f, 5.2f, 2.4f, false))),
         Piece(2.74f, 1.74f, 52f, 12.2f, -5.2f, organic = true, phase = 2.6f,
-            shade = shade("#381D0C", "#704120", "#8E552D", "#522C13"),
+            shade = shade("#743F1A", "#BB7238", "#E3944F", "#9C5924"),
             corns = listOf(Corn(0.32f, -0.14f, 3.4f, 0.9f), Corn(0.72f, 0.20f, 4f, -0.4f)),
             marks = listOf(Mark(0.15f, 0.24f, 5.5f, 2.6f, true), Mark(0.34f, -0.22f, 6.8f, 3f, false),
                 Mark(0.63f, 0.05f, 6.2f, 2.9f, true))),
         Piece(4.19f, 1.05f, 62f, 8.8f, 3.5f, flareEnd = 8f, mirror = true, phase = 3.9f,
-            shade = shade("#301809", "#673A1B", "#824D27", "#4A2610"),
+            shade = shade("#6A3815", "#AF6A33", "#D68947", "#92501F"),
             corns = listOf(Corn(0.52f, 0.14f, 3.5f, 0.8f)),
             marks = listOf(Mark(0.80f, -0.22f, 4.2f, 2f, false), Mark(0.50f, 0.12f, 5.6f, 2.4f, true))),
         Piece(4.90f, 1.32f, 52f, 10.2f, -1.2f, phase = 5.1f,
-            shade = shade("#351B0B", "#6D3E1E", "#8A522B", "#4F2A12"),
+            shade = shade("#703C18", "#B46C35", "#DC8D4C", "#97551F"),
             corns = listOf(Corn(0.56f, -0.16f, 3.6f, 0.5f)),
             marks = listOf(Mark(0.14f, 0.18f, 4.8f, 2.3f, true), Mark(0.41f, -0.12f, 6.4f, 2.7f, false)))
     )
@@ -87,13 +87,13 @@ internal class PoopRenderer : ThemeRenderer() {
     private val iy = FloatArray(STEPS + 1)
 
     private val glow: Shader = RadialGradient(
-        0f, 0f, 120f, intArrayOf(argb(92, 54, 24, 0f), argb(92, 54, 24, 0f), argb(104, 68, 28, 0.22f), argb(0, 0, 0, 0f)),
+        0f, 0f, 120f, intArrayOf(argb(150, 95, 40, 0f), argb(150, 95, 40, 0f), argb(160, 100, 40, 0.30f), argb(0, 0, 0, 0f)),
         floatArrayOf(0f, 0.317f, 0.67f, 1f), Shader.TileMode.CLAMP
     )
-    private val markDark: Shader = RadialGradient(0f, 0f, 1f, argb(34, 15, 5, 0.42f), argb(34, 15, 5, 0f), Shader.TileMode.CLAMP)
-    private val markLight: Shader = RadialGradient(0f, 0f, 1f, argb(175, 118, 72, 0.28f), argb(175, 118, 72, 0f), Shader.TileMode.CLAMP)
+    private val markDark: Shader = RadialGradient(0f, 0f, 1f, argb(60, 28, 10, 0.34f), argb(60, 28, 10, 0f), Shader.TileMode.CLAMP)
+    private val markLight: Shader = RadialGradient(0f, 0f, 1f, argb(255, 190, 130, 0.32f), argb(255, 190, 130, 0f), Shader.TileMode.CLAMP)
     private val wet: Shader = RadialGradient(
-        0f, 0f, 13f, intArrayOf(argb(38, 18, 4, 0.68f), argb(72, 38, 12, 0.42f), argb(72, 38, 12, 0f)),
+        0f, 0f, 13f, intArrayOf(argb(85, 42, 14, 0.55f), argb(120, 64, 24, 0.35f), argb(120, 64, 24, 0f)),
         floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP
     )
     private val kernel: Shader = RadialGradient(
@@ -119,8 +119,8 @@ internal class PoopRenderer : ThemeRenderer() {
         for (i in px.indices) {
             val r = rnd.nextFloat()
             px[i] = when {
-                r < 0.34f -> argb(26, 10, 3, 0.10f + rnd.nextFloat() * 0.20f)
-                r > 0.72f -> argb(195, 135, 82, 0.07f + rnd.nextFloat() * 0.14f)
+                r < 0.34f -> argb(60, 28, 8, 0.06f + rnd.nextFloat() * 0.12f)
+                r > 0.72f -> argb(240, 175, 115, 0.10f + rnd.nextFloat() * 0.18f)
                 else -> 0
             }
         }
@@ -187,7 +187,7 @@ internal class PoopRenderer : ThemeRenderer() {
     }
 
     private fun drawPieces(canvas: Canvas) {
-        paint.fill(0); paint.shader = glow
+        paint.fillShader(glow)
         canvas.drawCircle(0f, 0f, 120f, paint)
         paint.shader = null
 
@@ -205,9 +205,8 @@ internal class PoopRenderer : ThemeRenderer() {
 
             point(pc, 0.5f, 0f, tmp)
             val s = pc.shade
-            paint.style = Paint.Style.FILL
-            paint.shader = RadialGradient(tmp[0] - 3f, tmp[1] - 3f, pc.halfW * 2.2f,
-                intArrayOf(s[2], s[1], s[3], s[0]), floatArrayOf(0f, 0.45f, 0.85f, 1f), Shader.TileMode.CLAMP)
+            paint.fillShader(RadialGradient(tmp[0] - 3f, tmp[1] - 3f, pc.halfW * 2.2f,
+                intArrayOf(s[2], s[1], s[3], s[0]), floatArrayOf(0f, 0.45f, 0.85f, 1f), Shader.TileMode.CLAMP))
             paint.setShadowLayer(10f, 0f, 2f, argb(10, 4, 1, 0.8f))
             canvas.drawPath(body, paint)
             paint.clearShadowLayer()
@@ -218,7 +217,7 @@ internal class PoopRenderer : ThemeRenderer() {
             canvas.drawRect(-190f, -190f, 190f, 190f, noisePaint)
             strokePaint.shader = null
             strokePaint.strokeWidth = 2f
-            strokePaint.color = argb(28, 12, 4, 0.65f)
+            strokePaint.color = argb(70, 34, 12, 0.6f)
             canvas.drawPath(body, strokePaint)
 
             for (m in pc.marks) {
@@ -227,7 +226,7 @@ internal class PoopRenderer : ThemeRenderer() {
                 canvas.translate(tmp[0], tmp[1])
                 canvas.rotate((tmp[2] + PI.toFloat() / 2f) * 180f / PI.toFloat())
                 canvas.scale(m.rx, m.ry)
-                paint.fill(0); paint.shader = if (m.dark) markDark else markLight
+                paint.fillShader(if (m.dark) markDark else markLight)
                 canvas.drawCircle(0f, 0f, 1f, paint)
                 paint.shader = null
                 canvas.restore()
@@ -239,7 +238,7 @@ internal class PoopRenderer : ThemeRenderer() {
                 canvas.save()
                 canvas.translate(tmp[0], tmp[1])
                 canvas.rotate((tmp[2] + PI.toFloat() / 2f) * 180f / PI.toFloat())
-                paint.fill(0); paint.shader = wet
+                paint.fillShader(wet)
                 canvas.save(); canvas.rotate(0.15f * 180f / PI.toFloat())
                 canvas.drawOval(-12.5f, -7.5f, 12.5f, 7.5f, paint)
                 canvas.restore()
@@ -268,7 +267,7 @@ internal class PoopRenderer : ThemeRenderer() {
         canvas.drawOval(-size * 0.68f, -size * 0.56f, size * 0.68f, size * 0.56f, paint)
         val s = size * 0.52f
         canvas.scale(s, s)
-        paint.fill(0); paint.shader = kernel
+        paint.fillShader(kernel)
         canvas.drawPath(kernelPath, paint)
         paint.shader = null
         paint.fill(argb(255, 255, 255, 0.65f))
@@ -360,8 +359,8 @@ internal class PoopRenderer : ThemeRenderer() {
             canvas.drawPath(if (side == 0) wingL else wingR, strokePaint)
             canvas.restore()
         }
-        paint.fill(Color.rgb(36, 38, 43)); canvas.drawOval(-6.1f, -2.4f, 1.1f, 2.4f, paint)
-        paint.fill(Color.rgb(20, 21, 24)); canvas.drawOval(-0.7f, -2f, 3.7f, 2f, paint)
+        paint.fill(Color.rgb(78, 82, 92)); canvas.drawOval(-6.1f, -2.4f, 1.1f, 2.4f, paint)
+        paint.fill(Color.rgb(50, 52, 60)); canvas.drawOval(-0.7f, -2f, 3.7f, 2f, paint)
         paint.fill(Color.rgb(168, 50, 45))
         canvas.drawCircle(3.2f, -1.1f, 0.9f, paint)
         canvas.drawCircle(3.2f, 1.1f, 0.9f, paint)

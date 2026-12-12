@@ -5,6 +5,7 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
+import android.graphics.Shader
 import android.os.SystemClock
 import kotlin.math.PI
 
@@ -74,3 +75,13 @@ internal fun withAlphaF(color: Int, a: Float): Int =
     Color.argb((a * 255f).toInt().coerceIn(0, 255), Color.red(color), Color.green(color), Color.blue(color))
 
 internal fun Paint.fill(color: Int) { style = Paint.Style.FILL; shader = null; this.color = color }
+
+/**
+ * Fill with a gradient/bitmap shader. On Android the paint color's alpha *modulates* the shader,
+ * so the color must stay opaque; leaving it at 0 (as `fill(0)` did) makes the shape invisible.
+ */
+internal fun Paint.fillShader(s: Shader) {
+    style = Paint.Style.FILL
+    color = Color.BLACK
+    shader = s
+}
