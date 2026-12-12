@@ -77,6 +77,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.border
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -268,7 +274,6 @@ fun MainScreen(settings: RingSettings) {
     var appSearchQuery by remember { mutableStateOf("") }
     val notchListState = rememberLazyListState()
     var splitNotificationColors by remember { mutableStateOf(settings.splitNotificationColors) }
-    var skipAlarmsAndCalls by remember { mutableStateOf(settings.skipAlarmsAndCalls) }
     var allAppsDefaultEnabled by remember { mutableStateOf(settings.allAppsDefaultEnabled) }
     var sensitiveWarningExpanded by remember { mutableStateOf(true) }
     var permissionsExpanded by remember { mutableStateOf(settings.permissionsExpanded) }
@@ -411,36 +416,45 @@ fun MainScreen(settings: RingSettings) {
                             permissionsExpanded = !permissionsExpanded
                             settings.permissionsExpanded = permissionsExpanded
                         }, verticalAlignment = Alignment.CenterVertically) {
-                            Text("Necessary permissions", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                                Text("Necessary permissions", style = MaterialTheme.typography.titleMedium)
+                                if (!notifOk || !a11yOk) {
+                                    Text("⚠", modifier = Modifier.padding(start = 8.dp),
+                                        color = Color.Red, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
                             Text(if (permissionsExpanded) "▼" else "▶", color = MaterialTheme.colorScheme.primary, fontSize = 24.sp)
                         }
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.75f))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                "Complete the setup steps in order: allow restricted settings first on Android 13+ when installed from an APK, then grant Notification access and Accessibility. Xiaomi options help keep the service running in the background.",
-                                modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            InfoButton { showServiceHelp = true }
-                        }
-                        if (showServiceHelp) {
-                            AlertDialog(
-                                onDismissRequest = { showServiceHelp = false },
-                                title = { Text("Service keeps turning off?") },
-                                text = {
-                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        Text("NotchGlow uses an ongoing foreground notification while notification rings are enabled, so dismissing its app screen from Recents does not normally stop background monitoring. Also allow unrestricted battery use and Auto-start where your phone provides it. On Xiaomi / HyperOS, lock NotchGlow in Recents. On Samsung, add it to Never sleeping apps; on OPPO / Realme / vivo / Huawei, allow background and auto-launch.")
-                                        Text("Force stop: Android always switches Accessibility off for a force-stopped app, and no app can prevent that. After a Force stop, a banner appears at the top of NotchGlow and one tap opens the right setting.")
-                                    }
-                                },
-                                confirmButton = { TextButton(onClick = { showServiceHelp = false }) { Text("Got it") } }
-                            )
-                        }
                         if (permissionsExpanded) {
-                        SwitchRow("Skip alarm and call notifications", skipAlarmsAndCalls) {
-                            skipAlarmsAndCalls = it
-                            settings.skipAlarmsAndCalls = it
-                        }
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.75f))
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(
+                                        "Complete the setup steps in order: allow restricted settings first on Android 13+ when installed from an APK, then grant Notification access and Accessibility. Xiaomi options help keep the service running in the background.",
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                    Text(
+                                        "If NotchGlow stops working correctly, use Force stop from its App info screen, reopen the app, and enable the Accessibility service again below.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Spacer(Modifier.width(8.dp))
+                                InfoButton { showServiceHelp = true }
+                            }
+                            if (showServiceHelp) {
+                                AlertDialog(
+                                    onDismissRequest = { showServiceHelp = false },
+                                    title = { Text("Service keeps turning off?") },
+                                    text = {
+                                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            Text("NotchGlow uses an ongoing foreground notification while notification rings are enabled, so dismissing its app screen from Recents does not normally stop background monitoring. Also allow unrestricted battery use and Auto-start where your phone provides it. On Xiaomi / HyperOS, lock NotchGlow in Recents. On Samsung, add it to Never sleeping apps; on OPPO / Realme / vivo / Huawei, allow background and auto-launch.")
+                                            Text("Force stop: Android always switches Accessibility off for a force-stopped app, and no app can prevent that. After a Force stop, reopen NotchGlow and enable Accessibility again below.")
+                                        }
+                                    },
+                                    confirmButton = { TextButton(onClick = { showServiceHelp = false }) { Text("Got it") } }
+                                )
+                            }
                         PermissionRow(
                             "1. Allow restricted settings",
                             "Required on Android 13+ when NotchGlow is installed from an APK. Open App info, tap the three-dot menu in the top-right, choose Allow restricted settings, and confirm. Android hides this control in the App info menu; the app cannot enable it or reliably read its status itself. Do this before granting Notification access or Accessibility.",
@@ -456,7 +470,7 @@ fun MainScreen(settings: RingSettings) {
                         ) { Permissions.openNotificationListenerSettings(ctx) }
                         PermissionRow(
                             "3. Accessibility service",
-                            "Required to draw the ring above other apps. NotchGlow does not inspect screen text, taps, or window content. In Settings, open Downloaded / Installed apps → NotchGlow → Use service → Allow. If NotchGlow stops working correctly, use Force stop from its App info screen, reopen the app, and enable the Accessibility service again.",
+                            "Required to draw the ring above other apps. NotchGlow does not inspect screen text, taps, or window content. In Settings, open Downloaded / Installed apps → NotchGlow → Use service → Allow.",
                             when {
                                 !a11yOk -> "Required"
                                 a11yRunning -> "Enabled · Running"
@@ -766,16 +780,16 @@ fun MainScreen(settings: RingSettings) {
                                 Modifier.fillMaxWidth().clickable { sensitiveWarningExpanded = !sensitiveWarningExpanded },
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text("Important: turn the ring OFF for Clock and Phone apps",
+                                Text("Phone and Clock are OFF by default",
                                     modifier = Modifier.weight(1f), color = Color(0xFFFFB300),
                                     fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
                                 Text(if (sensitiveWarningExpanded) "▼" else "▶", color = Color(0xFFFFB300))
                             }
                             if (sensitiveWarningExpanded) {
-                                Text("NotchGlow uses a black overlay. For apps that ring or show a full-screen call UI, this can hide alarms or incoming calls. In the app list above, open Clock and Phone apps and switch off Show ring for this app.",
+                                Text("NotchGlow keeps Phone and Clock apps disabled by default because its black overlay can hide incoming-call and alarm screens. If you want the ring on one of them, open that app in the list above and enable it individually.",
                                     style = MaterialTheme.typography.bodySmall, color = Color(0xFFFFB300))
-                                Text(if (sensitiveAppLabels.isEmpty()) "Alarm and call notifications are also skipped automatically."
-                                    else "Already OFF by default: " + sensitiveAppLabels.joinToString(", ") + ". Alarm and call notifications are also skipped automatically.",
+                                Text(if (sensitiveAppLabels.isEmpty()) "Phone and Clock apps are excluded by default. You can enable only the specific app you want in the list above."
+                                    else "Excluded by default: " + sensitiveAppLabels.joinToString(", ") + ". Enable only the specific app you want in the list above.",
                                     style = MaterialTheme.typography.bodySmall, color = Color(0xFFFFB300))
                             }
                         }
@@ -800,24 +814,38 @@ fun MainScreen(settings: RingSettings) {
         }
     }
     if (inAppPreviewAllowed) {
-        // Warning marker beside the ring preview: it tells the user the ring is only drawn here
-        // until the real permissions are granted. It sits to the side of the ring's outer edge.
-        val screenWidthDp = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
-        val ringCount = nestedCount.coerceAtLeast(1)
-        val outerRadiusDp = manualRadius + settings.gapDp + thickness +
-            (ringCount - 1) * (thickness + settings.gapDp * 0.85f)
-        val centerXDp = screenWidthDp * manualX
-        val markerSize = 40f
-        val rightX = centerXDp + outerRadiusDp + 6f
-        val markerX = if (rightX + markerSize <= screenWidthDp) rightX else centerXDp - outerRadiusDp - 6f - markerSize
-        Box(
-            Modifier.offset(x = markerX.dp, y = (manualY - markerSize / 2f).coerceAtLeast(0f).dp)
-                .size(markerSize.dp)
-                .clip(CircleShape)
-                .clickable { showPreviewPermissionHelp = true },
-            contentAlignment = Alignment.Center
-        ) {
-            Text("⚠", color = Color(0xFFFFB300), fontSize = 22.sp)
+        // Keep the permission warning in the app's lower-right corner, away from the
+        // camera cutout and the phone's own notch controls.
+        val pulse = rememberInfiniteTransition(label = "preview-permission-warning")
+        val pulseScale by pulse.animateFloat(
+            initialValue = 1f,
+            targetValue = 1.12f,
+            animationSpec = infiniteRepeatable(tween(650), repeatMode = RepeatMode.Reverse),
+            label = "warning-scale"
+        )
+        val pulseAlpha by pulse.animateFloat(
+            initialValue = 0.72f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(tween(650), repeatMode = RepeatMode.Reverse),
+            label = "warning-alpha"
+        )
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomEnd) {
+            Box(
+                Modifier.padding(end = 16.dp, bottom = 104.dp)
+                    .size(46.dp)
+                    .graphicsLayer {
+                        scaleX = pulseScale
+                        scaleY = pulseScale
+                        alpha = pulseAlpha
+                    }
+                    .clip(CircleShape)
+                    .background(Color(0xDD3A2600))
+                    .border(1.5.dp, Color(0xFFFFB300), CircleShape)
+                    .clickable { showPreviewPermissionHelp = true },
+                contentAlignment = Alignment.Center
+            ) {
+                Text("⚠", color = Color(0xFFFFC247), fontSize = 25.sp)
+            }
         }
     }
     }
@@ -825,7 +853,7 @@ fun MainScreen(settings: RingSettings) {
     if (showPreviewPermissionHelp) AlertDialog(
         onDismissRequest = { showPreviewPermissionHelp = false },
         title = { Text("Permissions required") },
-        text = { Text("This preview is only shown here, inside the app. For the ring to appear over other apps when a notification arrives, grant Notification access and Accessibility in the Necessary permissions section.") },
+        text = { Text("This is only an in-app preview. For NotchGlow to work over other apps when notifications arrive, grant Notification access and Accessibility in the Necessary permissions section above. Open that section and complete the steps there.") },
         confirmButton = { TextButton(onClick = { showPreviewPermissionHelp = false }) { Text("Got it") } }
     )
 

@@ -137,12 +137,15 @@ class RingAccessibilityService : AccessibilityService() {
     private fun handleEvent(event: AccessibilityEvent?) {
         // The real incoming-call or alarm screen must never sit under our black overlay, whatever
         // notification (or none) announced it, and whether or not Do Not Disturb is on.
-        if (event != null && event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && isCallOrAlarmUi(event) &&
-            RingSettings(this).skipAlarmsAndCalls
-        ) {
+        if (event != null && event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && isCallOrAlarmUi(event)) {
             callUiSeenAt = SystemClock.elapsedRealtime()
-            if (ringView != null && !previewActive) handler.post { hideRing() }
-            return
+            val packageName = event.packageName?.toString()
+            // Phone and Clock are excluded by default in the per-app list. Respect an
+            // explicit opt-in instead of imposing a separate global skip switch.
+            if (packageName == null || !RingSettings(this).isAppEnabled(packageName)) {
+                if (ringView != null && !previewActive) handler.post { hideRing() }
+                return
+            }
         }
         if ((!persistentUntilUnlock && !pixelArtPersistentUntilUnlock && !keepBlackUntilScreenOff) || event == null) return
 
@@ -323,10 +326,12 @@ class RingAccessibilityService : AccessibilityService() {
             // Re-check at display time so queued notifications never appear after unlock.
             if (!preview && !keyguardLocked) return@postGuarded
 
-            // A call or alarm owns the screen. Checked again here because Do Not Disturb or sleep
-            // mode can hide the call from the notification classifier.
-            if (!preview && settings.skipAlarmsAndCalls &&
-                (phoneIsRingingOrInCall() || now - callUiSeenAt <= CALL_UI_TRUST_MS)
+            // Suppress unrelated notifications while a call/alarm UI is active, but let
+            // Phone or Clock through when the user explicitly enabled that app in its row.
+            val explicitlyEnabledSensitiveApp = sourcePackage != null &&
+                settings.isSensitivePackage(sourcePackage) && settings.isAppEnabled(sourcePackage)
+            if (!preview && (phoneIsRingingOrInCall() || now - callUiSeenAt <= CALL_UI_TRUST_MS) &&
+                !explicitlyEnabledSensitiveApp
             ) return@postGuarded
 
             // The light is only for a dark, sleeping display. When the user is already
