@@ -1,8 +1,13 @@
 package app.notchglow.data
 
 import android.content.Context
+import android.content.Intent
 import android.graphics.Color
+import android.provider.AlarmClock
+import android.telecom.TelecomManager
 import android.util.Base64
+import org.json.JSONArray
+import org.json.JSONObject
 import app.notchglow.ring.RingStyle
 import java.util.Locale
 
@@ -11,7 +16,24 @@ enum class PixelArtMode { WITH_RING, ALONE, OFF }
 data class PixelArtDesign(val id: String, val name: String, val rows: Int, val columns: Int, val colors: List<Int>)
 
 class RingSettings(context: Context) {
-    private val prefs = context.applicationContext.getSharedPreferences("notchglow", Context.MODE_PRIVATE)
+    private val appContext = context.applicationContext
+    private val prefs = appContext.getSharedPreferences("notchglow", Context.MODE_PRIVATE)
+
+    fun sensitivePackages(): Set<String> {
+        sensitiveCache?.let { return it }
+        val found = HashSet<String>(KNOWN_SENSITIVE_PACKAGES)
+        runCatching {
+            (appContext.getSystemService(Context.TELECOM_SERVICE) as? TelecomManager)
+                ?.defaultDialerPackage?.let { found.add(it) }
+        }
+        runCatching {
+            appContext.packageManager.queryIntentActivities(Intent(AlarmClock.ACTION_SHOW_ALARMS), 0)
+                .forEach { found.add(it.activityInfo.packageName) }
+        }
+        found.remove(appContext.packageName)
+        return found.also { sensitiveCache = it }
+    }
+    fun isSensitivePackage(pkg: String): Boolean = pkg in sensitivePackages()
 
     init {
         if (!prefs.getBoolean("pixel_art_default_ratio_migrated_v1", false)) {
@@ -44,6 +66,10 @@ class RingSettings(context: Context) {
         }
     }
 
+    var skipAlarmsAndCalls: Boolean
+        get() = prefs.getBoolean("skip_alarms_and_calls", true)
+        set(v) { prefs.edit().putBoolean("skip_alarms_and_calls", v).apply() }
+
     var enabled: Boolean
         get() = prefs.getBoolean("enabled", true)
         set(v) { prefs.edit().putBoolean("enabled", v).apply() }
@@ -52,6 +78,11 @@ class RingSettings(context: Context) {
     var autoAccessibilityRecovery: Boolean
         get() = prefs.getBoolean("auto_accessibility_recovery", true)
         set(v) { prefs.edit().putBoolean("auto_accessibility_recovery", v).apply() }
+
+    /** True once the Accessibility service has been connected at least once (used to explain a later loss). */
+    var accessibilityWasGranted: Boolean
+        get() = prefs.getBoolean("accessibility_was_granted", false)
+        set(v) { prefs.edit().putBoolean("accessibility_was_granted", v).apply() }
 
     var permissionsExpanded: Boolean
         get() = prefs.getBoolean("permissions_panel_expanded", true)
@@ -119,8 +150,8 @@ class RingSettings(context: Context) {
         get() = prefs.getInt("pixel_art_blink_cycle_seconds", 2).coerceIn(1, 10)
         set(v) { prefs.edit().putInt("pixel_art_blink_cycle_seconds", v.coerceIn(1, 10)).apply() }
     var pixelArtAlwaysOnBrightnessPercent: Int
-        get() = prefs.getInt("pixel_art_always_on_brightness_percent", 5).coerceIn(1, 30)
-        set(v) { prefs.edit().putInt("pixel_art_always_on_brightness_percent", v.coerceIn(1, 30)).apply() }
+        get() = prefs.getInt("pixel_art_always_on_brightness_percent", 5).coerceIn(0, 100)
+        set(v) { prefs.edit().putInt("pixel_art_always_on_brightness_percent", v.coerceIn(0, 100)).apply() }
     var pixelArtCompact: Boolean
         get() = prefs.getBoolean("pixel_art_compact", false)
         set(v) { prefs.edit().putBoolean("pixel_art_compact", v).apply() }
@@ -155,7 +186,8 @@ class RingSettings(context: Context) {
     fun savePixelArtDesign(name: String, rows: Int, columns: Int, colors: List<Int>, existingId: String? = null): String {
         // App/contact assignments point to this ID. Editing a gallery item updates the same
         // record in place so every assignment continues following the edited artwork.
-        val id = existingId ?: System.currentTimeMillis().toString()
+        // Built-in presets are read-only: an attempt to "update" one always creates a new entry.
+        val id = existingId?.takeUnless { PresetPixelArt.isPreset(it) } ?: System.currentTimeMillis().toString()
         val safeRows = rows.coerceIn(3, 60)
         val safeColumns = columns.coerceIn(3, 60)
         val design = PixelArtDesign(id, name.trim().ifBlank { "Design" }, safeRows, safeColumns,
@@ -169,20 +201,24 @@ class RingSettings(context: Context) {
     }
 
     fun deletePixelArtDesign(id: String) {
+        if (PresetPixelArt.isPreset(id)) return // the 16 built-in designs can never be deleted
         persistPixelArtDesigns(pixelArtDesigns().filterNot { it.id == id })
         if (selectedPixelArtDesignId == id) selectedPixelArtDesignId = null
         prefs.all.keys.filter { it.startsWith("pixel_app_design_") || it.startsWith("pixel_contact_design_") }
             .forEach { key -> if (prefs.getString(key, null) == id) prefs.edit().remove(key).apply() }
     }
 
+    /** Built-in presets first, then the user's own saved designs. */
+    fun allPixelArtDesigns(): List<PixelArtDesign> = PresetPixelArt.designs + pixelArtDesigns()
+
     fun pixelArtDesign(id: String?): PixelArtDesign? =
-        id?.let { key -> pixelArtDesigns().firstOrNull { it.id == key } }
+        PresetPixelArt.byId(id) ?: id?.let { key -> pixelArtDesigns().firstOrNull { it.id == key } }
 
     fun appPixelArtDesign(pkg: String): String? = prefs.getString("pixel_app_design_$pkg", null)
     fun setAppPixelArtDesign(pkg: String, id: String?) {
         prefs.edit().apply { if (id == null) remove("pixel_app_design_$pkg") else putString("pixel_app_design_$pkg", id) }.apply()
     }
-    fun isAppPixelArtEnabled(pkg: String): Boolean = prefs.getBoolean("pixel_app_enabled_$pkg", true)
+    fun isAppPixelArtEnabled(pkg: String): Boolean = prefs.getBoolean("pixel_app_enabled_$pkg", !isSensitivePackage(pkg))
     fun setAppPixelArtEnabled(pkg: String, enabled: Boolean) {
         prefs.edit().putBoolean("pixel_app_enabled_$pkg", enabled).apply()
     }
@@ -203,11 +239,7 @@ class RingSettings(context: Context) {
         if (displayName.isBlank()) return
         val key = pixelContactKey(pkg, displayName)
         prefs.edit().apply { if (id == null) remove(key) else putString(key, id) }.apply()
-        val names = prefs.getStringSet(contactNamesKey(pkg), emptySet()).orEmpty().toMutableSet()
-        if (names.none { normalizeContact(it) == normalizeContact(displayName) }) {
-            names.add(displayName)
-            prefs.edit().putStringSet(contactNamesKey(pkg), names).apply()
-        }
+        rememberContactName(pkg, displayName)
     }
     fun resolvePixelArtDesign(pkg: String?, sender: String?): PixelArtDesign? {
         if (pkg != null && !isAppPixelArtEnabled(pkg)) return null
@@ -219,6 +251,56 @@ class RingSettings(context: Context) {
         val appId = pkg?.let(::appPixelArtDesign)
         return pixelArtDesign(appId ?: selectedPixelArtDesignId)
     }
+
+    /** Export all preferences, including app/contact rules and the complete Pixel Art gallery. */
+    fun exportBackupJson(): String {
+        val values = JSONObject()
+        prefs.all.forEach { (key, value) ->
+            val entry = JSONObject()
+            when (value) {
+                is String -> entry.put("type", "string").put("value", value)
+                is Boolean -> entry.put("type", "boolean").put("value", value)
+                is Int -> entry.put("type", "int").put("value", value)
+                is Long -> entry.put("type", "long").put("value", value)
+                is Float -> entry.put("type", "float").put("value", value.toDouble())
+                is Set<*> -> { entry.put("type", "string_set"); entry.put("value", JSONArray(value.filterIsInstance<String>())) }
+            }
+            values.put(key, entry)
+        }
+        return JSONObject().put("format", "notchglow-settings-backup").put("version", 1)
+            .put("preferences", values).toString(2)
+    }
+
+    /** Restore a validated NotchGlow backup, replacing the complete preference set. */
+    fun restoreBackupJson(json: String): Boolean = runCatching {
+        val root = JSONObject(json)
+        require(root.optString("format") == "notchglow-settings-backup" && root.optInt("version") == 1)
+        val values = root.getJSONObject("preferences")
+        val editor = prefs.edit().clear()
+        val keys = values.keys()
+        while (keys.hasNext()) {
+            val key = keys.next()
+            val entry = values.getJSONObject(key)
+            when (entry.getString("type")) {
+                "string" -> editor.putString(key, entry.getString("value"))
+                "boolean" -> editor.putBoolean(key, entry.getBoolean("value"))
+                "int" -> editor.putInt(key, entry.getInt("value"))
+                "long" -> editor.putLong(key, entry.getLong("value"))
+                "float" -> editor.putFloat(key, entry.getDouble("value").toFloat())
+                "string_set" -> {
+                    val array = entry.getJSONArray("value")
+                    editor.putStringSet(key, (0 until array.length()).map { array.getString(it) }.toSet())
+                }
+                else -> error("Unsupported preference type")
+            }
+        }
+        editor.commit()
+    }.getOrDefault(false)
+
+    /** Double-tap the ring screen to reveal the real lock screen. */
+    var doubleTapReveal: Boolean
+        get() = prefs.getBoolean("double_tap_reveal", true)
+        set(v) { prefs.edit().putBoolean("double_tap_reveal", v).apply() }
 
     var durationMs: Int
         get() = prefs.getInt("duration_ms", 3000)
@@ -233,8 +315,8 @@ class RingSettings(context: Context) {
         get() = prefs.getInt("blink_cycle_seconds", 2).coerceIn(1, 10)
         set(v) { prefs.edit().putInt("blink_cycle_seconds", v.coerceIn(1, 10)).apply() }
     var alwaysOnBrightnessPercent: Int
-        get() = prefs.getInt("always_on_brightness_percent", 5).coerceIn(1, 30)
-        set(v) { prefs.edit().putInt("always_on_brightness_percent", v.coerceIn(1, 30)).apply() }
+        get() = prefs.getInt("always_on_brightness_percent", 5).coerceIn(0, 100)
+        set(v) { prefs.edit().putInt("always_on_brightness_percent", v.coerceIn(0, 100)).apply() }
     var thicknessDp: Float
         get() = prefs.getFloat("thickness_dp", 3f)
         set(v) { prefs.edit().putFloat("thickness_dp", v).apply() }
@@ -287,6 +369,9 @@ class RingSettings(context: Context) {
     var defaultColor: Int
         get() = prefs.getInt("default_color", Color.parseColor("#00E5FF"))
         set(v) { prefs.edit().putInt("default_color", v).apply() }
+    /** True once the user has explicitly picked a default ring color. */
+    fun hasCustomDefaultColor(): Boolean = prefs.contains("default_color")
+    fun clearDefaultColor() { prefs.edit().remove("default_color").apply() }
     var useNotificationColor: Boolean
         get() = prefs.getBoolean("use_notification_color", true)
         set(v) { prefs.edit().putBoolean("use_notification_color", v).apply() }
@@ -314,7 +399,7 @@ class RingSettings(context: Context) {
         set(v) { prefs.edit().putFloat("manual_radius_dp", v).apply() }
 
     var showAppIcon: Boolean
-        get() = prefs.getBoolean("show_app_icon", true)
+        get() = prefs.getBoolean("show_app_icon", false)
         set(v) { prefs.edit().putBoolean("show_app_icon", v).apply() }
     var segmentCount: Int
         get() = prefs.getInt("segment_count", 1).coerceIn(1, 8)
@@ -332,16 +417,80 @@ class RingSettings(context: Context) {
     fun segmentColor(index: Int): Int =
         prefs.getInt("segment_color_$index", segmentDefaults[index.mod(segmentDefaults.size)])
     fun setSegmentColor(index: Int, color: Int) { prefs.edit().putInt("segment_color_$index", color).apply() }
+    fun resetSegmentColor(index: Int) { prefs.edit().remove("segment_color_$index").apply() }
     fun nestedColor(index: Int): Int =
         prefs.getInt("nested_color_$index", nestedDefaults[index.mod(nestedDefaults.size)])
     fun setNestedColor(index: Int, color: Int) { prefs.edit().putInt("nested_color_$index", color).apply() }
+    fun resetNestedColor(index: Int) { prefs.edit().remove("nested_color_$index").apply() }
 
     fun appColor(pkg: String): Int? = if (prefs.contains("color_$pkg")) prefs.getInt("color_$pkg", 0) else null
     fun setAppColor(pkg: String, color: Int?) {
         prefs.edit().apply { if (color == null) remove("color_$pkg") else putInt("color_$pkg", color) }.apply()
     }
-    fun isAppEnabled(pkg: String): Boolean = prefs.getBoolean("app_enabled_$pkg", true)
+    var allAppsDefaultEnabled: Boolean
+        get() = prefs.getBoolean("all_apps_default_enabled", true)
+        set(value) {
+            val editor = prefs.edit().putBoolean("all_apps_default_enabled", value)
+            prefs.all.keys.filter { it.startsWith("app_enabled_") }.forEach { editor.remove(it) }
+            editor.apply()
+        }
+
+    fun isAppEnabled(pkg: String): Boolean =
+        prefs.getBoolean("app_enabled_$pkg", allAppsDefaultEnabled && !isSensitivePackage(pkg))
     fun setAppEnabled(pkg: String, enabled: Boolean) { prefs.edit().putBoolean("app_enabled_$pkg", enabled).apply() }
+
+    private fun appMotionKey(pkg: String) = "app_motion_style_$pkg"
+    private fun appVisualKey(pkg: String) = "app_visual_style_$pkg"
+    fun appMotionStyle(pkg: String): RingStyle? = prefs.getString(appMotionKey(pkg), null)
+        ?.let { runCatching { RingStyle.valueOf(it) }.getOrNull() }
+        ?.takeIf { it in setOf(RingStyle.SOLID, RingStyle.PULSE, RingStyle.SWEEP) }
+    fun setAppMotionStyle(pkg: String, style: RingStyle?) {
+        prefs.edit().apply { if (style == null) remove(appMotionKey(pkg)) else putString(appMotionKey(pkg), style.name) }.apply()
+    }
+    fun appVisualStyle(pkg: String): RingStyle? = prefs.getString(appVisualKey(pkg), null)
+        ?.let { runCatching { RingStyle.valueOf(it) }.getOrNull() }
+        ?.takeIf { it in RingStyle.visualStyles }
+    fun setAppVisualStyle(pkg: String, style: RingStyle?) {
+        prefs.edit().apply { if (style == null) remove(appVisualKey(pkg)) else putString(appVisualKey(pkg), style.name) }.apply()
+    }
+
+    private fun contactModeKey(pkg: String, sender: String, mode: String) =
+        "contact_${mode}_${pkg}_${encodedContactName(normalizeContact(sender))}"
+    private fun rememberContactName(pkg: String, sender: String) {
+        val displayName = sender.trim()
+        if (displayName.isBlank()) return
+        val names = prefs.getStringSet(contactNamesKey(pkg), emptySet()).orEmpty().toMutableSet()
+        if (names.none { normalizeContact(it) == normalizeContact(displayName) }) {
+            names.add(displayName)
+            prefs.edit().putStringSet(contactNamesKey(pkg), names).apply()
+        }
+    }
+    fun contactMotionStyle(pkg: String, sender: String): RingStyle? =
+        prefs.getString(contactModeKey(pkg, sender, "motion_style"), null)
+            ?.let { runCatching { RingStyle.valueOf(it) }.getOrNull() }
+            ?.takeIf { it in setOf(RingStyle.SOLID, RingStyle.PULSE, RingStyle.SWEEP) }
+    fun setContactMotionStyle(pkg: String, sender: String, style: RingStyle?) {
+        if (sender.isBlank()) return
+        val key = contactModeKey(pkg, sender, "motion_style")
+        prefs.edit().apply { if (style == null) remove(key) else putString(key, style.name) }.apply()
+        rememberContactName(pkg, sender)
+    }
+    fun contactVisualStyle(pkg: String, sender: String): RingStyle? =
+        prefs.getString(contactModeKey(pkg, sender, "visual_style"), null)
+            ?.let { runCatching { RingStyle.valueOf(it) }.getOrNull() }
+            ?.takeIf { it in RingStyle.visualStyles }
+    fun setContactVisualStyle(pkg: String, sender: String, style: RingStyle?) {
+        if (sender.isBlank()) return
+        val key = contactModeKey(pkg, sender, "visual_style")
+        prefs.edit().apply { if (style == null) remove(key) else putString(key, style.name) }.apply()
+        rememberContactName(pkg, sender)
+    }
+    fun resolveMotionStyle(pkg: String?, sender: String?): RingStyle =
+        sender?.takeIf { pkg != null && it.isNotBlank() }?.let { contactMotionStyle(pkg!!, it) }
+            ?: pkg?.let(::appMotionStyle) ?: motionStyle
+    fun resolveVisualStyle(pkg: String?, sender: String?): RingStyle =
+        sender?.takeIf { pkg != null && it.isNotBlank() }?.let { contactVisualStyle(pkg!!, it) }
+            ?: pkg?.let(::appVisualStyle) ?: visualStyle
 
     // Per-app appearance overrides are opt-in. When disabled, the app inherits
     // the corresponding global multi-color or nested-ring configuration.
@@ -370,6 +519,7 @@ class RingSettings(context: Context) {
     fun setAppSegmentColor(pkg: String, index: Int, color: Int) {
         prefs.edit().putInt("app_segment_color_${pkg}_$index", color).apply()
     }
+    fun resetAppSegmentColor(pkg: String, index: Int) { prefs.edit().remove("app_segment_color_${pkg}_$index").apply() }
     fun appBlendSegments(pkg: String): Boolean =
         prefs.getBoolean("app_blend_segments_$pkg", blendSegments)
     fun setAppBlendSegments(pkg: String, enabled: Boolean) {
@@ -400,6 +550,7 @@ class RingSettings(context: Context) {
     fun setAppNestedColor(pkg: String, index: Int, color: Int) {
         prefs.edit().putInt("app_nested_color_${pkg}_$index", color).apply()
     }
+    fun resetAppNestedColor(pkg: String, index: Int) { prefs.edit().remove("app_nested_color_${pkg}_$index").apply() }
 
     fun hasAppAppearanceOverride(pkg: String): Boolean =
         appColor(pkg) != null || isAppMultiColorEnabled(pkg) || isAppNestedRingsEnabled(pkg)
@@ -443,7 +594,10 @@ class RingSettings(context: Context) {
                 remove(key)
                 legacyKeys.forEach { remove(it) }
             }.apply()
-            existing?.let { names.remove(it) }
+            val hasSavedModes = prefs.all.keys.any {
+                it.startsWith("contact_motion_style_${pkg}_") || it.startsWith("contact_visual_style_${pkg}_")
+            }
+            if (!hasSavedModes) existing?.let { names.remove(it) }
         } else {
             if (existing != null) names.remove(existing)
             names.add(displayName)
@@ -464,5 +618,17 @@ class RingSettings(context: Context) {
         appColor(pkg)?.let { return it }
         if (useNotificationColor && notificationColor != 0) return notificationColor
         return defaultColor
+    }
+    private companion object {
+        @Volatile var sensitiveCache: Set<String>? = null
+        val KNOWN_SENSITIVE_PACKAGES = setOf(
+            "com.google.android.deskclock", "com.android.deskclock", "com.sec.android.app.clockpackage",
+            "com.oneplus.deskclock", "com.coloros.alarmclock", "com.oplus.alarmclock",
+            "com.huawei.deskclock", "com.vivo.alarmclock", "com.asus.deskclock",
+            "com.google.android.dialer", "com.android.dialer", "com.android.incallui",
+            "com.samsung.android.dialer", "com.samsung.android.incallui", "com.android.phone",
+            "com.android.server.telecom", "com.android.contacts", "com.miui.voip",
+            "com.oneplus.dialer", "com.coloros.phone", "com.oplus.dialer"
+        )
     }
 }

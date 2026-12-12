@@ -1,10 +1,13 @@
 package app.notchglow.ui
 
 import android.content.Context
+import android.os.Build
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
 import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import android.widget.Toast
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Canvas
@@ -16,6 +19,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -27,11 +31,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -48,6 +54,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
@@ -64,14 +71,23 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.border
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -83,12 +99,16 @@ import androidx.core.graphics.drawable.toBitmap
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import app.notchglow.data.RingSettings
 import app.notchglow.data.PixelArtMode
+import app.notchglow.data.PresetPixelArt
+import app.notchglow.ring.InAppRingPreview
 import app.notchglow.ring.RingStyle
 import app.notchglow.service.RingAccessibilityService
 import app.notchglow.util.Permissions
 import app.notchglow.util.ServiceHealth
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import java.io.IOException
@@ -158,7 +178,8 @@ private fun compareReleaseVersions(current: String, latest: String): Int? {
 private enum class MainTab { NOTCH_GLOW, PIXEL_ART, ABOUT_APP }
 private val palette = listOf(
     "#FF1744", "#FF9100", "#FFEA00", "#00E676", "#00E5FF", "#2979FF",
-    "#651FFF", "#D500F9", "#F50057", "#FFFFFF", "#25D366", "#0088CC"
+    "#651FFF", "#D500F9", "#F50057", "#FFFFFF", "#25D366", "#0088CC",
+    "#00BFA5", "#FF6D00", "#90A4AE", "#B2FF59"
 ).map { android.graphics.Color.parseColor(it) }
 
 private fun loadApps(ctx: Context): List<AppInfo> {
@@ -175,18 +196,49 @@ private fun loadApps(ctx: Context): List<AppInfo> {
 @Composable
 fun MainScreen(settings: RingSettings) {
     val ctx = LocalContext.current
+    val exportBackupLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) runCatching {
+            ctx.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { it.write(settings.exportBackupJson()) }
+                ?: error("Unable to open backup file")
+            Toast.makeText(ctx, "Settings backup saved", Toast.LENGTH_LONG).show()
+        }.onFailure { Toast.makeText(ctx, "Backup failed: ${it.message}", Toast.LENGTH_LONG).show() }
+    }
+    val importBackupLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) runCatching {
+            val json = ctx.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                ?: error("Unable to read backup file")
+            check(settings.restoreBackupJson(json)) { "Invalid or unsupported NotchGlow backup" }
+            Toast.makeText(ctx, "Backup restored. Reopen the app to refresh all settings.", Toast.LENGTH_LONG).show()
+        }.onFailure { Toast.makeText(ctx, "Restore failed: ${it.message}", Toast.LENGTH_LONG).show() }
+    }
     var notifOk by remember { mutableStateOf(false) }
     var a11yOk by remember { mutableStateOf(false) }
     var a11yRunning by remember { mutableStateOf(false) }
+    var a11yWasGranted by remember { mutableStateOf(settings.accessibilityWasGranted) }
+    var lostBannerDismissed by remember { mutableStateOf(false) }
     var appResumed by remember { mutableStateOf(true) }
+    // False until the first permission check ran, so the in-app preview and its warning never flash for users who already granted access.
+    var permissionsChecked by remember { mutableStateOf(false) }
+    // Preview drawn inside this app's own window; used only while Accessibility is not enabled.
+    val inAppPreview = remember {
+        generateSequence(ctx) { (it as? android.content.ContextWrapper)?.baseContext }
+            .filterIsInstance<android.app.Activity>().firstOrNull()?.let { InAppRingPreview(it) }
+    }
     LifecycleResumeEffect(Unit) {
         appResumed = true
         notifOk = Permissions.isNotificationListenerEnabled(ctx)
         a11yOk = Permissions.isAccessibilityEnabled(ctx)
         a11yRunning = RingAccessibilityService.instance != null
+        if (a11yOk) { settings.accessibilityWasGranted = true; a11yWasGranted = true }
+        permissionsChecked = true
         onPauseOrDispose {
             appResumed = false
             RingAccessibilityService.instance?.hidePreviewRing()
+            inAppPreview?.hide()
         }
     }
 
@@ -200,6 +252,7 @@ fun MainScreen(settings: RingSettings) {
     var enabled by remember { mutableStateOf(settings.enabled) }
     var durationSec by remember { mutableStateOf(settings.durationMs / 1000f) }
     var keepUntilUnlock by remember { mutableStateOf(settings.keepUntilUnlock) }
+    var doubleTapReveal by remember { mutableStateOf(settings.doubleTapReveal) }
     var blinkWhileLocked by remember { mutableStateOf(settings.blinkWhileLocked) }
     var blinkCycleSeconds by remember { mutableIntStateOf(settings.blinkCycleSeconds) }
     var alwaysOnBrightnessPercent by remember { mutableIntStateOf(settings.alwaysOnBrightnessPercent) }
@@ -221,38 +274,88 @@ fun MainScreen(settings: RingSettings) {
     var appSearchQuery by remember { mutableStateOf("") }
     val notchListState = rememberLazyListState()
     var splitNotificationColors by remember { mutableStateOf(settings.splitNotificationColors) }
+    var allAppsDefaultEnabled by remember { mutableStateOf(settings.allAppsDefaultEnabled) }
+    var sensitiveWarningExpanded by remember { mutableStateOf(true) }
     var permissionsExpanded by remember { mutableStateOf(settings.permissionsExpanded) }
     var showServiceHelp by remember { mutableStateOf(false) }
-    var autoAccessibilityRecovery by remember { mutableStateOf(settings.autoAccessibilityRecovery) }
+    var showPreviewPermissionHelp by remember { mutableStateOf(false) }
     var selectedTab by remember { mutableStateOf(MainTab.NOTCH_GLOW) }
 
     val apps by produceState(emptyList<AppInfo>()) {
         value = withContext(Dispatchers.Default) { loadApps(ctx) }
     }
+    val uiScope = rememberCoroutineScope()
+    val sensitiveAppLabels = remember(apps) {
+        apps.filter { settings.isSensitivePackage(it.pkg) }.map { it.label }
+    }
 
 
-    LaunchedEffect(
-        appResumed, a11yOk, selectedTab, settings.pixelArtMode, defaultColor, showIcon,
-        segmentCount, nestedCount, thickness, motionStyle, visualStyle, manualX, manualY,
-        manualRadius, blendSegments, colorRefresh
-    ) {
-        if (appResumed && a11yOk && selectedTab == MainTab.NOTCH_GLOW &&
-            settings.pixelArtMode != PixelArtMode.ALONE) {
+    // Perf: the appearance values below used to be passed as LaunchedEffect keys, which made
+    // MainScreen's root scope read them, so every slider tick / color tap recomposed the whole
+    // screen. They are now observed with snapshotFlow inside the effect, so only the
+    // composables that actually display a value recompose.
+    val previewAllowed = appResumed && a11yOk && selectedTab == MainTab.NOTCH_GLOW &&
+        settings.pixelArtMode != PixelArtMode.ALONE
+    LaunchedEffect(previewAllowed) {
+        if (!previewAllowed) {
+            RingAccessibilityService.instance?.hidePreviewRing()
+            return@LaunchedEffect
+        }
+        snapshotFlow {
+            listOf<Any?>(
+                defaultColor, showIcon, segmentCount, nestedCount, thickness, motionStyle,
+                visualStyle, manualX, manualY, manualRadius, blendSegments, colorRefresh
+            )
+        }.collectLatest {
             delay(24)
             repeat(12) {
                 val service = RingAccessibilityService.instance
                 if (service != null) {
                     service.refreshPreviewRing(defaultColor)
-                    return@LaunchedEffect
+                    return@collectLatest
                 }
                 delay(250)
             }
-        } else {
-            RingAccessibilityService.instance?.hidePreviewRing()
         }
     }
+    // Same preview, but without the service: shown inside the app window while Accessibility is off.
+    val inAppPreviewAllowed = inAppPreview != null && appResumed && permissionsChecked && !a11yOk &&
+        selectedTab == MainTab.NOTCH_GLOW && settings.pixelArtMode != PixelArtMode.ALONE
+    LaunchedEffect(inAppPreviewAllowed) {
+        val preview = inAppPreview ?: return@LaunchedEffect
+        if (!inAppPreviewAllowed) {
+            preview.hide()
+            return@LaunchedEffect
+        }
+        snapshotFlow {
+            listOf<Any?>(
+                defaultColor, showIcon, segmentCount, nestedCount, thickness, motionStyle,
+                visualStyle, manualX, manualY, manualRadius, blendSegments, colorRefresh
+            )
+        }.collectLatest {
+            delay(24)
+            preview.show(defaultColor)
+        }
+    }
+    // Perf: the live preview ring is a full-screen animated overlay drawn on this same main
+    // thread. Freeze it while the settings list is scrolling so scrolling gets the frame budget.
+    LaunchedEffect(notchListState) {
+        snapshotFlow { notchListState.isScrollInProgress }
+            .distinctUntilChanged()
+            .collect { scrolling ->
+                RingAccessibilityService.instance?.setPreviewPaused(scrolling)
+                inAppPreview?.setPaused(scrolling)
+            }
+    }
+    LaunchedEffect(visualStyle) {
+        if (!visualStyle.supportsMultiColor && segmentCount > 1) { segmentCount = 1; settings.segmentCount = 1 }
+        if (!visualStyle.supportsNestedRings && nestedCount > 1) { nestedCount = 1; settings.nestedRingCount = 1 }
+    }
     DisposableEffect(Unit) {
-        onDispose { RingAccessibilityService.instance?.hidePreviewRing() }
+        onDispose {
+            RingAccessibilityService.instance?.hidePreviewRing()
+            inAppPreview?.hide()
+        }
     }
 
     LaunchedEffect(appSearchQuery) {
@@ -263,6 +366,7 @@ fun MainScreen(settings: RingSettings) {
         }
     }
 
+    Box(Modifier.fillMaxSize()) {
     Scaffold(
         bottomBar = {
             NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
@@ -291,6 +395,15 @@ fun MainScreen(settings: RingSettings) {
                 Text("Customize the light around your camera cutout.", style = MaterialTheme.typography.bodyMedium)
             }
 
+            if (permissionsChecked && !a11yOk && a11yWasGranted && !lostBannerDismissed) {
+                item {
+                    AccessibilityLostBanner(
+                        onOpenSettings = { Permissions.openAccessibilitySettings(ctx) },
+                        onDismiss = { lostBannerDismissed = true }
+                    )
+                }
+            }
+
             item {
                 Card(
                     modifier = Modifier.fillMaxWidth()
@@ -298,62 +411,50 @@ fun MainScreen(settings: RingSettings) {
                         .background(Brush.verticalGradient(listOf(Color(0xFF2A2E30), Color(0xFF1D2123)))),
                     colors = CardDefaults.cardColors(containerColor = Color.Transparent)
                 ) {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Row(
-                            Modifier.fillMaxWidth().clickable {
-                                permissionsExpanded = !permissionsExpanded
-                                settings.permissionsExpanded = permissionsExpanded
-                            },
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text("Permissions and setup", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(Modifier.fillMaxWidth().clickable {
+                            permissionsExpanded = !permissionsExpanded
+                            settings.permissionsExpanded = permissionsExpanded
+                        }, verticalAlignment = Alignment.CenterVertically) {
+                            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                                Text("Necessary permissions", style = MaterialTheme.typography.titleMedium)
+                                if (!notifOk || !a11yOk) {
+                                    Text("⚠", modifier = Modifier.padding(start = 8.dp),
+                                        color = Color.Red, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
                             Text(if (permissionsExpanded) "▼" else "▶", color = MaterialTheme.colorScheme.primary, fontSize = 24.sp)
                         }
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.75f))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                "Complete the setup steps in order: allow restricted settings first on Android 13+ when installed from an APK, then grant Notification access and Accessibility. Xiaomi options help keep the service running in the background.",
-                                modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            InfoButton { showServiceHelp = true }
-                        }
-                        if (showServiceHelp) {
-                            AlertDialog(
-                                onDismissRequest = { showServiceHelp = false },
-                                title = { Text("Service keeps turning off?") },
-                                text = {
-                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        Text("NotchGlow uses an ongoing foreground notification while notification rings are enabled, so dismissing its app screen from Recents does not normally stop background monitoring. Also allow unrestricted battery use and Auto-start where your phone provides it. On Xiaomi / HyperOS, lock NotchGlow in Recents. On Samsung, add it to Never sleeping apps; on OPPO / Realme / vivo / Huawei, allow background and auto-launch.")
-                                        when {
-                                            !autoAccessibilityRecovery -> Text("Accessibility auto-recovery is turned off. NotchGlow will not automatically re-enable the Accessibility service if Android or the phone manufacturer disables it.")
-                                            ServiceHealth.canWriteSecureSettings(ctx) -> Text("Accessibility auto-recovery is enabled and its optional system permission is granted.")
-                                            else -> {
-                                                Text("Accessibility auto-recovery is enabled, but needs a one-time optional ADB permission. Connect the phone to a PC and run:")
-                                                Text("adb shell pm grant app.notchglow android.permission.WRITE_SECURE_SETTINGS")
-                                            }
-                                        }
-                                        Text("The extra ADB permission is not required for normal ring display or notification monitoring.")
-                                    }
-                                },
-                                confirmButton = { TextButton(onClick = { showServiceHelp = false }) { Text("Got it") } }
-                            )
-                        }
                         if (permissionsExpanded) {
-                        SwitchRow("Automatically restore Accessibility", autoAccessibilityRecovery) {
-                            autoAccessibilityRecovery = it
-                            settings.autoAccessibilityRecovery = it
-                            ServiceHealth.check(ctx)
-                        }
-                        Text(
-                            if (autoAccessibilityRecovery) {
-                                "When enabled, NotchGlow can restore its Accessibility service if Android or the phone manufacturer turns it off. This requires the optional one-time ADB permission shown in the service help."
-                            } else {
-                                "When disabled, NotchGlow will respect manual deactivation and will not automatically turn Accessibility back on."
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.75f))
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(
+                                        "Complete the setup steps in order: allow restricted settings first on Android 13+ when installed from an APK, then grant Notification access and Accessibility. Xiaomi options help keep the service running in the background.",
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                    Text(
+                                        "If NotchGlow stops working correctly, use Force stop from its App info screen, reopen the app, and enable the Accessibility service again below.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Spacer(Modifier.width(8.dp))
+                                InfoButton { showServiceHelp = true }
+                            }
+                            if (showServiceHelp) {
+                                AlertDialog(
+                                    onDismissRequest = { showServiceHelp = false },
+                                    title = { Text("Service keeps turning off?") },
+                                    text = {
+                                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            Text("NotchGlow uses an ongoing foreground notification while notification rings are enabled, so dismissing its app screen from Recents does not normally stop background monitoring. Also allow unrestricted battery use and Auto-start where your phone provides it. On Xiaomi / HyperOS, lock NotchGlow in Recents. On Samsung, add it to Never sleeping apps; on OPPO / Realme / vivo / Huawei, allow background and auto-launch.")
+                                            Text("Force stop: Android always switches Accessibility off for a force-stopped app, and no app can prevent that. After a Force stop, reopen NotchGlow and enable Accessibility again below.")
+                                        }
+                                    },
+                                    confirmButton = { TextButton(onClick = { showServiceHelp = false }) { Text("Got it") } }
+                                )
+                            }
                         PermissionRow(
                             "1. Allow restricted settings",
                             "Required on Android 13+ when NotchGlow is installed from an APK. Open App info, tap the three-dot menu in the top-right, choose Allow restricted settings, and confirm. Android hides this control in the App info menu; the app cannot enable it or reliably read its status itself. Do this before granting Notification access or Accessibility.",
@@ -364,7 +465,8 @@ fun MainScreen(settings: RingSettings) {
                             "2. Notification access",
                             "Required. Lets NotchGlow identify the source app and, when available, the notification sender/title so you can assign contact-specific colors. Message body text is not stored. Android's notification-access permission can expose notification contents to the service. In the next screen, enable Allow notification access and confirm.",
                             if (notifOk) "Enabled" else "Required",
-                            "Open settings"
+                            "Open settings",
+                            warn = !notifOk
                         ) { Permissions.openNotificationListenerSettings(ctx) }
                         PermissionRow(
                             "3. Accessibility service",
@@ -374,7 +476,8 @@ fun MainScreen(settings: RingSettings) {
                                 a11yRunning -> "Enabled · Running"
                                 else -> "Enabled · waiting for Android service"
                             },
-                            "Open settings"
+                            "Open settings",
+                            warn = !a11yOk
                         ) { Permissions.openAccessibilitySettings(ctx) }
                         PermissionRow(
                             "Auto-start / background launch",
@@ -405,7 +508,7 @@ fun MainScreen(settings: RingSettings) {
                         .background(Brush.verticalGradient(listOf(Color(0xFF2A2E30), Color(0xFF1D2123)))),
                     colors = CardDefaults.cardColors(containerColor = Color.Transparent)
                 ) {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         SectionHeading("General")
                         SwitchRow("Enable notification rings", enabled) {
                             enabled = it
@@ -415,13 +518,6 @@ fun MainScreen(settings: RingSettings) {
                         SwitchRow("Show app icon below the ring", showIcon) { showIcon = it; settings.showAppIcon = it }
                         SwitchRow("Use notification app's accent color", useNotifColor) {
                             useNotifColor = it; settings.useNotificationColor = it
-                        }
-                        SwitchRow("Split ring colors for simultaneous app notifications", splitNotificationColors) {
-                            splitNotificationColors = it
-                            settings.splitNotificationColors = it
-                        }
-                        if (splitNotificationColors) {
-                            Text("When 2–5 different apps have active notifications, the ring can be divided into sections using each app's color. This global behavior is used only when the notifying app has no app-specific appearance or contact color.", style = MaterialTheme.typography.bodySmall)
                         }
                         Text("Display duration: ${"%.1f".format(durationSec)} s")
                         Slider(durationSec, { durationSec = it; settings.durationMs = (it * 1000).roundToInt() }, valueRange = 1f..10f)
@@ -451,14 +547,27 @@ fun MainScreen(settings: RingSettings) {
                             Slider(
                                 alwaysOnBrightnessPercent.toFloat(),
                                 {
-                                    alwaysOnBrightnessPercent = it.roundToInt().coerceIn(1, 30)
+                                    alwaysOnBrightnessPercent = it.roundToInt().coerceIn(0, 100)
                                     settings.alwaysOnBrightnessPercent = alwaysOnBrightnessPercent
                                 },
-                                valueRange = 1f..30f,
-                                steps = 28
+                                valueRange = 0f..100f,
+                                steps = 99
                             )
                             Text("Controls the phone display brightness while the black screen is kept on until unlock. This is an AOD-like fallback, not hardware Always-On Display, and it can use more battery.", style = MaterialTheme.typography.bodySmall)
                         }
+                        SwitchRow("Split ring colors for simultaneous app notifications", splitNotificationColors) {
+                            splitNotificationColors = it
+                            settings.splitNotificationColors = it
+                        }
+                        if (splitNotificationColors) {
+                            Text("When 2–5 different apps have active notifications, the ring can be divided into sections using each app's color. This global behavior is used only when the notifying app has no app-specific appearance or contact color.", style = MaterialTheme.typography.bodySmall)
+                        }
+                        SwitchRow("Double-tap to show the real screen", doubleTapReveal) {
+                            doubleTapReveal = it
+                            settings.doubleTapReveal = it
+                        }
+                        Text("While the ring is showing, double-tap the upper part of the screen to remove the black overlay and see the normal lock screen. The bottom part is left untouched for fingerprint and swipe-up gestures.",
+                            style = MaterialTheme.typography.bodySmall)
                     }
                 }
             }
@@ -504,13 +613,40 @@ fun MainScreen(settings: RingSettings) {
                         Text("Visual effects", style = MaterialTheme.typography.titleSmall)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             RingStyle.visualStyles.forEach { option ->
-                                FilterChip(selected = visualStyle == option, onClick = { visualStyle = option; settings.visualStyle = option },
+                                FilterChip(selected = visualStyle == option, onClick = {
+                                    visualStyle = option
+                                    settings.visualStyle = option
+                                    if (!option.supportsMultiColor) { segmentCount = 1; settings.segmentCount = 1 }
+                                    if (!option.supportsNestedRings) { nestedCount = 1; settings.nestedRingCount = 1 }
+                                },
                                     label = { Text(option.name.lowercase().replace('_', ' ').replaceFirstChar { it.uppercase() }) })
                             }
                         }
-                        if (segmentCount == 1 && nestedCount == 1) {
+                        when (visualStyle) {
+                            RingStyle.GALAXY -> Text("Galaxy: Earth is blue and green by default. Pick an app color, a contact color or a default ring color (with \"Use notification app's accent color\" off) to recolor it. More rings add Mars, Jupiter and Saturn; a thicker ring moves the orbits further from the Sun.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            RingStyle.ELECTRIC -> Text("Electric: a bright animated plasma halo with branching arcs and jagged lightning bolts that crackle around the camera. Multi-color sections give the arcs and branches different hues.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            RingStyle.CRYSTAL -> Text("Crystal: a cluster of faceted quartz-like crystals grows around the camera. The facets catch shifting highlights as the sweep motion moves around the camera.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            RingStyle.LIQUID -> Text("Liquid: a flowing, fluid ring with a shifting contour and a smooth color sheen that moves continuously around the camera.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            RingStyle.FROSTED -> Text("Frosted: a translucent frosted-glass layer with soft highlights and a flowing color sheen.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            RingStyle.AQUARIUM -> Text("Aquarium: animated clownfish, bubbles and sea anemones surround the camera. Choose a ring color to recolor the anemone tentacles, or enable multi-color sections to give each tentacle cluster its own color; the fish and water retain their natural colors.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            RingStyle.JELLYFISH -> Text("Jellyfish: a glowing jellyfish swims around the camera with seven flowing tentacles. Multi-color sections assign different colors to its tentacles.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            RingStyle.LIGHTNING -> Text("Lightning: four animated electric arcs and branching bolts crackle around the camera. Multi-color sections give each arc and bolt its own color.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            RingStyle.SPIDER_WEB -> Text("Spider web: a spider hunts across a detailed web. Multi-color sections divide the web into colored radial sectors, like slices of a pie chart.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            RingStyle.FIRE -> Text("Fire: a bright corona, animated flame tongues and rising embers surround the camera. Multi-color sections color the flames by their angular position.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            RingStyle.HEARTS -> Text("Natural colors are used until you pick an app, contact or default ring color. More rings add extra heart rings.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            RingStyle.VINES -> Text("Vines: two animated vines, leaves, flowers and a flying butterfly wrap around the camera. Multi-color sections divide the vines, leaves and flowers into independently colored arcs; the butterfly keeps its blue palette.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            in RingStyle.fixedPaletteStyles -> Text("Fixed colors; the ring color setting does not apply to this theme.",
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            else -> Unit
+                        }
+                        if ((segmentCount == 1 && nestedCount == 1) ||
+                            (visualStyle in RingStyle.themedStyles && visualStyle !in RingStyle.fixedPaletteStyles)) {
                             Text("Default ring color")
-                            ColorPalette(defaultColor) { defaultColor = it; settings.defaultColor = it }
+                            ColorPalette(defaultColor, onPick = { defaultColor = it; settings.defaultColor = it }, onDefault = {
+                                settings.clearDefaultColor()
+                                defaultColor = settings.defaultColor
+                                colorRefresh++
+                            })
                         }
                     }
                 }
@@ -530,7 +666,8 @@ fun MainScreen(settings: RingSettings) {
                         Slider(segmentCount.toFloat(), {
                             segmentCount = it.roundToInt().coerceIn(1, 8)
                             settings.segmentCount = segmentCount
-                        }, modifier = Modifier.padding(horizontal = 12.dp), valueRange = 1f..8f, steps = 6)
+                        }, enabled = visualStyle.supportsMultiColor, modifier = Modifier.padding(horizontal = 12.dp), valueRange = 1f..8f, steps = 6)
+                        if (!visualStyle.supportsMultiColor) Text("${visualStyle.name.lowercase().replace('_', ' ').replaceFirstChar { it.uppercase() }} does not support multi-color sections.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                         if (segmentCount > 1) {
                             SwitchRow("Blend section colors smoothly", blendSegments) {
                                 blendSegments = it
@@ -538,10 +675,13 @@ fun MainScreen(settings: RingSettings) {
                             }
                             for (index in 0 until segmentCount) {
                                 Text("Section ${index + 1} color")
-                                ColorPalette(remember(index, colorRefresh) { settings.segmentColor(index) }) {
+                                ColorPalette(remember(index, colorRefresh) { settings.segmentColor(index) }, onPick = {
                                     settings.setSegmentColor(index, it)
                                     colorRefresh++
-                                }
+                                }, onDefault = {
+                                    settings.resetSegmentColor(index)
+                                    colorRefresh++
+                                })
                             }
                         }
                     }
@@ -559,17 +699,22 @@ fun MainScreen(settings: RingSettings) {
                         SectionHeading("Nested rings")
                         Text("Draw multiple concentric rings. Each ring can have its own color.", style = MaterialTheme.typography.bodySmall)
                         Text("Number of rings: $nestedCount")
+                        val nestedRingsSupported = visualStyle.supportsNestedRings
                         Slider(nestedCount.toFloat(), {
                             nestedCount = it.roundToInt().coerceIn(1, 4)
                             settings.nestedRingCount = nestedCount
-                        }, modifier = Modifier.padding(horizontal = 12.dp), valueRange = 1f..4f, steps = 2)
+                        }, enabled = nestedRingsSupported, modifier = Modifier.padding(horizontal = 12.dp), valueRange = 1f..4f, steps = 2)
+                        if (!nestedRingsSupported) Text("${visualStyle.name.lowercase().replaceFirstChar { it.uppercase() }} does not support multiple nested rings.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                         if (nestedCount > 1) {
                             for (index in 0 until nestedCount) {
                                 Text("Ring ${index + 1} color")
-                                ColorPalette(remember(index, colorRefresh) { settings.nestedColor(index) }) {
+                                ColorPalette(remember(index, colorRefresh) { settings.nestedColor(index) }, onPick = {
                                     settings.setNestedColor(index, it)
                                     colorRefresh++
-                                }
+                                }, onDefault = {
+                                    settings.resetNestedColor(index)
+                                    colorRefresh++
+                                })
                             }
                         }
                     }
@@ -585,6 +730,17 @@ fun MainScreen(settings: RingSettings) {
                 ) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         SectionHeading("Apps and contact assignments")
+                        SwitchRow("Default: enable ring for all apps", allAppsDefaultEnabled) {
+                            allAppsDefaultEnabled = it
+                            settings.allAppsDefaultEnabled = it
+                            rulesVersion++
+                        }
+                        Text(
+                            if (allAppsDefaultEnabled) "All apps are enabled by default except Phone and Clock. Changing this mode resets individual app on/off overrides."
+                            else "All apps are OFF by default. Enable each app separately below. Changing this mode resets individual app on/off overrides; Phone and Clock stay OFF by default.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                         OutlinedTextField(
                             value = appSearchQuery,
                             onValueChange = { appSearchQuery = it },
@@ -592,25 +748,62 @@ fun MainScreen(settings: RingSettings) {
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()
                         )
-                        val matchingApps = apps.filter {
-                            it.label.contains(appSearchQuery, ignoreCase = true) ||
-                                it.pkg.contains(appSearchQuery, ignoreCase = true)
+                        val matchingApps = remember(apps, appSearchQuery) {
+                            apps.filter {
+                                it.label.contains(appSearchQuery, ignoreCase = true) ||
+                                    it.pkg.contains(appSearchQuery, ignoreCase = true)
+                            }
                         }
-                        Column(
-                            Modifier.fillMaxWidth().heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
+                        // Perf: lazy list, so only the ~10 visible rows are composed (previously all
+                        // installed apps were composed at once inside a plain scrolling Column).
+                        LazyColumn(
+                            Modifier.fillMaxWidth().heightIn(max = 360.dp),
                             verticalArrangement = Arrangement.spacedBy(1.dp)
                         ) {
-                            matchingApps.forEach { app ->
+                            items(matchingApps, key = { it.pkg }) { app ->
                                 val refresh = rulesVersion
                                 val color = remember(app.pkg, refresh) { settings.appColor(app.pkg) }
                                 val appOn = remember(app.pkg, refresh) { settings.isAppEnabled(app.pkg) }
-                                AppRow(app, color, appOn, compact = true) { dialogApp = app }
+                                AppRow(app, color, appOn, compact = true, warn = remember(app.pkg) { settings.isSensitivePackage(app.pkg) }) { dialogApp = app }
                             }
                             if (matchingApps.isEmpty()) {
-                                Text("No matching apps", style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(vertical = 12.dp))
+                                item {
+                                    Text("No matching apps", style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(vertical = 12.dp))
+                                }
                             }
+                        }
+                    }
+                        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).padding(4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(
+                                Modifier.fillMaxWidth().clickable { sensitiveWarningExpanded = !sensitiveWarningExpanded },
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("Phone and Clock are OFF by default",
+                                    modifier = Modifier.weight(1f), color = Color(0xFFFFB300),
+                                    fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
+                                Text(if (sensitiveWarningExpanded) "▼" else "▶", color = Color(0xFFFFB300))
+                            }
+                            if (sensitiveWarningExpanded) {
+                                Text("NotchGlow keeps Phone and Clock apps disabled by default because its black overlay can hide incoming-call and alarm screens. If you want the ring on one of them, open that app in the list above and enable it individually.",
+                                    style = MaterialTheme.typography.bodySmall, color = Color(0xFFFFB300))
+                                Text(if (sensitiveAppLabels.isEmpty()) "Phone and Clock apps are excluded by default. You can enable only the specific app you want in the list above."
+                                    else "Excluded by default: " + sensitiveAppLabels.joinToString(", ") + ". Enable only the specific app you want in the list above.",
+                                    style = MaterialTheme.typography.bodySmall, color = Color(0xFFFFB300))
+                            }
+                        }
+                }
+            }
+            item {
+                Card(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Brush.verticalGradient(listOf(Color(0xFF2A2E30), Color(0xFF1D2123)))), colors = CardDefaults.cardColors(containerColor = Color.Transparent)) {
+                    Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        SectionHeading("Backup and restore")
+                        Text("Backup includes all preferences, app/contact customizations and saved Pixel Art designs.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                            Button(onClick = { exportBackupLauncher.launch("notchglow-settings-backup.json") }) { Text("Export backup") }
+                            Spacer(Modifier.width(10.dp))
+                            TextButton(onClick = { importBackupLauncher.launch(arrayOf("application/json", "text/*")) }) { Text("Restore backup") }
                         }
                     }
                 }
@@ -620,15 +813,76 @@ fun MainScreen(settings: RingSettings) {
             MainTab.ABOUT_APP -> AboutAppScreen(Modifier.padding(padding))
         }
     }
+    if (inAppPreviewAllowed) {
+        // Anchor the warning to the same camera center as the in-app ring preview.
+        // This keeps it beside the cutout while the settings list scrolls underneath.
+        val screenWidthDp = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
+        val ringCount = nestedCount.coerceAtLeast(1)
+        val outerRadiusDp = manualRadius + settings.gapDp + thickness +
+            (ringCount - 1) * (thickness + settings.gapDp * 0.85f)
+        val markerSize = 28f
+        val markerX = (screenWidthDp * manualX - markerSize / 2f)
+            .coerceIn(4f, (screenWidthDp - markerSize - 4f).coerceAtLeast(4f))
+        val markerY = manualY + outerRadiusDp + 7f
+
+        val pulse = rememberInfiniteTransition(label = "preview-permission-warning")
+        val pulseScale by pulse.animateFloat(
+            initialValue = 1f,
+            targetValue = 1.08f,
+            animationSpec = infiniteRepeatable(tween(650), repeatMode = RepeatMode.Reverse),
+            label = "warning-scale"
+        )
+        val pulseAlpha by pulse.animateFloat(
+            initialValue = 0.76f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(tween(650), repeatMode = RepeatMode.Reverse),
+            label = "warning-alpha"
+        )
+        Box(Modifier.fillMaxSize()) {
+            Box(
+                Modifier.offset(x = markerX.dp, y = markerY.dp)
+                    .size(markerSize.dp)
+                    .graphicsLayer {
+                        scaleX = pulseScale
+                        scaleY = pulseScale
+                        alpha = pulseAlpha
+                    }
+                    .clip(CircleShape)
+                    .background(Color(0xDD3A2600))
+                    .border(1.dp, Color(0xFFFFB300), CircleShape)
+                    .clickable { showPreviewPermissionHelp = true },
+                contentAlignment = Alignment.Center
+            ) {
+                Text("⚠", color = Color(0xFFFFC247), fontSize = 17.sp)
+            }
+        }
+    }
+    }
+
+    if (showPreviewPermissionHelp) AlertDialog(
+        onDismissRequest = { showPreviewPermissionHelp = false },
+        title = { Text("Permissions required") },
+        text = { Text("This is only an in-app preview. For NotchGlow to work over other apps when notifications arrive, grant Notification access and Accessibility in the Necessary permissions section above. Open that section and complete the steps there.") },
+        confirmButton = { TextButton(onClick = { showPreviewPermissionHelp = false }) { Text("Got it") } }
+    )
 
     dialogApp?.let { app ->
         var appOn by remember(app.pkg) { mutableStateOf(settings.isAppEnabled(app.pkg)) }
         var color by remember(app.pkg) { mutableStateOf(settings.appColor(app.pkg)) }
+        var appMotion by remember(app.pkg, rulesVersion) { mutableStateOf(settings.appMotionStyle(app.pkg)) }
+        var appVisual by remember(app.pkg, rulesVersion) { mutableStateOf(settings.appVisualStyle(app.pkg)) }
         var appMultiColorEnabled by remember(app.pkg, rulesVersion) { mutableStateOf(settings.isAppMultiColorEnabled(app.pkg)) }
         var appSegmentCount by remember(app.pkg, rulesVersion) { mutableIntStateOf(settings.appSegmentCount(app.pkg)) }
         var appBlendSegments by remember(app.pkg, rulesVersion) { mutableStateOf(settings.appBlendSegments(app.pkg)) }
         var appNestedRingsEnabled by remember(app.pkg, rulesVersion) { mutableStateOf(settings.isAppNestedRingsEnabled(app.pkg)) }
         var appNestedRingCount by remember(app.pkg, rulesVersion) { mutableIntStateOf(settings.appNestedRingCount(app.pkg)) }
+        val appStyleForCapabilities = appVisual ?: visualStyle
+        val appMultiColorSupported = appStyleForCapabilities.supportsMultiColor
+        val appNestedRingsSupported = appStyleForCapabilities.supportsNestedRings
+        LaunchedEffect(app.pkg, appVisual, visualStyle) {
+            if (!appMultiColorSupported && appMultiColorEnabled) { appMultiColorEnabled = false; settings.setAppMultiColorEnabled(app.pkg, false) }
+            if (!appNestedRingsSupported && appNestedRingsEnabled) { appNestedRingsEnabled = false; settings.setAppNestedRingsEnabled(app.pkg, false) }
+        }
         AlertDialog(
             onDismissRequest = { dialogApp = null; rulesVersion++ },
             containerColor = Color(0xFF292929),
@@ -636,6 +890,9 @@ fun MainScreen(settings: RingSettings) {
             text = {
                 var contactName by remember(app.pkg) { mutableStateOf("") }
                 var contactColor by remember(app.pkg) { mutableIntStateOf(android.graphics.Color.CYAN) }
+                var contactUseDefault by remember(app.pkg) { mutableStateOf(false) }
+                var contactMotion by remember(app.pkg) { mutableStateOf<RingStyle?>(null) }
+                var contactVisual by remember(app.pkg) { mutableStateOf<RingStyle?>(null) }
                 val contactRules = remember(app.pkg, rulesVersion) {
                     settings.contactNames(app.pkg).map { it to settings.contactColor(app.pkg, it) }
                 }
@@ -645,13 +902,40 @@ fun MainScreen(settings: RingSettings) {
                 ) {
                     SwitchRow("Show ring for this app", appOn) { appOn = it; settings.setAppEnabled(app.pkg, it) }
                     Text("Default color for this app")
-                    ColorPalette(color ?: 0) { color = it; settings.setAppColor(app.pkg, it) }
+                    ColorPalette(color ?: 0, onPick = { color = it; settings.setAppColor(app.pkg, it) },
+                        onDefault = { color = null; settings.setAppColor(app.pkg, null) })
 
-                    SwitchRow("Use app-specific multi-color sections", appMultiColorEnabled) {
+                    Text("Motion mode for this app", style = MaterialTheme.typography.titleSmall)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        FilterChip(selected = appMotion == null, onClick = {
+                            appMotion = null; settings.setAppMotionStyle(app.pkg, null)
+                        }, label = { Text("Default") })
+                        listOf(RingStyle.SOLID, RingStyle.PULSE, RingStyle.SWEEP).forEach { option ->
+                            FilterChip(selected = appMotion == option, onClick = {
+                                appMotion = option; settings.setAppMotionStyle(app.pkg, option)
+                            }, label = { Text(option.name.lowercase().replaceFirstChar { it.uppercase() }) })
+                        }
+                    }
+                    Text("Visual mode for this app", style = MaterialTheme.typography.titleSmall)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        FilterChip(selected = appVisual == null, onClick = {
+                            appVisual = null; settings.setAppVisualStyle(app.pkg, null)
+                        }, label = { Text("Default") })
+                        RingStyle.visualStyles.forEach { option ->
+                            FilterChip(selected = appVisual == option, onClick = {
+                                appVisual = option; settings.setAppVisualStyle(app.pkg, option)
+                                if (!option.supportsMultiColor) { appMultiColorEnabled = false; settings.setAppMultiColorEnabled(app.pkg, false) }
+                                if (!option.supportsNestedRings) { appNestedRingsEnabled = false; settings.setAppNestedRingsEnabled(app.pkg, false) }
+                            }, label = { Text(option.name.lowercase().replace('_', ' ').replaceFirstChar { it.uppercase() }) })
+                        }
+                    }
+
+                    SwitchRow("Use app-specific multi-color sections", appMultiColorEnabled, enabled = appMultiColorSupported) {
                         appMultiColorEnabled = it
                         settings.setAppMultiColorEnabled(app.pkg, it)
                     }
-                    if (appMultiColorEnabled) {
+                    if (!appMultiColorSupported) Text("${appStyleForCapabilities.name.lowercase().replace('_', ' ').replaceFirstChar { it.uppercase() }} does not support multi-color sections.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                    if (appMultiColorEnabled && appMultiColorSupported) {
                         Text("Number of sections: $appSegmentCount")
                         Slider(
                             appSegmentCount.toFloat(),
@@ -670,19 +954,23 @@ fun MainScreen(settings: RingSettings) {
                             }
                             for (index in 0 until appSegmentCount) {
                                 Text("Section ${index + 1} color")
-                                ColorPalette(remember(index, colorRefresh) { settings.appSegmentColor(app.pkg, index) }) {
+                                ColorPalette(remember(index, colorRefresh) { settings.appSegmentColor(app.pkg, index) }, onPick = {
                                     settings.setAppSegmentColor(app.pkg, index, it)
                                     colorRefresh++
-                                }
+                                }, onDefault = {
+                                    settings.resetAppSegmentColor(app.pkg, index)
+                                    colorRefresh++
+                                })
                             }
                         }
                     }
 
-                    SwitchRow("Use app-specific nested rings", appNestedRingsEnabled) {
+                    SwitchRow("Use app-specific nested rings", appNestedRingsEnabled, enabled = appNestedRingsSupported) {
                         appNestedRingsEnabled = it
                         settings.setAppNestedRingsEnabled(app.pkg, it)
                     }
-                    if (appNestedRingsEnabled) {
+                    if (!appNestedRingsSupported) Text("${appStyleForCapabilities.name.lowercase().replace('_', ' ').replaceFirstChar { it.uppercase() }} does not support multiple nested rings.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                    if (appNestedRingsEnabled && appNestedRingsSupported) {
                         Text("Number of rings: $appNestedRingCount")
                         Slider(
                             appNestedRingCount.toFloat(),
@@ -697,10 +985,13 @@ fun MainScreen(settings: RingSettings) {
                         if (appNestedRingCount > 1) {
                             for (index in 0 until appNestedRingCount) {
                                 Text("Ring ${index + 1} color")
-                                ColorPalette(remember(index, colorRefresh) { settings.appNestedColor(app.pkg, index) }) {
+                                ColorPalette(remember(index, colorRefresh) { settings.appNestedColor(app.pkg, index) }, onPick = {
                                     settings.setAppNestedColor(app.pkg, index, it)
                                     colorRefresh++
-                                }
+                                }, onDefault = {
+                                    settings.resetAppNestedColor(app.pkg, index)
+                                    colorRefresh++
+                                })
                             }
                         }
                     }
@@ -714,17 +1005,47 @@ fun MainScreen(settings: RingSettings) {
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
-                    ColorPalette(contactColor) { contactColor = it }
-                    Button(
-                        onClick = {
-                            if (contactName.isNotBlank()) {
-                                settings.setContactColor(app.pkg, contactName, contactColor)
-                                contactName = ""
-                                rulesVersion++
-                            }
-                        },
-                        enabled = contactName.isNotBlank()
-                    ) { Text("Save contact color") }
+                    Text("Motion mode for this contact", style = MaterialTheme.typography.titleSmall)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        FilterChip(selected = contactMotion == null, onClick = { contactMotion = null }, label = { Text("App/default") })
+                        listOf(RingStyle.SOLID, RingStyle.PULSE, RingStyle.SWEEP).forEach { option ->
+                            FilterChip(selected = contactMotion == option, onClick = { contactMotion = option },
+                                label = { Text(option.name.lowercase().replaceFirstChar { it.uppercase() }) })
+                        }
+                    }
+                    Text("Visual mode for this contact", style = MaterialTheme.typography.titleSmall)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        FilterChip(selected = contactVisual == null, onClick = { contactVisual = null }, label = { Text("App/default") })
+                        RingStyle.visualStyles.forEach { option ->
+                            FilterChip(selected = contactVisual == option, onClick = { contactVisual = option },
+                                label = { Text(option.name.lowercase().replace('_', ' ').replaceFirstChar { it.uppercase() }) })
+                        }
+                    }
+                    ColorPalette(contactColor, onPick = { contactColor = it; contactUseDefault = false },
+                        onDefault = { contactColor = 0; contactUseDefault = true })
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = {
+                                if (contactName.isNotBlank()) {
+                                    settings.setContactColor(app.pkg, contactName, if (contactUseDefault) null else contactColor)
+                                    contactName = ""
+                                    rulesVersion++
+                                }
+                            },
+                            enabled = contactName.isNotBlank()
+                        ) { Text("Save contact color") }
+                        TextButton(
+                            onClick = {
+                                if (contactName.isNotBlank()) {
+                                    settings.setContactMotionStyle(app.pkg, contactName, contactMotion)
+                                    settings.setContactVisualStyle(app.pkg, contactName, contactVisual)
+                                    contactName = ""
+                                    rulesVersion++
+                                }
+                            },
+                            enabled = contactName.isNotBlank()
+                        ) { Text("Save contact modes") }
+                    }
                     contactRules.forEach { (name, ruleColor) ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Box(Modifier.size(22.dp).clip(CircleShape).background(Color(ruleColor ?: android.graphics.Color.CYAN)))
@@ -766,9 +1087,20 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
     var cells by remember { mutableStateOf(initialEditingDesign?.colors ?: settings.pixelArtColors()) }
     var undoStack by remember { mutableStateOf<List<List<Int>>>(emptyList()) }
     var designName by remember { mutableStateOf(initialEditingDesign?.name.orEmpty()) }
-    var editingId by remember { mutableStateOf<String?>(initialEditingDesign?.id) }
+    // A built-in preset is only ever shown on the canvas as a read-only preview (presetViewId) or
+    // copied for editing (copiedFromPreset). editingId therefore never points at a preset, so
+    // Save can only create a new gallery entry and the 16 presets stay untouched.
+    var editingId by remember {
+        mutableStateOf<String?>(initialEditingDesign?.id?.takeUnless { PresetPixelArt.isPreset(it) })
+    }
+    var presetViewId by remember {
+        mutableStateOf<String?>(initialEditingDesign?.id?.takeIf { PresetPixelArt.isPreset(it) })
+    }
+    var copiedFromPreset by remember { mutableStateOf<String?>(null) }
     var locked by remember { mutableStateOf(initialEditingDesign != null) }
     var designs by remember { mutableStateOf(settings.pixelArtDesigns()) }
+    // Presets first, then the user's own designs: used by every "choose a design by name" menu.
+    val allDesigns = PresetPixelArt.designs + designs
     var deleteDesign by remember { mutableStateOf<String?>(null) }
     var pixelDuration by remember { mutableStateOf(settings.pixelArtDurationMs / 1000f) }
     var keepPixelUntilUnlock by remember { mutableStateOf(settings.pixelArtKeepUntilUnlock) }
@@ -811,8 +1143,27 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
         undoStack = emptyList()
     }
     fun saveDesign() {
-        val id = settings.savePixelArtDesign(designName, rows, columns, cells, existingId = editingId)
+        val name = designName.trim()
+        if (PresetPixelArt.isPresetName(name)) {
+            Toast.makeText(context, "That name belongs to a built-in design. Choose a new name.", Toast.LENGTH_LONG).show()
+            return
+        }
+        if (editingId == null) {
+            // A new entry (including a copy of a preset) needs its own, unused name.
+            if (name.isBlank() && copiedFromPreset != null) {
+                Toast.makeText(context, "Enter a new name to save this copy.", Toast.LENGTH_LONG).show()
+                return
+            }
+            if (name.isNotBlank() && designs.any { it.name.equals(name, ignoreCase = true) }) {
+                Toast.makeText(context, "A saved design already uses this name. Choose a new name.", Toast.LENGTH_LONG).show()
+                return
+            }
+        }
+        val id = settings.savePixelArtDesign(name, rows, columns, cells, existingId = editingId)
         editingId = id
+        presetViewId = null
+        copiedFromPreset = null
+        designName = settings.pixelArtDesign(id)?.name ?: name
         designs = settings.pixelArtDesigns()
         locked = true
         Toast.makeText(context, "Pixel Art saved", Toast.LENGTH_SHORT).show()
@@ -828,7 +1179,37 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
         settings.setPixelArtColors(cells)
         settings.selectedPixelArtDesignId = design.id
         undoStack = emptyList()
+        presetViewId = null
+        copiedFromPreset = null
         locked = false
+    }
+    // Tap on a preset: show it read-only and make it the selected design. The preset itself is
+    // never written to; settings only receives a scratch copy of its pixels.
+    // edit = true (the pencil): unlock that copy with an empty name, so it must be saved as new.
+    fun loadPreset(design: app.notchglow.data.PixelArtDesign, edit: Boolean) {
+        rows = design.rows
+        columns = design.columns
+        cells = design.colors
+        settings.resizePixelArtGrid(rows, columns)
+        settings.setPixelArtColors(cells)
+        settings.selectedPixelArtDesignId = design.id
+        undoStack = emptyList()
+        editingId = null
+        if (edit) {
+            presetViewId = null
+            copiedFromPreset = design.name
+            designName = ""
+            locked = false
+        } else {
+            presetViewId = design.id
+            copiedFromPreset = null
+            designName = design.name
+            locked = true
+        }
+    }
+    fun unlockForEditing() {
+        val preset = presetViewId?.let { PresetPixelArt.byId(it) }
+        if (preset != null) loadPreset(preset, edit = true) else locked = false
     }
 
     Column(
@@ -845,29 +1226,14 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
                         .background(Brush.verticalGradient(listOf(Color(0xFF2A2E30), Color(0xFF1D2123)))),
                     colors = CardDefaults.cardColors(containerColor = Color.Transparent)
                 ) {
-            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                SectionHeading("Display mode")
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    FilterChip(selected = mode == PixelArtMode.WITH_RING, onClick = { setMode(PixelArtMode.WITH_RING) }, label = { Text("With ring") })
-                    FilterChip(selected = mode == PixelArtMode.ALONE, onClick = { setMode(PixelArtMode.ALONE) }, label = { Text("Pixel Art alone") })
-                    FilterChip(selected = mode == PixelArtMode.OFF, onClick = { setMode(PixelArtMode.OFF) }, label = { Text("Off") })
-                }
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SectionHeading("Settings")
+                PixelArtModeDropdown(mode, onSelect = { setMode(it) })
                 Text(when (mode) {
                     PixelArtMode.WITH_RING -> "Pixel Art and the camera ring work together, with independent display timing."
                     PixelArtMode.ALONE -> "Only Pixel Art is shown; the camera ring remains independent and hidden for this mode."
                     PixelArtMode.OFF -> "Pixel Art is disabled. The camera ring works normally."
                 }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-
-        Card(
-                    modifier = Modifier.fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(Brush.verticalGradient(listOf(Color(0xFF2A2E30), Color(0xFF1D2123)))),
-                    colors = CardDefaults.cardColors(containerColor = Color.Transparent)
-                ) {
-            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                SectionHeading("Pixel Art display")
                 Text("Display duration: ${"%.1f".format(pixelDuration)} s")
                 Slider(pixelDuration, {
                     pixelDuration = it
@@ -880,9 +1246,9 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
                 if (keepPixelUntilUnlock) {
                     Text("Pixel Art always-on brightness: $pixelBrightness%")
                     Slider(pixelBrightness.toFloat(), {
-                        pixelBrightness = it.roundToInt().coerceIn(1, 30)
+                        pixelBrightness = it.roundToInt().coerceIn(0, 100)
                         settings.pixelArtAlwaysOnBrightnessPercent = pixelBrightness
-                    }, valueRange = 1f..30f, steps = 28)
+                    }, valueRange = 0f..100f, steps = 99)
                 }
                 SwitchRow("Blink Pixel Art independently", blinkPixel) {
                     blinkPixel = it
@@ -895,13 +1261,66 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
                         settings.pixelArtBlinkCycleSeconds = blinkCycle
                     }, valueRange = 1f..10f, steps = 8)
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Overlay size", Modifier.weight(1f))
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(28.dp, Alignment.CenterHorizontally)
+                ) {
                     FilterChip(selected = !compact, onClick = { compact = false; settings.pixelArtCompact = false }, label = { Text("Full screen") })
                     FilterChip(selected = compact, onClick = { compact = true; settings.pixelArtCompact = true }, label = { Text("Compact") })
                 }
                 Text("The Pixel Art timer, blink and keep-until-unlock options do not change the ring's settings.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+
+        Card(
+                    modifier = Modifier.fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(Brush.verticalGradient(listOf(Color(0xFF2A2E30), Color(0xFF1D2123)))),
+                    colors = CardDefaults.cardColors(containerColor = Color.Transparent)
+                ) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SectionHeading("Preset gallery · ${PresetPixelArt.designs.size}")
+                Text("Built-in 20 × 20 designs. They cannot be deleted or changed. Tap one to select it, or tap ✎ to edit a copy on the canvas; the copy must be saved under a new name and appears in the Saved gallery below.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                ScrollableGalleryRow {
+                    PresetPixelArt.designs.forEachIndexed { index, design ->
+                        Column(Modifier.width(112.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            val selected = settings.selectedPixelArtDesignId == design.id
+                            Box(
+                                Modifier.size(88.dp).clip(RoundedCornerShape(8.dp))
+                                    .border(if (selected) 2.dp else 1.dp,
+                                        if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                                        RoundedCornerShape(8.dp))
+                                    .clickable { loadPreset(design, edit = false) }
+                            ) {
+                                Canvas(Modifier.fillMaxSize().background(Color.Black)) {
+                                    val scale = minOf(size.width / design.columns, size.height / design.rows)
+                                    val offsetX = (size.width - scale * design.columns) / 2f
+                                    val offsetY = (size.height - scale * design.rows) / 2f
+                                    design.colors.forEachIndexed { cellIndex, cellColor ->
+                                        if (cellColor != 0) {
+                                            val col = cellIndex % design.columns
+                                            val row = cellIndex / design.columns
+                                            drawRoundRect(Color(cellColor),
+                                                Offset(offsetX + col * scale + 0.5.dp.toPx(), offsetY + row * scale + 0.5.dp.toPx()),
+                                                androidx.compose.ui.geometry.Size((scale - 1.dp.toPx()).coerceAtLeast(1f), (scale - 1.dp.toPx()).coerceAtLeast(1f)),
+                                                CornerRadius(1.dp.toPx()))
+                                        }
+                                    }
+                                }
+                                // Edit only: there is intentionally no delete control on presets.
+                                Box(Modifier.align(Alignment.BottomStart).padding(4.dp).size(28.dp)
+                                    .clip(CircleShape).background(Color(0xDD000000))
+                                    .clickable { loadPreset(design, edit = true) }, contentAlignment = Alignment.Center) {
+                                    Text("✎", color = Color.White, style = MaterialTheme.typography.titleSmall)
+                                }
+                            }
+                            Text("${index + 1}. ${design.name}", style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                        }
+                    }
+                }
             }
         }
 
@@ -932,7 +1351,7 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
                 ) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SectionHeading("Drawing tools")
-                ColorPalette(selectedColor) { selectedColor = it; settings.pixelArtSelectedColor = it }
+                ColorPalette(selectedColor, onPick = { selectedColor = it; settings.pixelArtSelectedColor = it })
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     FilterChip(selected = selectedColor == 0, onClick = { selectedColor = 0; settings.pixelArtSelectedColor = 0 }, label = { Text("Eraser") })
                     Text(if (selectedColor == 0) "Erase cells" else "#%06X".format(0xFFFFFF and selectedColor),
@@ -946,13 +1365,15 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
                         settings.setPixelArtColors(cells)
                         undoStack = emptyList()
                         editingId = null
+                        presetViewId = null
+                        copiedFromPreset = null
                         settings.selectedPixelArtDesignId = null
                         designName = ""
                         locked = false
                     }) { Text("＋ New") }
                     Spacer(Modifier.weight(1f))
                     if (locked) {
-                        TextButton(onClick = { locked = false }) { Text("✎") }
+                        TextButton(onClick = { unlockForEditing() }) { Text("✎") }
                     } else {
                         Button(onClick = { saveDesign() }) { Text("Save") }
                     }
@@ -965,7 +1386,11 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
                     enabled = !locked,
                     modifier = Modifier.fillMaxWidth()
                 )
-                if (locked) Text("Saved and locked. Choose Edit to make changes, or New to start another design.",
+                if (locked && presetViewId != null) Text("Built-in design (read-only). Tap ✎ to edit a copy; it must be saved under a new name.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                else if (locked) Text("Saved and locked. Choose Edit to make changes, or New to start another design.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                else if (copiedFromPreset != null) Text("Editing a copy of \"$copiedFromPreset\". Enter a new name and tap Save; the built-in original is never changed.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
             }
         }
@@ -1032,7 +1457,7 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
             Text("Saved designs will appear here as numbered thumbnails.", style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         } else {
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ScrollableGalleryRow {
                 designs.forEachIndexed { index, design ->
                     Column(Modifier.width(112.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Box(
@@ -1091,23 +1516,29 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().bringIntoViewRequester(appSearchRequester)
                 )
-                val matchingApps = apps.filter {
-                    it.label.contains(pixelAppSearch, ignoreCase = true) ||
-                        it.pkg.contains(pixelAppSearch, ignoreCase = true)
+                val matchingApps = remember(apps, pixelAppSearch) {
+                    apps.filter {
+                        it.label.contains(pixelAppSearch, ignoreCase = true) ||
+                            it.pkg.contains(pixelAppSearch, ignoreCase = true)
+                    }
                 }
-                Column(
-                    Modifier.fillMaxWidth().heightIn(max = 340.dp).verticalScroll(rememberScrollState()),
+                LazyColumn(
+                    Modifier.fillMaxWidth().heightIn(max = 340.dp),
                     verticalArrangement = Arrangement.spacedBy(1.dp)
                 ) {
-                    matchingApps.forEach { app ->
-                        AppRow(app, null, settings.isAppPixelArtEnabled(app.pkg), compact = true) {
+                    items(matchingApps, key = { it.pkg }) { app ->
+                        val refresh = assignmentRefresh
+                        val pixelOn = remember(app.pkg, refresh) { settings.isAppPixelArtEnabled(app.pkg) }
+                        AppRow(app, null, pixelOn, compact = true) {
                             dialogPixelApp = app
                         }
                     }
                     if (matchingApps.isEmpty()) {
-                        Text("No matching apps", style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(vertical = 12.dp))
+                        item {
+                            Text("No matching apps", style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(vertical = 12.dp))
+                        }
                     }
                 }
             }
@@ -1140,7 +1571,7 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
                         appEnabled = it
                         settings.setAppPixelArtEnabled(app.pkg, it)
                     }
-                    PixelArtDesignDropdown("Design for this app", designs, appDesignId) {
+                    PixelArtDesignDropdown("Design for this app", allDesigns, appDesignId) {
                         appDesignId = it
                         settings.setAppPixelArtDesign(app.pkg, it)
                     }
@@ -1159,7 +1590,7 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
                                 contactEnabled = it
                                 settings.setContactPixelArtEnabled(app.pkg, contact, it)
                             }
-                            PixelArtDesignDropdown(contact, designs, contactDesignId) {
+                            PixelArtDesignDropdown(contact, allDesigns, contactDesignId) {
                                 contactDesignId = it
                                 settings.setContactPixelArtDesign(app.pkg, contact, it)
                             }
@@ -1172,7 +1603,7 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
-                    PixelArtDesignDropdown("Design for new contact", designs, newContactDesignId) {
+                    PixelArtDesignDropdown("Design for new contact", allDesigns, newContactDesignId) {
                         newContactDesignId = it
                     }
                     Button(
@@ -1209,6 +1640,30 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
             }) { Text("Delete") } },
             dismissButton = { TextButton(onClick = { deleteDesign = null }) { Text("Cancel") } }
         )
+    }
+}
+
+@Composable
+private fun PixelArtModeDropdown(selected: PixelArtMode, onSelect: (PixelArtMode) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    fun label(mode: PixelArtMode) = when (mode) {
+        PixelArtMode.WITH_RING -> "With ring"
+        PixelArtMode.ALONE -> "Pixel Art alone"
+        PixelArtMode.OFF -> "Off"
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("Display mode", Modifier.weight(1f))
+        Box {
+            OutlinedButton(onClick = { expanded = true }) { Text("${label(selected)}  ▾", maxLines = 1) }
+            androidx.compose.material3.DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                PixelArtMode.values().forEach { mode ->
+                    androidx.compose.material3.DropdownMenuItem(text = { Text(label(mode)) }, onClick = {
+                        onSelect(mode)
+                        expanded = false
+                    })
+                }
+            }
+        }
     }
 }
 
@@ -1387,15 +1842,51 @@ private fun AboutAppScreen(modifier: Modifier = Modifier) {
     }
 }
 
+/** Shown at the top of the app when Accessibility was granted before but is off now (usually Force stop). */
+@Composable
+private fun AccessibilityLostBanner(
+    onOpenSettings: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+            .border(1.5.dp, Color(0xFFE0A030), RoundedCornerShape(16.dp)),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF2E2614))
+    ) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Accessibility was turned off", style = MaterialTheme.typography.titleMedium)
+            Text(
+                "Android switches Accessibility off whenever an app is force-stopped, so the ring and Pixel Art cannot appear until it is on again.",
+                style = MaterialTheme.typography.bodySmall
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Button(onClick = onOpenSettings) { Text("Turn on") }
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = onDismiss) { Text("Dismiss") }
+            }
+        }
+    }
+}
+
 @Composable
 private fun PermissionRow(
     title: String,
     description: String,
     status: String,
     actionLabel: String,
+    warn: Boolean = false,
     onAction: () -> Unit
 ) {
     var showInfo by remember(title) { mutableStateOf(false) }
+    var warnPulse by remember(title) { mutableStateOf(false) }
+    LaunchedEffect(warn) {
+        if (warn) {
+            while (true) {
+                warnPulse = !warnPulse
+                delay(500)
+            }
+        } else warnPulse = false
+    }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).padding(end = 8.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(title, style = MaterialTheme.typography.titleSmall)
@@ -1403,11 +1894,12 @@ private fun PermissionRow(
         }
         Box(
             Modifier.size(30.dp).clip(CircleShape)
-                .background(MaterialTheme.colorScheme.surfaceVariant)
+                .background(if (warn) Color.Red.copy(alpha = if (warnPulse) 0.95f else 0.25f) else MaterialTheme.colorScheme.surfaceVariant)
+                .border(if (warn) 1.5.dp else 0.dp, if (warn) Color.Red else Color.Transparent, CircleShape)
                 .clickable { showInfo = true },
             contentAlignment = Alignment.Center
         ) {
-            Text("i", color = MaterialTheme.colorScheme.onSurfaceVariant,
+            Text("i", color = if (warn) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.titleSmall)
         }
         Spacer(Modifier.width(8.dp))
@@ -1445,25 +1937,48 @@ private fun InfoButton(onClick: () -> Unit) {
 }
 
 @Composable
-private fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
+private fun SwitchRow(label: String, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 36.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(label, Modifier.weight(1f))
-        Switch(checked, onChange, modifier = Modifier.scale(0.9f))
+        Switch(checked, onChange, enabled = enabled, modifier = Modifier.scale(0.84f))
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ColorPalette(selected: Int, onPick: (Int) -> Unit) {
+private fun ColorPalette(selected: Int, onPick: (Int) -> Unit, onDefault: (() -> Unit)? = null) {
     var showPicker by remember { mutableStateOf(false) }
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        palette.forEach { color ->
-            Box(Modifier.size(if (color == selected) 40.dp else 32.dp)
-                .clip(CircleShape).background(Color(color)).clickable { onPick(color) })
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val dotSize = minOf(30.dp, (maxWidth - 48.dp) / 9f)
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                palette.take(9).forEach { color ->
+                    Box(Modifier.size(dotSize).clip(CircleShape).background(Color(color))
+                        .border(if (color == selected) 2.dp else 0.dp,
+                            if (color == selected) MaterialTheme.colorScheme.primary else Color.Transparent, CircleShape)
+                        .clickable { onPick(color) })
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                palette.drop(9).forEach { color ->
+                    Box(Modifier.size(dotSize).clip(CircleShape).background(Color(color))
+                        .border(if (color == selected) 2.dp else 0.dp,
+                            if (color == selected) MaterialTheme.colorScheme.primary else Color.Transparent, CircleShape)
+                        .clickable { onPick(color) })
+                }
+                Box(Modifier.size(dotSize).clip(CircleShape).background(MaterialTheme.colorScheme.secondaryContainer)
+                    .clickable { showPicker = true }, contentAlignment = Alignment.Center) {
+                    Text("+", style = MaterialTheme.typography.titleLarge)
+                }
+                if (onDefault != null) {
+                    Box(Modifier.size(dotSize).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant)
+                        .border(if (selected == 0) 2.dp else 0.dp,
+                            if (selected == 0) MaterialTheme.colorScheme.primary else Color.Transparent, CircleShape)
+                        .clickable { onDefault() }, contentAlignment = Alignment.Center) {
+                        Text("D", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
         }
-        Box(Modifier.size(36.dp).clip(CircleShape)
-            .background(MaterialTheme.colorScheme.secondaryContainer).clickable { showPicker = true },
-            contentAlignment = Alignment.Center) { Text("+", style = MaterialTheme.typography.titleLarge) }
     }
     if (showPicker) CustomColorDialog(selected, onDismiss = { showPicker = false }) {
         onPick(it)
@@ -1523,12 +2038,36 @@ private fun CustomColorDialog(initialColor: Int, onDismiss: () -> Unit, onPick: 
     )
 }
 
+/** Process-wide launcher-icon cache: an icon is decoded once, never on the UI thread. */
+private object AppIconCache {
+    private val cache = android.util.LruCache<String, ImageBitmap>(200)
+    fun get(pkg: String): ImageBitmap? = cache.get(pkg)
+    fun put(pkg: String, icon: ImageBitmap) { cache.put(pkg, icon) }
+}
+
+/**
+ * Returns the app's icon, or null while it is still loading. Cache hits are returned
+ * synchronously (no flicker when a row scrolls back into view); misses are decoded on
+ * Dispatchers.IO instead of blocking composition on the main thread.
+ */
 @Composable
-private fun AppRow(app: AppInfo, color: Int?, enabled: Boolean, compact: Boolean = false, onClick: () -> Unit) {
-    val ctx = LocalContext.current
-    val icon = remember(app.pkg) {
-        runCatching { ctx.packageManager.getApplicationIcon(app.pkg).toBitmap(96, 96).asImageBitmap() }.getOrNull()
+private fun rememberAppIcon(pkg: String): ImageBitmap? {
+    val appContext = LocalContext.current.applicationContext
+    val icon by produceState(AppIconCache.get(pkg), pkg) {
+        if (value == null) {
+            value = withContext(Dispatchers.IO) {
+                runCatching {
+                    appContext.packageManager.getApplicationIcon(pkg).toBitmap(96, 96).asImageBitmap()
+                }.getOrNull()
+            }?.also { AppIconCache.put(pkg, it) }
+        }
     }
+    return icon
+}
+
+@Composable
+private fun AppRow(app: AppInfo, color: Int?, enabled: Boolean, compact: Boolean = false, warn: Boolean = false, onClick: () -> Unit) {
+    val icon = rememberAppIcon(app.pkg)
     Row(
         Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = if (compact) 2.dp else 6.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -1538,6 +2077,7 @@ private fun AppRow(app: AppInfo, color: Int?, enabled: Boolean, compact: Boolean
         Text(app.label, Modifier.weight(1f))
         when {
             !enabled -> Text("off", style = MaterialTheme.typography.labelMedium)
+            warn -> Text("⚠ on", style = MaterialTheme.typography.labelMedium, color = Color(0xFFFFB300))
             color != null -> Box(Modifier.size(24.dp).clip(CircleShape).background(Color(color)))
             else -> Text("default", style = MaterialTheme.typography.labelMedium)
         }

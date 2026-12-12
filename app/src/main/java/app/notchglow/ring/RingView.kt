@@ -37,7 +37,26 @@ class RingView(context: Context) : View(context) {
     var blendSegments: Boolean = false
     var nestedColors: List<Int> = emptyList()
     var showIcon: Boolean = true
+    /** True when [ringColor] was explicitly chosen by the user (themes otherwise stay natural). */
+    var customColor: Boolean = false
     var previewMode: Boolean = false
+    /**
+     * Freezes the *settings preview* animation. The preview is a full-screen overlay drawn on the
+     * app's main thread, the same thread Compose scrolls on, so the settings screen pauses it
+     * while the list is being scrolled. Ignored for real notification rings.
+     */
+    var animationPaused: Boolean = false
+        set(value) {
+            if (field == value) return
+            field = value
+            if (!previewMode) return
+            if (value) {
+                animator?.pause()
+            } else {
+                animator?.resume()
+                invalidate()
+            }
+        }
     var appIcon: Bitmap? = null
     var manualCenterX: Float? = null
     var manualCenterY: Float? = null
@@ -57,6 +76,10 @@ class RingView(context: Context) : View(context) {
     private var animator: ValueAnimator? = null
     private var blinkAnimator: ValueAnimator? = null
     private var blinkAlpha = 1f
+    // Persistent-mode blink is derived from the clock on every frame (not from a ValueAnimator),
+    // so it cannot get stuck at alpha 0 if the animator is ended/skipped by the system.
+    private var blinkCycleMs = 0L
+    private var blinkStartMs = 0L
     private var pixelArtBlinkAnimator: ValueAnimator? = null
     private var persistentMode = false
     private val oval = RectF()
@@ -127,6 +150,7 @@ class RingView(context: Context) : View(context) {
         blinkAnimator?.cancel()
         blinkAnimator = null
         blinkAlpha = 1f
+        blinkCycleMs = 0L
         previewMode = true
         persistentMode = false
         t = 0f
@@ -163,20 +187,10 @@ class RingView(context: Context) : View(context) {
             else -> Unit
         }
         blinkAnimator?.cancel()
+        blinkAnimator = null
         blinkAlpha = 1f
-        if (cycleMs > 0L) {
-            blinkAnimator = ValueAnimator.ofFloat(1f, 0f).apply {
-                duration = (cycleMs / 2L).coerceAtLeast(250L)
-                repeatMode = ValueAnimator.REVERSE
-                repeatCount = ValueAnimator.INFINITE
-                interpolator = LinearInterpolator()
-                addUpdateListener {
-                    blinkAlpha = it.animatedValue as Float
-                    invalidate()
-                }
-                start()
-            }
-        }
+        blinkCycleMs = if (cycleMs > 0L) cycleMs.coerceAtLeast(500L) else 0L
+        blinkStartMs = SystemClock.uptimeMillis()
         invalidate()
     }
 
@@ -215,6 +229,8 @@ class RingView(context: Context) : View(context) {
         pixelArtBlinkAnimator?.cancel()
         pixelArtBlinkAnimator = null
         blinkAlpha = 1f
+        blinkCycleMs = 0L
+        blinkStartMs = 0L
         pixelArtBlinkAlpha = 1f
         persistentMode = false
     }
@@ -244,8 +260,19 @@ class RingView(context: Context) : View(context) {
         return (0.16f + peak(0.16f, 0.075f, 0.84f) + peak(0.34f, 0.055f, 0.38f)).coerceIn(0.16f, 1f)
     }
 
+    private fun keepAnimating() {
+        if (!(previewMode && animationPaused)) postInvalidateOnAnimation()
+    }
+
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
+        if (persistentMode && blinkCycleMs > 0L) {
+            val phase = ((SystemClock.uptimeMillis() - blinkStartMs) % blinkCycleMs).toFloat() / blinkCycleMs
+            val triangle = if (phase < 0.5f) 1f - phase * 2f else (phase - 0.5f) * 2f
+            // Never fade to fully transparent: the ring must stay on screen while it blinks.
+            blinkAlpha = BLINK_MIN_ALPHA + (1f - BLINK_MIN_ALPHA) * triangle
+            postInvalidateOnAnimation()
+        }
         if (r <= 0f && !pixelArtEnabled) return
         val env = envelope(t) * blinkAlpha
         val pulse = heartbeat(t)
@@ -258,10 +285,15 @@ class RingView(context: Context) : View(context) {
         } else if (visualStyle == RingStyle.FROSTED) {
             drawFrosted(canvas, env * if (motionStyle == RingStyle.PULSE) pulse else 1f)
             // Time-driven style: keep animating while it is on screen.
-            postInvalidateOnAnimation()
+            keepAnimating()
         } else if (visualStyle == RingStyle.LIQUID) {
             drawLiquid(canvas, env * if (motionStyle == RingStyle.PULSE) pulse else 1f)
-            postInvalidateOnAnimation()
+            keepAnimating()
+        } else if (visualStyle in RingStyle.themedStyles) {
+            val themeAlpha = env * if (motionStyle == RingStyle.PULSE) pulse else 1f
+            drawTheme(canvas, themeAlpha)
+            // Time-driven themes keep animating while visible (blink/pulse animators cover alpha 0).
+            if (themeAlpha > 0f) keepAnimating()
         } else {
             val count = nestedColors.size.coerceIn(1, 4)
             for (ringIndex in 0 until count) {
@@ -275,6 +307,50 @@ class RingView(context: Context) : View(context) {
             }
         }
         if (showIcon) drawAppIcon(canvas)
+    }
+
+    private var themeStyle: RingStyle? = null
+    private var themeRenderer: ThemeRenderer? = null
+
+    private fun rendererFor(style: RingStyle): ThemeRenderer {
+        themeRenderer?.let { if (themeStyle == style) return it }
+        val created: ThemeRenderer = when (style) {
+            RingStyle.GALAXY -> GalaxyRenderer()
+            RingStyle.FIRE -> FireRenderer()
+            RingStyle.HEARTS -> HeartsRenderer()
+            RingStyle.AQUARIUM -> AquariumRenderer()
+            RingStyle.VINES -> VinesRenderer()
+            RingStyle.BLACK_HOLE -> BlackHoleRenderer()
+            RingStyle.JELLYFISH -> JellyfishRenderer()
+            RingStyle.LIGHTNING -> LightningRenderer()
+            RingStyle.SPIDER_WEB -> SpiderWebRenderer()
+            else -> PoopRenderer()
+        }
+        themeStyle = style
+        themeRenderer = created
+        return created
+    }
+
+    /** Draw one of the animated themes; it scales with the cutout radius and fades as a whole. */
+    private fun drawTheme(canvas: Canvas, alpha: Float) {
+        if (alpha <= 0.003f || r <= 0f) return
+        val density = resources.displayMetrics.density
+        val unit = r / DESIGN_CAM_R
+        // Ring thickness doubles as "distance": thicker settings push Galaxy's orbits outward.
+        val spread = (0.6f + 0.4f * (thicknessPx / density) / 3f).coerceIn(0.7f, 2.0f)
+        val params = ThemeParams(
+            cx, cy, unit, ringColor, customColor,
+            nestedColors.size.coerceIn(1, 4), nestedColors,
+            if (segmentCount > 1) segmentColors.take(segmentCount) else emptyList(),
+            segmentCount.coerceIn(1, 8), blendSegments, spread
+        )
+        val renderer = rendererFor(visualStyle)
+        val reach = renderer.extent(params) * unit
+        val layer = canvas.saveLayerAlpha(
+            cx - reach, cy - reach, cx + reach, cy + reach, (alpha * 255f).toInt().coerceIn(0, 255)
+        )
+        renderer.draw(canvas, params)
+        canvas.restoreToCount(layer)
     }
 
     private fun drawPixelArt(canvas: Canvas, alpha: Float) {
@@ -845,21 +921,22 @@ class RingView(context: Context) : View(context) {
     private var paletteShaderCx = 0f
     private var paletteShaderCy = 0f
 
-    private var sheenShaderCache: SweepGradient? = null
-    private var sheenShaderColor = 0
-    private var sheenShaderCx = 0f
-    private var sheenShaderCy = 0f
+    // Frosted can draw up to four nested rings, so its caches are kept per ring.
+    private val sheenShaderCache = arrayOfNulls<SweepGradient>(MAX_NESTED_RINGS)
+    private val sheenShaderColor = IntArray(MAX_NESTED_RINGS)
+    private val sheenShaderCx = FloatArray(MAX_NESTED_RINGS)
+    private val sheenShaderCy = FloatArray(MAX_NESTED_RINGS)
 
     private var liquidShaderCache: SweepGradient? = null
     private var liquidShaderColor = 0
     private var liquidShaderCx = 0f
     private var liquidShaderCy = 0f
 
-    private var grainDots: FloatArray? = null
-    private var grainRadius = 0f
-    private var grainBand = 0f
-    private var grainCx = 0f
-    private var grainCy = 0f
+    private val grainDots = arrayOfNulls<FloatArray>(MAX_NESTED_RINGS)
+    private val grainRadius = FloatArray(MAX_NESTED_RINGS)
+    private val grainBand = FloatArray(MAX_NESTED_RINGS)
+    private val grainCx = FloatArray(MAX_NESTED_RINGS)
+    private val grainCy = FloatArray(MAX_NESTED_RINGS)
 
     private val shaderMatrix = Matrix()
     private val liquidPath = Path()
@@ -903,9 +980,9 @@ class RingView(context: Context) : View(context) {
         paint.shader = null
     }
 
-    private fun sheenShader(base: Int): SweepGradient {
-        val cached = sheenShaderCache
-        if (cached != null && sheenShaderColor == base && sheenShaderCx == cx && sheenShaderCy == cy) return cached
+    private fun sheenShader(index: Int, base: Int): SweepGradient {
+        val cached = sheenShaderCache[index]
+        if (cached != null && sheenShaderColor[index] == base && sheenShaderCx[index] == cx && sheenShaderCy[index] == cy) return cached
         val clear = 0x00FFFFFF
         val white = ColorUtils.setAlphaComponent(Color.WHITE, 140)
         val tint = ColorUtils.setAlphaComponent(ColorUtils.blendARGB(base, Color.WHITE, 0.5f), 90)
@@ -914,21 +991,34 @@ class RingView(context: Context) : View(context) {
             intArrayOf(clear, clear, white, clear, clear, tint, clear, clear),
             floatArrayOf(0f, 0.10f, 0.20f, 0.30f, 0.62f, 0.70f, 0.78f, 1f)
         )
-        sheenShaderCache = shader
-        sheenShaderColor = base
-        sheenShaderCx = cx
-        sheenShaderCy = cy
+        sheenShaderCache[index] = shader
+        sheenShaderColor[index] = base
+        sheenShaderCx[index] = cx
+        sheenShaderCy[index] = cy
         return shader
     }
 
     private fun drawFrosted(canvas: Canvas, alpha: Float) {
         val density = resources.displayMetrics.density
         val band = max(thicknessPx * 1.9f, 3f * density)
-        val radius = r + gapPx + band / 2f
-        val flow = flowPhase(if (motionStyle == RingStyle.SWEEP) 4_500L else 9_000L)
-        val base = ringColor or (0xFF shl 24)
-        val palette = paletteShader()
+        val count = nestedColors.size.coerceIn(1, MAX_NESTED_RINGS)
         paint.clearShadowLayer()
+        for (ringIndex in 0 until count) {
+            val radius = r + gapPx + band / 2f + ringIndex * (band + gapPx * 0.85f)
+            val color = if (nestedColors.isNotEmpty()) nestedColors[ringIndex] else ringColor
+            drawFrostedRing(canvas, alpha, ringIndex, count, radius, band, color or (0xFF shl 24), density)
+        }
+    }
+
+    private fun drawFrostedRing(
+        canvas: Canvas, alpha: Float, ringIndex: Int, ringCount: Int,
+        radius: Float, band: Float, base: Int, density: Float
+    ) {
+        // Neighbouring rings turn in opposite directions so they never look locked together.
+        val direction = if (ringIndex % 2 == 0) 1f else -1f
+        val flow = flowPhase(if (motionStyle == RingStyle.SWEEP) 4_500L else 9_000L) * direction
+        // The multi-color gradient only applies to a single ring; nested rings keep their own colors.
+        val palette = if (ringCount == 1) paletteShader() else null
 
         // Soft bloom, then the milky body of the glass.
         for (i in FROST_BLOOM_WIDTH.indices) {
@@ -938,7 +1028,7 @@ class RingView(context: Context) : View(context) {
         drawBand(canvas, radius, band * 0.55f, ColorUtils.blendARGB(base, Color.WHITE, 0.62f), 0.22f * alpha, null)
 
         // A broad sheen slowly travelling around the glass.
-        val sheen = sheenShader(base)
+        val sheen = sheenShader(ringIndex, base)
         shaderMatrix.setRotate(flow * 360f, cx, cy)
         sheen.setLocalMatrix(shaderMatrix)
         paint.style = Paint.Style.STROKE
@@ -956,22 +1046,23 @@ class RingView(context: Context) : View(context) {
         drawBand(canvas, radius - band / 2f, rimWidth, Color.WHITE, 0.22f * alpha, null)
 
         // Fine frosted grain.
-        var dots = grainDots
-        if (dots == null || grainRadius != radius || grainBand != band || grainCx != cx || grainCy != cy) {
+        var dots = grainDots[ringIndex]
+        if (dots == null || grainRadius[ringIndex] != radius || grainBand[ringIndex] != band ||
+            grainCx[ringIndex] != cx || grainCy[ringIndex] != cy) {
             dots = FloatArray(FROST_GRAIN_COUNT * 4)
             for (i in 0 until FROST_GRAIN_COUNT) {
-                val a = crystalRnd(i, 31) * (2.0 * PI).toFloat()
-                val offset = (crystalRnd(i, 32) - 0.5f) * band * 0.92f
+                val a = crystalRnd(i, 31 + ringIndex * 7) * (2.0 * PI).toFloat()
+                val offset = (crystalRnd(i, 32 + ringIndex * 7) - 0.5f) * band * 0.92f
                 dots[i * 4] = cx + cos(a) * (radius + offset)
                 dots[i * 4 + 1] = cy + sin(a) * (radius + offset)
-                dots[i * 4 + 2] = (0.35f + crystalRnd(i, 33) * 0.7f) * density * 0.55f
-                dots[i * 4 + 3] = 0.10f + crystalRnd(i, 34) * 0.28f
+                dots[i * 4 + 2] = (0.35f + crystalRnd(i, 33 + ringIndex * 7) * 0.7f) * density * 0.55f
+                dots[i * 4 + 3] = 0.10f + crystalRnd(i, 34 + ringIndex * 7) * 0.28f
             }
-            grainDots = dots
-            grainRadius = radius
-            grainBand = band
-            grainCx = cx
-            grainCy = cy
+            grainDots[ringIndex] = dots
+            grainRadius[ringIndex] = radius
+            grainBand[ringIndex] = band
+            grainCx[ringIndex] = cx
+            grainCy[ringIndex] = cy
         }
         paint.style = Paint.Style.FILL
         for (i in 0 until FROST_GRAIN_COUNT) {
@@ -980,7 +1071,10 @@ class RingView(context: Context) : View(context) {
             canvas.drawCircle(dots[i * 4], dots[i * 4 + 1], dots[i * 4 + 2], paint)
         }
         paint.style = Paint.Style.STROKE
-        if (motionStyle == RingStyle.SWEEP) drawSweepTrail(canvas, radius, colorAtAngle(-90f + t * 360f, base), alpha)
+        if (motionStyle == RingStyle.SWEEP) {
+            val head = -90f + t * 360f * direction
+            drawSweepTrail(canvas, radius, if (ringCount == 1) colorAtAngle(head, base) else base, alpha)
+        }
     }
 
     private fun liquidShader(base: Int): SweepGradient {
@@ -1088,10 +1182,12 @@ class RingView(context: Context) : View(context) {
     }
 
     private companion object {
+        const val BLINK_MIN_ALPHA = 0.12f
         // Light comes from the upper left of the screen.
         const val LIGHT_X = -0.507f
         const val LIGHT_Y = -0.862f
         const val LIQUID_POINTS = 140
+        const val MAX_NESTED_RINGS = 4
         const val FROST_GRAIN_COUNT = 110
         val FROST_BLOOM_WIDTH = floatArrayOf(3.4f, 2.5f, 1.75f)
         val FROST_BLOOM_ALPHA = floatArrayOf(0.05f, 0.08f, 0.12f)

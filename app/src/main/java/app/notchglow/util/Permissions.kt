@@ -6,6 +6,7 @@ import android.content.Context
 import android.view.accessibility.AccessibilityManager
 import android.content.Intent
 import android.os.Build
+import android.os.Bundle
 import android.os.PowerManager
 import android.net.Uri
 import android.provider.Settings
@@ -43,8 +44,21 @@ object Permissions {
     fun openNotificationListenerSettings(ctx: Context) =
         start(ctx, Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
 
-    fun openAccessibilitySettings(ctx: Context) =
-        start(ctx, Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+    /**
+     * Opens Accessibility settings and asks Settings to highlight NotchGlow's entry. The extras are
+     * the same fragment-argument keys Settings itself uses; devices that ignore them simply show the
+     * normal list.
+     */
+    fun openAccessibilitySettings(ctx: Context) {
+        val component = ComponentName(ctx, RingAccessibilityService::class.java).flattenToString()
+        val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
+            putExtra(":settings:fragment_args_key", component)
+            putExtra(":settings:show_fragment_args", Bundle().apply {
+                putString(":settings:fragment_args_key", component)
+            })
+        }
+        start(ctx, intent)
+    }
 
     fun isIgnoringBatteryOptimizations(ctx: Context): Boolean =
         Build.VERSION.SDK_INT < Build.VERSION_CODES.M ||

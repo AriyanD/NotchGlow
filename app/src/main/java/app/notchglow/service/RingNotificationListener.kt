@@ -5,7 +5,9 @@ import android.app.Person
 import android.app.KeyguardManager
 import android.content.ComponentName
 import android.os.Bundle
+import android.telecom.TelecomManager
 import android.os.PowerManager
+import android.os.SystemClock
 import android.util.Log
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
@@ -17,9 +19,27 @@ class RingNotificationListener : NotificationListenerService() {
     private data class ActiveNotificationColor(val packageName: String, val color: Int)
     private val activeColorNotifications = LinkedHashMap<String, ActiveNotificationColor>()
 
+    // Value = when the key was registered (elapsedRealtime), so stale entries can be dropped.
+    private val activeCallKeys = HashMap<String, Long>()
+
+    private enum class CallKind {
+        /** Ringing call / ringing alarm: needs the real lock screen, blocks rings while posted. */
+        RINGING,
+        /** Call already in progress (ongoing call notification): hide any ring, never block. */
+        IN_CALL,
+        /** Missed call, upcoming/missed alarm, running timer...: not ringing, never blocks. */
+        PASSIVE,
+        NONE
+    }
+
     private val recentlyRung = object : LinkedHashMap<String, Long>(64, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Long>?): Boolean = size > 64
     }
+
+    // Keys of notifications that asked for a ring and are still posted. When the last one goes
+    // away (dismissed here, or cancelled because it was read on another device such as the
+    // desktop Telegram client) the ring has nothing left to announce and is turned off.
+    private val ringKeys = LinkedHashSet<String>()
 
     override fun onListenerConnected() {
         super.onListenerConnected()
@@ -29,6 +49,10 @@ class RingNotificationListener : NotificationListenerService() {
 
     override fun onListenerDisconnected() {
         connected = false
+        activeCallKeys.clear()
+        ringKeys.clear()
+        trackedRingKeyCount = 0
+        RingAccessibilityService.onRingNotificationsCleared()
         super.onListenerDisconnected()
         runCatching { NotificationListenerService.requestRebind(ComponentName(this, RingNotificationListener::class.java)) }
             .onFailure { Log.w(TAG, "requestRebind failed", it) }
@@ -47,6 +71,8 @@ class RingNotificationListener : NotificationListenerService() {
         rankingMap: NotificationListenerService.RankingMap
     ) {
         activeColorNotifications.remove(sbn.key)
+        activeCallKeys.remove(sbn.key)
+        trackRingNotificationRemoved(sbn)
         if (RingSettings(this).splitNotificationColors) {
             val remainingColors = activeColorNotifications.values
                 .distinctBy { it.packageName }
@@ -57,17 +83,66 @@ class RingNotificationListener : NotificationListenerService() {
         super.onNotificationRemoved(sbn, rankingMap)
     }
 
+    /**
+     * Forget a removed notification (and any tracked key whose notification is no longer posted,
+     * in case a removal callback was missed). Keep a same-key replacement if it is still active.
+     * If that leaves no notification behind the visible ring, tell the overlay service to switch it off.
+     */
+    private fun trackRingNotificationRemoved(removed: StatusBarNotification) {
+        if (ringKeys.isEmpty()) return
+        val liveNotifications = runCatching { activeNotifications?.associateBy { it.key } }.getOrNull()
+        if (liveNotifications != null) {
+            ringKeys.retainAll(liveNotifications.keys)
+            // Notification keys can be reused. Do not discard a newer notification posted
+            // under the same key after the notification represented by this removal callback.
+            val replacement = liveNotifications[removed.key]
+            if (replacement != null && replacement.postTime <= removed.postTime) {
+                ringKeys.remove(removed.key)
+            }
+        } else {
+            ringKeys.remove(removed.key)
+        }
+        trackedRingKeyCount = ringKeys.size
+        if (ringKeys.isEmpty()) RingAccessibilityService.onRingNotificationsCleared()
+    }
+
     private fun handle(sbn: StatusBarNotification) {
         // Capture the display state first, before anything (including our own wake)
         // can change it. The light is meant for a sleeping display only.
         val screenOffAtPost = !(getSystemService(POWER_SERVICE) as PowerManager).isInteractive
         val settings = RingSettings(this)
-        if (!settings.enabled && settings.pixelArtMode == PixelArtMode.OFF) return
         val pkg = sbn.packageName
-        if (pkg == packageName || (!settings.isAppEnabled(pkg) && settings.pixelArtMode == PixelArtMode.OFF)) return
+        if (pkg == packageName) return
+        val notification = sbn.notification ?: return
+        // An incoming call or alarm (WhatsApp, Telegram, Clock, Phone, ...) must always get the
+        // real lock screen so it can be answered: remove any ring/black overlay already showing
+        // and stay out of the way until that notification is gone. This runs before the
+        // per-app switches on purpose, so it also protects apps whose ring stays enabled.
+        if (settings.skipAlarmsAndCalls) {
+            when (classifyCallOrAlarm(notification, pkg)) {
+                CallKind.RINGING -> {
+                    activeCallKeys[sbn.key] = SystemClock.elapsedRealtime()
+                    RingAccessibilityService.yieldToCall()
+                    return
+                }
+                CallKind.IN_CALL -> {
+                    RingAccessibilityService.yieldToCall()
+                    return
+                }
+                // A missed call (or any call/clock notification that is not ringing) is simply
+                // ignored. It must NOT be remembered as an "active call": it stays in the shade
+                // until the user clears it and would otherwise disable the ring forever.
+                CallKind.PASSIVE -> return
+                CallKind.NONE -> Unit
+            }
+            if (isCallBlockActive()) return
+        }
+        // Per-app switches are honoured for the ring and for Pixel Art independently.
+        val ringWanted = settings.enabled && settings.isAppEnabled(pkg)
+        val pixelWanted = settings.pixelArtMode != PixelArtMode.OFF && settings.isAppPixelArtEnabled(pkg)
+        if (!ringWanted && !pixelWanted) return
         val keyguard = getSystemService(KEYGUARD_SERVICE) as KeyguardManager
         if (!keyguard.isKeyguardLocked) return
-        val notification = sbn.notification ?: return
         if (notification.flags and Notification.FLAG_ONGOING_EVENT != 0) return
         if (notification.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
         // Extract only sender/title metadata. Never inspect message body text.
@@ -87,6 +162,9 @@ class RingNotificationListener : NotificationListenerService() {
             activeColorNotifications.clear()
             emptyList()
         }
+        ringKeys.add(sbn.key)
+        while (ringKeys.size > 64) ringKeys.remove(ringKeys.first())
+        trackedRingKeyCount = ringKeys.size
         RingAccessibilityService.dispatch(
             RingRequest(
                 color = color,
@@ -99,6 +177,60 @@ class RingNotificationListener : NotificationListenerService() {
             )
         )
     }
+
+    /**
+     * Decides what a call/alarm-related notification means for the ring.
+     *
+     * Only a notification that is actually ringing (full-screen intent, CallStyle incoming or
+     * screening call, or an insistent call/alarm notification) may block the ring, and only while
+     * it is still posted. A missed call uses the same CATEGORY_CALL as a ringing one on AOSP and
+     * most OEMs but has none of those markers, so it is PASSIVE.
+     *
+     * Do Not Disturb silences a call or alarm and drops the insistent flag; the full-screen
+     * intent and CallStyle type are kept, so they still identify it.
+     */
+    private fun classifyCallOrAlarm(n: Notification, pkg: String): CallKind {
+        val extras = n.extras
+        val callType = if (extras != null && extras.containsKey(EXTRA_CALL_TYPE)) {
+            extras.getInt(EXTRA_CALL_TYPE, 0)
+        } else 0
+        val callOrAlarmCategory = n.category == Notification.CATEGORY_CALL ||
+            n.category == Notification.CATEGORY_ALARM
+        val fromCallOrClockApp = pkg in CALL_AND_CLOCK_PACKAGES || pkg == defaultDialerPackage()
+        val insistent = n.flags and Notification.FLAG_INSISTENT != 0
+        val ongoing = n.flags and Notification.FLAG_ONGOING_EVENT != 0
+
+        if (n.fullScreenIntent != null) return CallKind.RINGING
+        if (callType == CALL_TYPE_INCOMING || callType == CALL_TYPE_SCREENING) return CallKind.RINGING
+        if ((callOrAlarmCategory || fromCallOrClockApp) && insistent) return CallKind.RINGING
+        if (callType == CALL_TYPE_ONGOING || (n.category == Notification.CATEGORY_CALL && ongoing)) {
+            return CallKind.IN_CALL
+        }
+        if (callOrAlarmCategory) return CallKind.PASSIVE
+        if (fromCallOrClockApp && n.category != Notification.CATEGORY_MESSAGE) return CallKind.PASSIVE
+        return CallKind.NONE
+    }
+
+    /**
+     * True only while a ringing call/alarm notification is really still posted. Entries whose
+     * notification is gone (missed removal callback, listener rebind) or that are implausibly old
+     * are dropped, so a stale entry can never keep the ring disabled.
+     */
+    private fun isCallBlockActive(): Boolean {
+        if (activeCallKeys.isEmpty()) return false
+        val now = SystemClock.elapsedRealtime()
+        val liveKeys = runCatching { activeNotifications?.map { it.key }?.toSet() }.getOrNull()
+        val iterator = activeCallKeys.entries.iterator()
+        while (iterator.hasNext()) {
+            val entry = iterator.next()
+            val stale = now - entry.value > CALL_KEY_MAX_AGE_MS || (liveKeys != null && entry.key !in liveKeys)
+            if (stale) iterator.remove()
+        }
+        return activeCallKeys.isNotEmpty()
+    }
+
+    private fun defaultDialerPackage(): String? =
+        runCatching { (getSystemService(TELECOM_SERVICE) as TelecomManager).defaultDialerPackage }.getOrNull()
 
     private fun isDuplicate(sbn: StatusBarNotification, sender: String?): Boolean {
         // Notification apps often update one persistent notification key for
@@ -135,6 +267,21 @@ class RingNotificationListener : NotificationListenerService() {
     }
     companion object {
         private const val TAG = "NotchGlow"
+        // Notification.EXTRA_CALL_TYPE (API 31) and its CallStyle values.
+        private const val EXTRA_CALL_TYPE = "android.callType"
+        private const val CALL_TYPE_INCOMING = 1
+        private const val CALL_TYPE_ONGOING = 2
+        private const val CALL_TYPE_SCREENING = 3
+        private const val CALL_KEY_MAX_AGE_MS = 10 * 60 * 1000L
+        private val CALL_AND_CLOCK_PACKAGES = setOf(
+            "com.android.incallui", "com.android.server.telecom", "com.android.phone",
+            "com.android.dialer", "com.google.android.dialer",
+            "com.samsung.android.incallui", "com.samsung.android.dialer",
+            "com.android.deskclock", "com.google.android.deskclock", "com.sec.android.app.clockpackage",
+            "com.oneplus.deskclock", "com.coloros.alarmclock", "com.huawei.deskclock"
+        )
         @Volatile var connected = false
+        /** Number of still-posted notifications that triggered a ring (read by the overlay service). */
+        @Volatile var trackedRingKeyCount = 0
     }
 }

@@ -4,12 +4,34 @@ enum class RingStyle {
     SOLID, PULSE, SWEEP,
     NEON, LED, SOFT, TUNGSTEN, ELECTRIC, CRYSTAL,
     FROSTED, LIQUID,
+    // Animated themes (artwork-style effects around the camera).
+    GALAXY, FIRE, HEARTS, POOP, AQUARIUM, VINES, BLACK_HOLE, JELLYFISH,
+    LIGHTNING, SPIDER_WEB,
     // Legacy values retained only to decode old saved preferences during migration.
     GLASS, FROSTED_GLASS, PRISM;
+
+    val supportsMultiColor: Boolean
+        get() = this in setOf(SOLID, PULSE, SWEEP, NEON, LED, SOFT, TUNGSTEN, ELECTRIC,
+            AQUARIUM, VINES, FIRE, JELLYFISH, LIGHTNING, SPIDER_WEB)
+
+    val supportsNestedRings: Boolean
+        get() = if (this in themedStyles) this == GALAXY || this == HEARTS
+            else this !in setOf(ELECTRIC, CRYSTAL, FROSTED, LIQUID)
 
     companion object {
         /** Styles offered (and accepted from saved preferences) as the "visual effect". */
         val visualStyles: List<RingStyle> =
-            listOf(LED, NEON, SOFT, TUNGSTEN, ELECTRIC, CRYSTAL, FROSTED, LIQUID)
+            listOf(
+                LED, NEON, SOFT, TUNGSTEN, FROSTED,
+                GALAXY, FIRE, HEARTS, POOP, AQUARIUM, VINES, BLACK_HOLE, JELLYFISH,
+                LIGHTNING, SPIDER_WEB, ELECTRIC, CRYSTAL, LIQUID
+            )
+
+        /** Themes that draw their own artwork and manage their own palette and motion. */
+        val themedStyles: Set<RingStyle> =
+            setOf(GALAXY, FIRE, HEARTS, POOP, AQUARIUM, VINES, BLACK_HOLE, JELLYFISH, LIGHTNING, SPIDER_WEB)
+
+        /** Themes with a fixed palette: the ring color setting does not apply to them. */
+        val fixedPaletteStyles: Set<RingStyle> = setOf(POOP, BLACK_HOLE)
     }
 }
