@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -52,6 +53,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
@@ -90,6 +92,8 @@ import androidx.core.graphics.drawable.toBitmap
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import app.notchglow.data.RingSettings
 import app.notchglow.data.PixelArtMode
+import app.notchglow.data.PresetPixelArt
+import app.notchglow.ring.InAppRingPreview
 import app.notchglow.ring.RingStyle
 import app.notchglow.service.RingAccessibilityService
 import app.notchglow.util.Permissions
@@ -208,14 +212,23 @@ fun MainScreen(settings: RingSettings) {
     var a11yOk by remember { mutableStateOf(false) }
     var a11yRunning by remember { mutableStateOf(false) }
     var appResumed by remember { mutableStateOf(true) }
+    // False until the first permission check ran, so the in-app preview and its warning never flash for users who already granted access.
+    var permissionsChecked by remember { mutableStateOf(false) }
+    // Preview drawn inside this app's own window; used only while Accessibility is not enabled.
+    val inAppPreview = remember {
+        generateSequence(ctx) { (it as? android.content.ContextWrapper)?.baseContext }
+            .filterIsInstance<android.app.Activity>().firstOrNull()?.let { InAppRingPreview(it) }
+    }
     LifecycleResumeEffect(Unit) {
         appResumed = true
         notifOk = Permissions.isNotificationListenerEnabled(ctx)
         a11yOk = Permissions.isAccessibilityEnabled(ctx)
         a11yRunning = RingAccessibilityService.instance != null
+        permissionsChecked = true
         onPauseOrDispose {
             appResumed = false
             RingAccessibilityService.instance?.hidePreviewRing()
+            inAppPreview?.hide()
         }
     }
 
@@ -297,12 +310,34 @@ fun MainScreen(settings: RingSettings) {
             }
         }
     }
+    // Same preview, but without the service: shown inside the app window while Accessibility is off.
+    val inAppPreviewAllowed = inAppPreview != null && appResumed && permissionsChecked && !a11yOk &&
+        selectedTab == MainTab.NOTCH_GLOW && settings.pixelArtMode != PixelArtMode.ALONE
+    LaunchedEffect(inAppPreviewAllowed) {
+        val preview = inAppPreview ?: return@LaunchedEffect
+        if (!inAppPreviewAllowed) {
+            preview.hide()
+            return@LaunchedEffect
+        }
+        snapshotFlow {
+            listOf<Any?>(
+                defaultColor, showIcon, segmentCount, nestedCount, thickness, motionStyle,
+                visualStyle, manualX, manualY, manualRadius, blendSegments, colorRefresh
+            )
+        }.collectLatest {
+            delay(24)
+            preview.show(defaultColor)
+        }
+    }
     // Perf: the live preview ring is a full-screen animated overlay drawn on this same main
     // thread. Freeze it while the settings list is scrolling so scrolling gets the frame budget.
     LaunchedEffect(notchListState) {
         snapshotFlow { notchListState.isScrollInProgress }
             .distinctUntilChanged()
-            .collect { scrolling -> RingAccessibilityService.instance?.setPreviewPaused(scrolling) }
+            .collect { scrolling ->
+                RingAccessibilityService.instance?.setPreviewPaused(scrolling)
+                inAppPreview?.setPaused(scrolling)
+            }
     }
     LaunchedEffect(visualStyle) {
         if (visualStyle in setOf(RingStyle.ELECTRIC, RingStyle.CRYSTAL, RingStyle.LIQUID) && nestedCount > 1) {
@@ -311,7 +346,10 @@ fun MainScreen(settings: RingSettings) {
         }
     }
     DisposableEffect(Unit) {
-        onDispose { RingAccessibilityService.instance?.hidePreviewRing() }
+        onDispose {
+            RingAccessibilityService.instance?.hidePreviewRing()
+            inAppPreview?.hide()
+        }
     }
 
     LaunchedEffect(appSearchQuery) {
@@ -322,6 +360,7 @@ fun MainScreen(settings: RingSettings) {
         }
     }
 
+    Box(Modifier.fillMaxSize()) {
     Scaffold(
         bottomBar = {
             NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
@@ -348,30 +387,6 @@ fun MainScreen(settings: RingSettings) {
                 Text("NotchGlow", style = MaterialTheme.typography.headlineMedium,
                     modifier = Modifier.padding(top = 16.dp))
                 Text("Customize the light around your camera cutout.", style = MaterialTheme.typography.bodyMedium)
-            }
-
-            if (!a11yOk) item {
-                Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))) {
-                    Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Canvas(Modifier.size(68.dp)) {
-                            val c = Color(defaultColor)
-                            drawCircle(c.copy(alpha = 0.18f), radius = size.minDimension * 0.43f)
-                            drawCircle(c, radius = size.minDimension * 0.31f, style = Stroke(width = 5.dp.toPx()))
-                            drawCircle(Color.Black, radius = size.minDimension * 0.22f)
-                        }
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text("Ring preview", style = MaterialTheme.typography.titleSmall)
-                            Text(visualStyle.name.lowercase().replace('_', ' ').replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        Text("⚠", modifier = Modifier.clickable { showPreviewPermissionHelp = true }.padding(8.dp), color = Color(0xFFFFB300), fontSize = 24.sp)
-                    }
-                }
-                if (showPreviewPermissionHelp) AlertDialog(
-                    onDismissRequest = { showPreviewPermissionHelp = false },
-                    title = { Text("Permissions required for live rings") },
-                    text = { Text("This is an in-app preview only. To show a real ring over other apps when a notification arrives, grant Notification access and Accessibility in the Necessary permissions section.") },
-                    confirmButton = { TextButton(onClick = { showPreviewPermissionHelp = false }) { Text("Got it") } }
-                )
             }
 
             item {
@@ -795,6 +810,35 @@ fun MainScreen(settings: RingSettings) {
             MainTab.ABOUT_APP -> AboutAppScreen(Modifier.padding(padding))
         }
     }
+    if (inAppPreviewAllowed) {
+        // Warning marker beside the ring preview: it tells the user the ring is only drawn here
+        // until the real permissions are granted. It sits to the side of the ring's outer edge.
+        val screenWidthDp = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
+        val ringCount = nestedCount.coerceAtLeast(1)
+        val outerRadiusDp = manualRadius + settings.gapDp + thickness +
+            (ringCount - 1) * (thickness + settings.gapDp * 0.85f)
+        val centerXDp = screenWidthDp * manualX
+        val markerSize = 40f
+        val rightX = centerXDp + outerRadiusDp + 6f
+        val markerX = if (rightX + markerSize <= screenWidthDp) rightX else centerXDp - outerRadiusDp - 6f - markerSize
+        Box(
+            Modifier.offset(x = markerX.dp, y = (manualY - markerSize / 2f).coerceAtLeast(0f).dp)
+                .size(markerSize.dp)
+                .clip(CircleShape)
+                .clickable { showPreviewPermissionHelp = true },
+            contentAlignment = Alignment.Center
+        ) {
+            Text("⚠", color = Color(0xFFFFB300), fontSize = 22.sp)
+        }
+    }
+    }
+
+    if (showPreviewPermissionHelp) AlertDialog(
+        onDismissRequest = { showPreviewPermissionHelp = false },
+        title = { Text("Permissions required") },
+        text = { Text("This preview is only shown here, inside the app. For the ring to appear over other apps when a notification arrives, grant Notification access and Accessibility in the Necessary permissions section.") },
+        confirmButton = { TextButton(onClick = { showPreviewPermissionHelp = false }) { Text("Got it") } }
+    )
 
     dialogApp?.let { app ->
         var appOn by remember(app.pkg) { mutableStateOf(settings.isAppEnabled(app.pkg)) }
@@ -997,9 +1041,20 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
     var cells by remember { mutableStateOf(initialEditingDesign?.colors ?: settings.pixelArtColors()) }
     var undoStack by remember { mutableStateOf<List<List<Int>>>(emptyList()) }
     var designName by remember { mutableStateOf(initialEditingDesign?.name.orEmpty()) }
-    var editingId by remember { mutableStateOf<String?>(initialEditingDesign?.id) }
+    // A built-in preset is only ever shown on the canvas as a read-only preview (presetViewId) or
+    // copied for editing (copiedFromPreset). editingId therefore never points at a preset, so
+    // Save can only create a new gallery entry and the 16 presets stay untouched.
+    var editingId by remember {
+        mutableStateOf<String?>(initialEditingDesign?.id?.takeUnless { PresetPixelArt.isPreset(it) })
+    }
+    var presetViewId by remember {
+        mutableStateOf<String?>(initialEditingDesign?.id?.takeIf { PresetPixelArt.isPreset(it) })
+    }
+    var copiedFromPreset by remember { mutableStateOf<String?>(null) }
     var locked by remember { mutableStateOf(initialEditingDesign != null) }
     var designs by remember { mutableStateOf(settings.pixelArtDesigns()) }
+    // Presets first, then the user's own designs: used by every "choose a design by name" menu.
+    val allDesigns = PresetPixelArt.designs + designs
     var deleteDesign by remember { mutableStateOf<String?>(null) }
     var pixelDuration by remember { mutableStateOf(settings.pixelArtDurationMs / 1000f) }
     var keepPixelUntilUnlock by remember { mutableStateOf(settings.pixelArtKeepUntilUnlock) }
@@ -1042,8 +1097,27 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
         undoStack = emptyList()
     }
     fun saveDesign() {
-        val id = settings.savePixelArtDesign(designName, rows, columns, cells, existingId = editingId)
+        val name = designName.trim()
+        if (PresetPixelArt.isPresetName(name)) {
+            Toast.makeText(context, "That name belongs to a built-in design. Choose a new name.", Toast.LENGTH_LONG).show()
+            return
+        }
+        if (editingId == null) {
+            // A new entry (including a copy of a preset) needs its own, unused name.
+            if (name.isBlank() && copiedFromPreset != null) {
+                Toast.makeText(context, "Enter a new name to save this copy.", Toast.LENGTH_LONG).show()
+                return
+            }
+            if (name.isNotBlank() && designs.any { it.name.equals(name, ignoreCase = true) }) {
+                Toast.makeText(context, "A saved design already uses this name. Choose a new name.", Toast.LENGTH_LONG).show()
+                return
+            }
+        }
+        val id = settings.savePixelArtDesign(name, rows, columns, cells, existingId = editingId)
         editingId = id
+        presetViewId = null
+        copiedFromPreset = null
+        designName = settings.pixelArtDesign(id)?.name ?: name
         designs = settings.pixelArtDesigns()
         locked = true
         Toast.makeText(context, "Pixel Art saved", Toast.LENGTH_SHORT).show()
@@ -1059,7 +1133,37 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
         settings.setPixelArtColors(cells)
         settings.selectedPixelArtDesignId = design.id
         undoStack = emptyList()
+        presetViewId = null
+        copiedFromPreset = null
         locked = false
+    }
+    // Tap on a preset: show it read-only and make it the selected design. The preset itself is
+    // never written to; settings only receives a scratch copy of its pixels.
+    // edit = true (the pencil): unlock that copy with an empty name, so it must be saved as new.
+    fun loadPreset(design: app.notchglow.data.PixelArtDesign, edit: Boolean) {
+        rows = design.rows
+        columns = design.columns
+        cells = design.colors
+        settings.resizePixelArtGrid(rows, columns)
+        settings.setPixelArtColors(cells)
+        settings.selectedPixelArtDesignId = design.id
+        undoStack = emptyList()
+        editingId = null
+        if (edit) {
+            presetViewId = null
+            copiedFromPreset = design.name
+            designName = ""
+            locked = false
+        } else {
+            presetViewId = design.id
+            copiedFromPreset = null
+            designName = design.name
+            locked = true
+        }
+    }
+    fun unlockForEditing() {
+        val preset = presetViewId?.let { PresetPixelArt.byId(it) }
+        if (preset != null) loadPreset(preset, edit = true) else locked = false
     }
 
     Column(
@@ -1076,29 +1180,14 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
                         .background(Brush.verticalGradient(listOf(Color(0xFF2A2E30), Color(0xFF1D2123)))),
                     colors = CardDefaults.cardColors(containerColor = Color.Transparent)
                 ) {
-            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                SectionHeading("Display mode")
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    FilterChip(selected = mode == PixelArtMode.WITH_RING, onClick = { setMode(PixelArtMode.WITH_RING) }, label = { Text("With ring") })
-                    FilterChip(selected = mode == PixelArtMode.ALONE, onClick = { setMode(PixelArtMode.ALONE) }, label = { Text("Pixel Art alone") })
-                    FilterChip(selected = mode == PixelArtMode.OFF, onClick = { setMode(PixelArtMode.OFF) }, label = { Text("Off") })
-                }
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SectionHeading("Settings")
+                PixelArtModeDropdown(mode, onSelect = { setMode(it) })
                 Text(when (mode) {
                     PixelArtMode.WITH_RING -> "Pixel Art and the camera ring work together, with independent display timing."
                     PixelArtMode.ALONE -> "Only Pixel Art is shown; the camera ring remains independent and hidden for this mode."
                     PixelArtMode.OFF -> "Pixel Art is disabled. The camera ring works normally."
                 }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-
-        Card(
-                    modifier = Modifier.fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(Brush.verticalGradient(listOf(Color(0xFF2A2E30), Color(0xFF1D2123)))),
-                    colors = CardDefaults.cardColors(containerColor = Color.Transparent)
-                ) {
-            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                SectionHeading("Pixel Art display")
                 Text("Display duration: ${"%.1f".format(pixelDuration)} s")
                 Slider(pixelDuration, {
                     pixelDuration = it
@@ -1126,13 +1215,66 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
                         settings.pixelArtBlinkCycleSeconds = blinkCycle
                     }, valueRange = 1f..10f, steps = 8)
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Overlay size", Modifier.weight(1f))
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(28.dp, Alignment.CenterHorizontally)
+                ) {
                     FilterChip(selected = !compact, onClick = { compact = false; settings.pixelArtCompact = false }, label = { Text("Full screen") })
                     FilterChip(selected = compact, onClick = { compact = true; settings.pixelArtCompact = true }, label = { Text("Compact") })
                 }
                 Text("The Pixel Art timer, blink and keep-until-unlock options do not change the ring's settings.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+
+        Card(
+                    modifier = Modifier.fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(Brush.verticalGradient(listOf(Color(0xFF2A2E30), Color(0xFF1D2123)))),
+                    colors = CardDefaults.cardColors(containerColor = Color.Transparent)
+                ) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SectionHeading("Preset gallery · ${PresetPixelArt.designs.size}")
+                Text("Built-in 20 × 20 designs. They cannot be deleted or changed. Tap one to select it, or tap ✎ to edit a copy on the canvas; the copy must be saved under a new name and appears in the Saved gallery below.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PresetPixelArt.designs.forEachIndexed { index, design ->
+                        Column(Modifier.width(112.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            val selected = settings.selectedPixelArtDesignId == design.id
+                            Box(
+                                Modifier.size(88.dp).clip(RoundedCornerShape(8.dp))
+                                    .border(if (selected) 2.dp else 1.dp,
+                                        if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                                        RoundedCornerShape(8.dp))
+                                    .clickable { loadPreset(design, edit = false) }
+                            ) {
+                                Canvas(Modifier.fillMaxSize().background(Color.Black)) {
+                                    val scale = minOf(size.width / design.columns, size.height / design.rows)
+                                    val offsetX = (size.width - scale * design.columns) / 2f
+                                    val offsetY = (size.height - scale * design.rows) / 2f
+                                    design.colors.forEachIndexed { cellIndex, cellColor ->
+                                        if (cellColor != 0) {
+                                            val col = cellIndex % design.columns
+                                            val row = cellIndex / design.columns
+                                            drawRoundRect(Color(cellColor),
+                                                Offset(offsetX + col * scale + 0.5.dp.toPx(), offsetY + row * scale + 0.5.dp.toPx()),
+                                                androidx.compose.ui.geometry.Size((scale - 1.dp.toPx()).coerceAtLeast(1f), (scale - 1.dp.toPx()).coerceAtLeast(1f)),
+                                                CornerRadius(1.dp.toPx()))
+                                        }
+                                    }
+                                }
+                                // Edit only: there is intentionally no delete control on presets.
+                                Box(Modifier.align(Alignment.BottomStart).padding(4.dp).size(28.dp)
+                                    .clip(CircleShape).background(Color(0xDD000000))
+                                    .clickable { loadPreset(design, edit = true) }, contentAlignment = Alignment.Center) {
+                                    Text("✎", color = Color.White, style = MaterialTheme.typography.titleSmall)
+                                }
+                            }
+                            Text("${index + 1}. ${design.name}", style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                        }
+                    }
+                }
             }
         }
 
@@ -1177,13 +1319,15 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
                         settings.setPixelArtColors(cells)
                         undoStack = emptyList()
                         editingId = null
+                        presetViewId = null
+                        copiedFromPreset = null
                         settings.selectedPixelArtDesignId = null
                         designName = ""
                         locked = false
                     }) { Text("＋ New") }
                     Spacer(Modifier.weight(1f))
                     if (locked) {
-                        TextButton(onClick = { locked = false }) { Text("✎") }
+                        TextButton(onClick = { unlockForEditing() }) { Text("✎") }
                     } else {
                         Button(onClick = { saveDesign() }) { Text("Save") }
                     }
@@ -1196,7 +1340,11 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
                     enabled = !locked,
                     modifier = Modifier.fillMaxWidth()
                 )
-                if (locked) Text("Saved and locked. Choose Edit to make changes, or New to start another design.",
+                if (locked && presetViewId != null) Text("Built-in design (read-only). Tap ✎ to edit a copy; it must be saved under a new name.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                else if (locked) Text("Saved and locked. Choose Edit to make changes, or New to start another design.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                else if (copiedFromPreset != null) Text("Editing a copy of \"$copiedFromPreset\". Enter a new name and tap Save; the built-in original is never changed.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
             }
         }
@@ -1377,7 +1525,7 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
                         appEnabled = it
                         settings.setAppPixelArtEnabled(app.pkg, it)
                     }
-                    PixelArtDesignDropdown("Design for this app", designs, appDesignId) {
+                    PixelArtDesignDropdown("Design for this app", allDesigns, appDesignId) {
                         appDesignId = it
                         settings.setAppPixelArtDesign(app.pkg, it)
                     }
@@ -1396,7 +1544,7 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
                                 contactEnabled = it
                                 settings.setContactPixelArtEnabled(app.pkg, contact, it)
                             }
-                            PixelArtDesignDropdown(contact, designs, contactDesignId) {
+                            PixelArtDesignDropdown(contact, allDesigns, contactDesignId) {
                                 contactDesignId = it
                                 settings.setContactPixelArtDesign(app.pkg, contact, it)
                             }
@@ -1409,7 +1557,7 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
-                    PixelArtDesignDropdown("Design for new contact", designs, newContactDesignId) {
+                    PixelArtDesignDropdown("Design for new contact", allDesigns, newContactDesignId) {
                         newContactDesignId = it
                     }
                     Button(
@@ -1446,6 +1594,30 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
             }) { Text("Delete") } },
             dismissButton = { TextButton(onClick = { deleteDesign = null }) { Text("Cancel") } }
         )
+    }
+}
+
+@Composable
+private fun PixelArtModeDropdown(selected: PixelArtMode, onSelect: (PixelArtMode) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    fun label(mode: PixelArtMode) = when (mode) {
+        PixelArtMode.WITH_RING -> "With ring"
+        PixelArtMode.ALONE -> "Pixel Art alone"
+        PixelArtMode.OFF -> "Off"
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("Display mode", Modifier.weight(1f))
+        Box {
+            OutlinedButton(onClick = { expanded = true }) { Text("${label(selected)}  ▾", maxLines = 1) }
+            androidx.compose.material3.DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                PixelArtMode.values().forEach { mode ->
+                    androidx.compose.material3.DropdownMenuItem(text = { Text(label(mode)) }, onClick = {
+                        onSelect(mode)
+                        expanded = false
+                    })
+                }
+            }
+        }
     }
 }
 

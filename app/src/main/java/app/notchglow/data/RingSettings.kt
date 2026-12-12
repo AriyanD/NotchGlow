@@ -181,7 +181,8 @@ class RingSettings(context: Context) {
     fun savePixelArtDesign(name: String, rows: Int, columns: Int, colors: List<Int>, existingId: String? = null): String {
         // App/contact assignments point to this ID. Editing a gallery item updates the same
         // record in place so every assignment continues following the edited artwork.
-        val id = existingId ?: System.currentTimeMillis().toString()
+        // Built-in presets are read-only: an attempt to "update" one always creates a new entry.
+        val id = existingId?.takeUnless { PresetPixelArt.isPreset(it) } ?: System.currentTimeMillis().toString()
         val safeRows = rows.coerceIn(3, 60)
         val safeColumns = columns.coerceIn(3, 60)
         val design = PixelArtDesign(id, name.trim().ifBlank { "Design" }, safeRows, safeColumns,
@@ -195,14 +196,18 @@ class RingSettings(context: Context) {
     }
 
     fun deletePixelArtDesign(id: String) {
+        if (PresetPixelArt.isPreset(id)) return // the 16 built-in designs can never be deleted
         persistPixelArtDesigns(pixelArtDesigns().filterNot { it.id == id })
         if (selectedPixelArtDesignId == id) selectedPixelArtDesignId = null
         prefs.all.keys.filter { it.startsWith("pixel_app_design_") || it.startsWith("pixel_contact_design_") }
             .forEach { key -> if (prefs.getString(key, null) == id) prefs.edit().remove(key).apply() }
     }
 
+    /** Built-in presets first, then the user's own saved designs. */
+    fun allPixelArtDesigns(): List<PixelArtDesign> = PresetPixelArt.designs + pixelArtDesigns()
+
     fun pixelArtDesign(id: String?): PixelArtDesign? =
-        id?.let { key -> pixelArtDesigns().firstOrNull { it.id == key } }
+        PresetPixelArt.byId(id) ?: id?.let { key -> pixelArtDesigns().firstOrNull { it.id == key } }
 
     fun appPixelArtDesign(pkg: String): String? = prefs.getString("pixel_app_design_$pkg", null)
     fun setAppPixelArtDesign(pkg: String, id: String?) {
