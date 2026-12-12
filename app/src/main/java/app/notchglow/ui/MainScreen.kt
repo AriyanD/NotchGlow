@@ -283,7 +283,7 @@ fun MainScreen(settings: RingSettings) {
         }
     }
     LaunchedEffect(visualStyle) {
-        if (visualStyle in setOf(RingStyle.ELECTRIC, RingStyle.CRYSTAL, RingStyle.FROSTED, RingStyle.LIQUID) && nestedCount > 1) {
+        if (visualStyle in setOf(RingStyle.ELECTRIC, RingStyle.CRYSTAL, RingStyle.LIQUID) && nestedCount > 1) {
             nestedCount = 1
             settings.nestedRingCount = 1
         }
@@ -595,7 +595,7 @@ fun MainScreen(settings: RingSettings) {
                                 FilterChip(selected = visualStyle == option, onClick = {
                                     visualStyle = option
                                     settings.visualStyle = option
-                                    if (option in setOf(RingStyle.ELECTRIC, RingStyle.CRYSTAL, RingStyle.FROSTED, RingStyle.LIQUID)) {
+                                    if (option in setOf(RingStyle.ELECTRIC, RingStyle.CRYSTAL, RingStyle.LIQUID)) {
                                         if (nestedCount > 1) {
                                             nestedCount = 1
                                             settings.nestedRingCount = 1
@@ -667,7 +667,7 @@ fun MainScreen(settings: RingSettings) {
                         SectionHeading("Nested rings")
                         Text("Draw multiple concentric rings. Each ring can have its own color.", style = MaterialTheme.typography.bodySmall)
                         Text("Number of rings: $nestedCount")
-                        val nestedRingsSupported = visualStyle !in setOf(RingStyle.ELECTRIC, RingStyle.CRYSTAL, RingStyle.FROSTED, RingStyle.LIQUID)
+                        val nestedRingsSupported = visualStyle !in setOf(RingStyle.ELECTRIC, RingStyle.CRYSTAL, RingStyle.LIQUID)
                         Slider(nestedCount.toFloat(), {
                             nestedCount = it.roundToInt().coerceIn(1, 4)
                             settings.nestedRingCount = nestedCount

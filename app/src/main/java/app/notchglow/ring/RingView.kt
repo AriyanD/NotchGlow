@@ -894,21 +894,22 @@ class RingView(context: Context) : View(context) {
     private var paletteShaderCx = 0f
     private var paletteShaderCy = 0f
 
-    private var sheenShaderCache: SweepGradient? = null
-    private var sheenShaderColor = 0
-    private var sheenShaderCx = 0f
-    private var sheenShaderCy = 0f
+    // Frosted can draw up to four nested rings, so its caches are kept per ring.
+    private val sheenShaderCache = arrayOfNulls<SweepGradient>(MAX_NESTED_RINGS)
+    private val sheenShaderColor = IntArray(MAX_NESTED_RINGS)
+    private val sheenShaderCx = FloatArray(MAX_NESTED_RINGS)
+    private val sheenShaderCy = FloatArray(MAX_NESTED_RINGS)
 
     private var liquidShaderCache: SweepGradient? = null
     private var liquidShaderColor = 0
     private var liquidShaderCx = 0f
     private var liquidShaderCy = 0f
 
-    private var grainDots: FloatArray? = null
-    private var grainRadius = 0f
-    private var grainBand = 0f
-    private var grainCx = 0f
-    private var grainCy = 0f
+    private val grainDots = arrayOfNulls<FloatArray>(MAX_NESTED_RINGS)
+    private val grainRadius = FloatArray(MAX_NESTED_RINGS)
+    private val grainBand = FloatArray(MAX_NESTED_RINGS)
+    private val grainCx = FloatArray(MAX_NESTED_RINGS)
+    private val grainCy = FloatArray(MAX_NESTED_RINGS)
 
     private val shaderMatrix = Matrix()
     private val liquidPath = Path()
@@ -952,9 +953,9 @@ class RingView(context: Context) : View(context) {
         paint.shader = null
     }
 
-    private fun sheenShader(base: Int): SweepGradient {
-        val cached = sheenShaderCache
-        if (cached != null && sheenShaderColor == base && sheenShaderCx == cx && sheenShaderCy == cy) return cached
+    private fun sheenShader(index: Int, base: Int): SweepGradient {
+        val cached = sheenShaderCache[index]
+        if (cached != null && sheenShaderColor[index] == base && sheenShaderCx[index] == cx && sheenShaderCy[index] == cy) return cached
         val clear = 0x00FFFFFF
         val white = ColorUtils.setAlphaComponent(Color.WHITE, 140)
         val tint = ColorUtils.setAlphaComponent(ColorUtils.blendARGB(base, Color.WHITE, 0.5f), 90)
@@ -963,21 +964,34 @@ class RingView(context: Context) : View(context) {
             intArrayOf(clear, clear, white, clear, clear, tint, clear, clear),
             floatArrayOf(0f, 0.10f, 0.20f, 0.30f, 0.62f, 0.70f, 0.78f, 1f)
         )
-        sheenShaderCache = shader
-        sheenShaderColor = base
-        sheenShaderCx = cx
-        sheenShaderCy = cy
+        sheenShaderCache[index] = shader
+        sheenShaderColor[index] = base
+        sheenShaderCx[index] = cx
+        sheenShaderCy[index] = cy
         return shader
     }
 
     private fun drawFrosted(canvas: Canvas, alpha: Float) {
         val density = resources.displayMetrics.density
         val band = max(thicknessPx * 1.9f, 3f * density)
-        val radius = r + gapPx + band / 2f
-        val flow = flowPhase(if (motionStyle == RingStyle.SWEEP) 4_500L else 9_000L)
-        val base = ringColor or (0xFF shl 24)
-        val palette = paletteShader()
+        val count = nestedColors.size.coerceIn(1, MAX_NESTED_RINGS)
         paint.clearShadowLayer()
+        for (ringIndex in 0 until count) {
+            val radius = r + gapPx + band / 2f + ringIndex * (band + gapPx * 0.85f)
+            val color = if (nestedColors.isNotEmpty()) nestedColors[ringIndex] else ringColor
+            drawFrostedRing(canvas, alpha, ringIndex, count, radius, band, color or (0xFF shl 24), density)
+        }
+    }
+
+    private fun drawFrostedRing(
+        canvas: Canvas, alpha: Float, ringIndex: Int, ringCount: Int,
+        radius: Float, band: Float, base: Int, density: Float
+    ) {
+        // Neighbouring rings turn in opposite directions so they never look locked together.
+        val direction = if (ringIndex % 2 == 0) 1f else -1f
+        val flow = flowPhase(if (motionStyle == RingStyle.SWEEP) 4_500L else 9_000L) * direction
+        // The multi-color gradient only applies to a single ring; nested rings keep their own colors.
+        val palette = if (ringCount == 1) paletteShader() else null
 
         // Soft bloom, then the milky body of the glass.
         for (i in FROST_BLOOM_WIDTH.indices) {
@@ -987,7 +1001,7 @@ class RingView(context: Context) : View(context) {
         drawBand(canvas, radius, band * 0.55f, ColorUtils.blendARGB(base, Color.WHITE, 0.62f), 0.22f * alpha, null)
 
         // A broad sheen slowly travelling around the glass.
-        val sheen = sheenShader(base)
+        val sheen = sheenShader(ringIndex, base)
         shaderMatrix.setRotate(flow * 360f, cx, cy)
         sheen.setLocalMatrix(shaderMatrix)
         paint.style = Paint.Style.STROKE
@@ -1005,22 +1019,23 @@ class RingView(context: Context) : View(context) {
         drawBand(canvas, radius - band / 2f, rimWidth, Color.WHITE, 0.22f * alpha, null)
 
         // Fine frosted grain.
-        var dots = grainDots
-        if (dots == null || grainRadius != radius || grainBand != band || grainCx != cx || grainCy != cy) {
+        var dots = grainDots[ringIndex]
+        if (dots == null || grainRadius[ringIndex] != radius || grainBand[ringIndex] != band ||
+            grainCx[ringIndex] != cx || grainCy[ringIndex] != cy) {
             dots = FloatArray(FROST_GRAIN_COUNT * 4)
             for (i in 0 until FROST_GRAIN_COUNT) {
-                val a = crystalRnd(i, 31) * (2.0 * PI).toFloat()
-                val offset = (crystalRnd(i, 32) - 0.5f) * band * 0.92f
+                val a = crystalRnd(i, 31 + ringIndex * 7) * (2.0 * PI).toFloat()
+                val offset = (crystalRnd(i, 32 + ringIndex * 7) - 0.5f) * band * 0.92f
                 dots[i * 4] = cx + cos(a) * (radius + offset)
                 dots[i * 4 + 1] = cy + sin(a) * (radius + offset)
-                dots[i * 4 + 2] = (0.35f + crystalRnd(i, 33) * 0.7f) * density * 0.55f
-                dots[i * 4 + 3] = 0.10f + crystalRnd(i, 34) * 0.28f
+                dots[i * 4 + 2] = (0.35f + crystalRnd(i, 33 + ringIndex * 7) * 0.7f) * density * 0.55f
+                dots[i * 4 + 3] = 0.10f + crystalRnd(i, 34 + ringIndex * 7) * 0.28f
             }
-            grainDots = dots
-            grainRadius = radius
-            grainBand = band
-            grainCx = cx
-            grainCy = cy
+            grainDots[ringIndex] = dots
+            grainRadius[ringIndex] = radius
+            grainBand[ringIndex] = band
+            grainCx[ringIndex] = cx
+            grainCy[ringIndex] = cy
         }
         paint.style = Paint.Style.FILL
         for (i in 0 until FROST_GRAIN_COUNT) {
@@ -1029,7 +1044,10 @@ class RingView(context: Context) : View(context) {
             canvas.drawCircle(dots[i * 4], dots[i * 4 + 1], dots[i * 4 + 2], paint)
         }
         paint.style = Paint.Style.STROKE
-        if (motionStyle == RingStyle.SWEEP) drawSweepTrail(canvas, radius, colorAtAngle(-90f + t * 360f, base), alpha)
+        if (motionStyle == RingStyle.SWEEP) {
+            val head = -90f + t * 360f * direction
+            drawSweepTrail(canvas, radius, if (ringCount == 1) colorAtAngle(head, base) else base, alpha)
+        }
     }
 
     private fun liquidShader(base: Int): SweepGradient {
@@ -1141,6 +1159,7 @@ class RingView(context: Context) : View(context) {
         const val LIGHT_X = -0.507f
         const val LIGHT_Y = -0.862f
         const val LIQUID_POINTS = 140
+        const val MAX_NESTED_RINGS = 4
         const val FROST_GRAIN_COUNT = 110
         val FROST_BLOOM_WIDTH = floatArrayOf(3.4f, 2.5f, 1.75f)
         val FROST_BLOOM_ALPHA = floatArrayOf(0.05f, 0.08f, 0.12f)
