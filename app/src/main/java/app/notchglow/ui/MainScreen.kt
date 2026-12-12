@@ -167,7 +167,8 @@ private fun compareReleaseVersions(current: String, latest: String): Int? {
 private enum class MainTab { NOTCH_GLOW, PIXEL_ART, ABOUT_APP }
 private val palette = listOf(
     "#FF1744", "#FF9100", "#FFEA00", "#00E676", "#00E5FF", "#2979FF",
-    "#651FFF", "#D500F9", "#F50057", "#FFFFFF", "#25D366", "#0088CC"
+    "#651FFF", "#D500F9", "#F50057", "#FFFFFF", "#25D366", "#0088CC",
+    "#00BFA5", "#FF6D00", "#90A4AE"
 ).map { android.graphics.Color.parseColor(it) }
 
 private fun loadApps(ctx: Context): List<AppInfo> {
@@ -255,6 +256,7 @@ fun MainScreen(settings: RingSettings) {
     var sensitiveWarningExpanded by remember { mutableStateOf(true) }
     var permissionsExpanded by remember { mutableStateOf(settings.permissionsExpanded) }
     var showServiceHelp by remember { mutableStateOf(false) }
+    var showPreviewPermissionHelp by remember { mutableStateOf(false) }
     var autoAccessibilityRecovery by remember { mutableStateOf(settings.autoAccessibilityRecovery) }
     var selectedTab by remember { mutableStateOf(MainTab.NOTCH_GLOW) }
 
@@ -348,6 +350,30 @@ fun MainScreen(settings: RingSettings) {
                 Text("Customize the light around your camera cutout.", style = MaterialTheme.typography.bodyMedium)
             }
 
+            if (!a11yOk) item {
+                Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))) {
+                    Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Canvas(Modifier.size(68.dp)) {
+                            val c = Color(defaultColor)
+                            drawCircle(c.copy(alpha = 0.18f), radius = size.minDimension * 0.43f)
+                            drawCircle(c, radius = size.minDimension * 0.31f, style = Stroke(width = 5.dp.toPx()))
+                            drawCircle(Color.Black, radius = size.minDimension * 0.22f)
+                        }
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text("Ring preview", style = MaterialTheme.typography.titleSmall)
+                            Text(visualStyle.name.lowercase().replace('_', ' ').replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Text("⚠", modifier = Modifier.clickable { showPreviewPermissionHelp = true }.padding(8.dp), color = Color(0xFFFFB300), fontSize = 24.sp)
+                    }
+                }
+                if (showPreviewPermissionHelp) AlertDialog(
+                    onDismissRequest = { showPreviewPermissionHelp = false },
+                    title = { Text("Permissions required for live rings") },
+                    text = { Text("This is an in-app preview only. To show a real ring over other apps when a notification arrives, grant Notification access and Accessibility in the Necessary permissions section.") },
+                    confirmButton = { TextButton(onClick = { showPreviewPermissionHelp = false }) { Text("Got it") } }
+                )
+            }
+
             item {
                 Card(
                     modifier = Modifier.fillMaxWidth()
@@ -355,14 +381,16 @@ fun MainScreen(settings: RingSettings) {
                         .background(Brush.verticalGradient(listOf(Color(0xFF2A2E30), Color(0xFF1D2123)))),
                     colors = CardDefaults.cardColors(containerColor = Color.Transparent)
                 ) {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Column(
-                            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-                                .background(Color(0xFF3A2600))
-                                .border(1.5.dp, Color(0xFFFFB300), RoundedCornerShape(12.dp))
-                                .padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(Modifier.fillMaxWidth().clickable {
+                            permissionsExpanded = !permissionsExpanded
+                            settings.permissionsExpanded = permissionsExpanded
+                        }, verticalAlignment = Alignment.CenterVertically) {
+                            Text("Necessary permissions", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                            Text(if (permissionsExpanded) "▼" else "▶", color = MaterialTheme.colorScheme.primary, fontSize = 24.sp)
+                        }
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.75f))
+                        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).padding(4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Row(
                                 Modifier.fillMaxWidth().clickable { sensitiveWarningExpanded = !sensitiveWarningExpanded },
                                 verticalAlignment = Alignment.CenterVertically
@@ -374,10 +402,10 @@ fun MainScreen(settings: RingSettings) {
                             }
                             if (sensitiveWarningExpanded) {
                                 Text("NotchGlow uses a black overlay. For apps that ring or show a full-screen call UI, this can hide alarms or incoming calls. In the app list below, open Clock and Phone apps and switch off Show ring for this app.",
-                                    style = MaterialTheme.typography.bodySmall, color = Color(0xFFFFE0B2))
+                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Text(if (sensitiveAppLabels.isEmpty()) "Alarm and call notifications are also skipped automatically."
                                     else "Already OFF by default: " + sensitiveAppLabels.joinToString(", ") + ". Alarm and call notifications are also skipped automatically.",
-                                    style = MaterialTheme.typography.bodySmall, color = Color(0xFFFFE0B2))
+                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 TextButton(onClick = {
                                     uiScope.launch {
                                         val last = notchListState.layoutInfo.totalItemsCount - 1
@@ -386,17 +414,6 @@ fun MainScreen(settings: RingSettings) {
                                 }) { Text("Go to app list", color = Color(0xFFFFB300)) }
                             }
                         }
-                        Row(
-                            Modifier.fillMaxWidth().clickable {
-                                permissionsExpanded = !permissionsExpanded
-                                settings.permissionsExpanded = permissionsExpanded
-                            },
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text("Permissions and setup", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                            Text(if (permissionsExpanded) "▼" else "▶", color = MaterialTheme.colorScheme.primary, fontSize = 24.sp)
-                        }
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.75f))
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
                                 "Complete the setup steps in order: allow restricted settings first on Android 13+ when installed from an APK, then grant Notification access and Accessibility. Xiaomi options help keep the service running in the background.",
@@ -500,15 +517,6 @@ fun MainScreen(settings: RingSettings) {
                 ) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         SectionHeading("General")
-                        Text("Backup includes all preferences, app/contact customizations and saved Pixel Art designs.")
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(onClick = { exportBackupLauncher.launch("notchglow-settings-backup.json") }) {
-                                Text("Export backup")
-                            }
-                            TextButton(onClick = { importBackupLauncher.launch(arrayOf("application/json", "text/*")) }) {
-                                Text("Restore backup")
-                            }
-                        }
                         SwitchRow("Enable notification rings", enabled) {
                             enabled = it
                             settings.enabled = it
@@ -518,25 +526,12 @@ fun MainScreen(settings: RingSettings) {
                         SwitchRow("Use notification app's accent color", useNotifColor) {
                             useNotifColor = it; settings.useNotificationColor = it
                         }
-                        SwitchRow("Split ring colors for simultaneous app notifications", splitNotificationColors) {
-                            splitNotificationColors = it
-                            settings.splitNotificationColors = it
-                        }
-                        if (splitNotificationColors) {
-                            Text("When 2–5 different apps have active notifications, the ring can be divided into sections using each app's color. This global behavior is used only when the notifying app has no app-specific appearance or contact color.", style = MaterialTheme.typography.bodySmall)
-                        }
                         Text("Display duration: ${"%.1f".format(durationSec)} s")
                         Slider(durationSec, { durationSec = it; settings.durationMs = (it * 1000).roundToInt() }, valueRange = 1f..10f)
                         SwitchRow("Keep ring visible until the phone is unlocked", keepUntilUnlock) {
                             keepUntilUnlock = it
                             settings.keepUntilUnlock = it
                         }
-                        SwitchRow("Double-tap to show the real screen", doubleTapReveal) {
-                            doubleTapReveal = it
-                            settings.doubleTapReveal = it
-                        }
-                        Text("While the ring is showing, double-tap the upper part of the screen to remove the black overlay and see the normal lock screen. The bottom part is left untouched for fingerprint and swipe-up gestures.",
-                            style = MaterialTheme.typography.bodySmall)
                         if (keepUntilUnlock) {
                             Text("This applies when the notification arrives while the screen is locked. If the phone is already unlocked, the normal display duration is used.", style = MaterialTheme.typography.bodySmall)
                             SwitchRow("Blink while waiting for unlock", blinkWhileLocked) {
@@ -567,6 +562,19 @@ fun MainScreen(settings: RingSettings) {
                             )
                             Text("Controls the phone display brightness while the black screen is kept on until unlock. This is an AOD-like fallback, not hardware Always-On Display, and it can use more battery.", style = MaterialTheme.typography.bodySmall)
                         }
+                        SwitchRow("Split ring colors for simultaneous app notifications", splitNotificationColors) {
+                            splitNotificationColors = it
+                            settings.splitNotificationColors = it
+                        }
+                        if (splitNotificationColors) {
+                            Text("When 2–5 different apps have active notifications, the ring can be divided into sections using each app's color. This global behavior is used only when the notifying app has no app-specific appearance or contact color.", style = MaterialTheme.typography.bodySmall)
+                        }
+                        SwitchRow("Double-tap to show the real screen", doubleTapReveal) {
+                            doubleTapReveal = it
+                            settings.doubleTapReveal = it
+                        }
+                        Text("While the ring is showing, double-tap the upper part of the screen to remove the black overlay and see the normal lock screen. The bottom part is left untouched for fingerprint and swipe-up gestures.",
+                            style = MaterialTheme.typography.bodySmall)
                     }
                 }
             }
@@ -627,10 +635,17 @@ fun MainScreen(settings: RingSettings) {
                             }
                         }
                         when (visualStyle) {
-                            RingStyle.GALAXY -> Text("Galaxy: Earth is blue and green by default. Pick an app color, a contact color or a default ring color (with \"Use notification app's accent color\" off) to recolor it. More rings add Mars, Jupiter and Saturn; a thicker ring moves the orbits further from the Sun.",
-                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            RingStyle.FIRE, RingStyle.HEARTS, RingStyle.VINES, RingStyle.JELLYFISH, RingStyle.LIGHTNING, RingStyle.SPIDER_WEB -> Text("Natural colors are used until you pick an app, contact or default ring color. Hearts: more rings add extra heart rings.",
-                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            RingStyle.GALAXY -> Text("Galaxy: Earth is blue and green by default. Pick an app color, a contact color or a default ring color (with \"Use notification app's accent color\" off) to recolor it. More rings add Mars, Jupiter and Saturn; a thicker ring moves the orbits further from the Sun.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            RingStyle.ELECTRIC -> Text("Electric: a bright animated plasma halo with branching arcs and lightning bolts. When multi-color sections are enabled, each arc and bolt uses its own selected color.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            RingStyle.CRYSTAL -> Text("Crystal: a cluster of faceted quartz-like crystals grows around the camera. Multi-color sections tint crystals by their angle, while the sweep motion adds moving highlights.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            RingStyle.LIQUID -> Text("Liquid: a flowing, fluid ring with a shifting contour and a smooth color gradient. Add section colors to create a blended multi-color flow.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            RingStyle.FROSTED -> Text("Frosted: translucent frosted-glass rings with soft highlights and a flowing color sheen. Multiple nested rings can be styled independently.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            RingStyle.AQUARIUM -> Text("Aquarium: animated clownfish, bubbles and sea anemones surround the camera. Choose a ring color to recolor the anemone tentacles; the fish and water retain their natural colors.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            RingStyle.JELLYFISH -> Text("Jellyfish: a glowing jellyfish swims around the camera with seven flowing tentacles. Multi-color sections assign different colors to its tentacles.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            RingStyle.LIGHTNING -> Text("Lightning: four animated electric arcs and branching bolts crackle around the camera. Multi-color sections give each arc and bolt its own color.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            RingStyle.SPIDER_WEB -> Text("Spider web: a spider hunts across a detailed web. Multi-color sections divide the web into colored radial sectors, like slices of a pie chart.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            RingStyle.FIRE -> Text("Fire: a bright corona, animated flame tongues and rising embers surround the camera. Multi-color sections color the flames by their angular position.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            RingStyle.HEARTS, RingStyle.VINES -> Text("Natural colors are used until you pick an app, contact or default ring color. Hearts: more rings add extra heart rings.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             in RingStyle.fixedPaletteStyles -> Text("Fixed colors; the ring color setting does not apply to this theme.",
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             else -> Unit
@@ -758,6 +773,19 @@ fun MainScreen(settings: RingSettings) {
                                         modifier = Modifier.padding(vertical = 12.dp))
                                 }
                             }
+                        }
+                    }
+                }
+            }
+            item {
+                Card(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Brush.verticalGradient(listOf(Color(0xFF2A2E30), Color(0xFF1D2123)))), colors = CardDefaults.cardColors(containerColor = Color.Transparent)) {
+                    Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        SectionHeading("Backup and restore")
+                        Text("Backup includes all preferences, app/contact customizations and saved Pixel Art designs.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                            Button(onClick = { exportBackupLauncher.launch("notchglow-settings-backup.json") }) { Text("Export backup") }
+                            Spacer(Modifier.width(10.dp))
+                            TextButton(onClick = { importBackupLauncher.launch(arrayOf("application/json", "text/*")) }) { Text("Restore backup") }
                         }
                     }
                 }
@@ -1666,9 +1694,9 @@ private fun InfoButton(onClick: () -> Unit) {
 
 @Composable
 private fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 36.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(label, Modifier.weight(1f))
-        Switch(checked, onChange, modifier = Modifier.scale(0.9f))
+        Switch(checked, onChange, modifier = Modifier.scale(0.84f))
     }
 }
 
