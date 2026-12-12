@@ -621,10 +621,10 @@ fun MainScreen(settings: RingSettings) {
                         }
                         when (visualStyle) {
                             RingStyle.GALAXY -> Text("Galaxy: Earth is blue and green by default. Pick an app color, a contact color or a default ring color (with \"Use notification app's accent color\" off) to recolor it. More rings add Mars, Jupiter and Saturn; a thicker ring moves the orbits further from the Sun.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            RingStyle.ELECTRIC -> Text("Electric: a bright animated plasma halo with branching arcs and jagged lightning bolts that crackle around the camera.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            RingStyle.CRYSTAL -> Text("Crystal: a cluster of faceted quartz-like crystals grows around the camera. Multi-color sections tint crystals by their angle, while the sweep motion adds moving highlights.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            RingStyle.LIQUID -> Text("Liquid: a flowing, fluid ring with a shifting contour and a smooth color gradient. Add section colors to create a blended multi-color flow.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            RingStyle.FROSTED -> Text("Frosted: translucent frosted-glass rings with soft highlights and a flowing color sheen. Multiple nested rings can be styled independently.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            RingStyle.ELECTRIC -> Text("Electric: a bright animated plasma halo with branching arcs and jagged lightning bolts that crackle around the camera. Multi-color sections give the arcs and branches different hues.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            RingStyle.CRYSTAL -> Text("Crystal: a cluster of faceted quartz-like crystals grows around the camera. The facets catch shifting highlights as the sweep motion moves around the camera.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            RingStyle.LIQUID -> Text("Liquid: a flowing, fluid ring with a shifting contour and a smooth color sheen that moves continuously around the camera.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            RingStyle.FROSTED -> Text("Frosted: a translucent frosted-glass layer with soft highlights and a flowing color sheen.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             RingStyle.AQUARIUM -> Text("Aquarium: animated clownfish, bubbles and sea anemones surround the camera. Choose a ring color to recolor the anemone tentacles, or enable multi-color sections to give each tentacle cluster its own color; the fish and water retain their natural colors.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             RingStyle.JELLYFISH -> Text("Jellyfish: a glowing jellyfish swims around the camera with seven flowing tentacles. Multi-color sections assign different colors to its tentacles.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             RingStyle.LIGHTNING -> Text("Lightning: four animated electric arcs and branching bolts crackle around the camera. Multi-color sections give each arc and bolt its own color.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -788,12 +788,6 @@ fun MainScreen(settings: RingSettings) {
                                 Text(if (sensitiveAppLabels.isEmpty()) "Alarm and call notifications are also skipped automatically."
                                     else "Already OFF by default: " + sensitiveAppLabels.joinToString(", ") + ". Alarm and call notifications are also skipped automatically.",
                                     style = MaterialTheme.typography.bodySmall, color = Color(0xFFFFB300))
-                                TextButton(onClick = {
-                                    uiScope.launch {
-                                        val last = notchListState.layoutInfo.totalItemsCount - 1
-                                        if (last >= 0) notchListState.animateScrollToItem(last)
-                                    }
-                                }) { Text("Go to app list", color = Color(0xFFFFB300)) }
                             }
                         }
                 }
