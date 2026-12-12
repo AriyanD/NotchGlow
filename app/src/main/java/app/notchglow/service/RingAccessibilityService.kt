@@ -84,6 +84,15 @@ class RingAccessibilityService : AccessibilityService() {
                     ignoreNextScreenOn = false
                     if (ownWake) {
                         // Wake caused by our own wake lock; keep the overlay.
+                    } else if (ringView != null && !previewActive && phoneIsRingingOrInCall()) {
+                        handler.post { hideRing() }
+                    } else if (ringView != null && !previewActive && keepBlackUntilScreenOff &&
+                        !persistentUntilUnlock && !pixelArtPersistentUntilUnlock &&
+                        ringView?.showRingEffect != true && ringView?.pixelArtEnabled != true
+                    ) {
+                        // Finished animation, only the black backing is left and a real wake
+                        // arrived: reveal the normal lock screen instead of a blank black one.
+                        handler.post { hideRing() }
                     } else if (persistentUntilUnlock || pixelArtPersistentUntilUnlock) {
                         // Set this before posting cleanup so a notification arriving in
                         // the same moment cannot mistake the user's wake for our own.
@@ -137,6 +146,13 @@ class RingAccessibilityService : AccessibilityService() {
     private fun handleEvent(event: AccessibilityEvent?) {
         // The real incoming-call or alarm screen must never sit under our black overlay, whatever
         // notification (or none) announced it, and whether or not Do Not Disturb is on.
+        // Safety net: a ring/black overlay must never survive while the phone is ringing or in a
+        // call (VoIP calls and some OEM dialers announce themselves with no usable notification).
+        if (event != null && event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
+            ringView != null && !previewActive && phoneIsRingingOrInCall()
+        ) {
+            handler.post { hideRing() }
+        }
         if (event != null && event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && isCallOrAlarmUi(event)) {
             callUiSeenAt = SystemClock.elapsedRealtime()
             val packageName = event.packageName?.toString()
@@ -540,7 +556,21 @@ class RingAccessibilityService : AccessibilityService() {
             if (previewRequested) showPreviewRing(previewColor) else hideRing()
         } else if (!persistentUntilUnlock && !pixelArtPersistentUntilUnlock) {
             releaseWake()
+            scheduleBlackBackingTimeout()
         }
+    }
+
+    /** A finished, non-persistent ring must not leave a blank black overlay up indefinitely. */
+    private fun scheduleBlackBackingTimeout() {
+        handler.removeCallbacks(blackBackingTimeout)
+        handler.postDelayed(blackBackingTimeout, BLACK_BACKING_MAX_MS)
+    }
+
+    private val blackBackingTimeout = Runnable {
+        val view = ringView ?: return@Runnable
+        if (!previewActive && !persistentUntilUnlock && !pixelArtPersistentUntilUnlock &&
+            !view.showRingEffect && !view.pixelArtEnabled
+        ) hideRing()
     }
 
     private fun finishPixelArtDisplay() {
@@ -549,10 +579,14 @@ class RingAccessibilityService : AccessibilityService() {
         view.stopPixelArtBlink()
         view.invalidate()
         if (!view.showRingEffect && !keepBlackUntilScreenOff) hideRing()
-        else if (!persistentUntilUnlock && !pixelArtPersistentUntilUnlock) releaseWake()
+        else if (!persistentUntilUnlock && !pixelArtPersistentUntilUnlock) {
+            releaseWake()
+            scheduleBlackBackingTimeout()
+        }
     }
 
     private fun hideRing() {
+        handler.removeCallbacks(blackBackingTimeout)
         handler.removeCallbacks(hideRunnable)
         handler.removeCallbacks(hidePixelArtRunnable)
         previewActive = false
@@ -560,6 +594,7 @@ class RingAccessibilityService : AccessibilityService() {
     }
 
     private fun removeOverlay(clearBlackSession: Boolean) {
+        handler.removeCallbacks(blackBackingTimeout)
         handler.removeCallbacks(hideRunnable)
         handler.removeCallbacks(hidePixelArtRunnable)
         ringView?.let {
@@ -601,6 +636,7 @@ class RingAccessibilityService : AccessibilityService() {
         private const val SCREEN_ON_IGNORE_SHORT_MS = 2_000L
         private const val REVEAL_AREA_FRACTION = 0.7f
         private const val CALL_UI_TRUST_MS = 5_000L
+        private const val BLACK_BACKING_MAX_MS = 20_000L
         private val CALL_AND_CLOCK_PACKAGES = setOf(
             "com.android.incallui", "com.android.server.telecom", "com.android.phone",
             "com.android.dialer", "com.google.android.dialer",

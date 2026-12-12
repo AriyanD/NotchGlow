@@ -7,6 +7,7 @@ import android.content.ComponentName
 import android.os.Bundle
 import android.telecom.TelecomManager
 import android.os.PowerManager
+import android.os.SystemClock
 import android.util.Log
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
@@ -18,9 +19,18 @@ class RingNotificationListener : NotificationListenerService() {
     private data class ActiveNotificationColor(val packageName: String, val color: Int)
     private val activeColorNotifications = LinkedHashMap<String, ActiveNotificationColor>()
 
-    // Keys of ringing-call / alarm notifications (from any app, e.g. WhatsApp calls) that are
-    // currently posted. While one exists the screen belongs to it and no ring is drawn.
-    private val activeCallKeys = HashSet<String>()
+    // Value = when the key was registered (elapsedRealtime), so stale entries can be dropped.
+    private val activeCallKeys = HashMap<String, Long>()
+
+    private enum class CallKind {
+        /** Ringing call / ringing alarm: needs the real lock screen, blocks rings while posted. */
+        RINGING,
+        /** Call already in progress (ongoing call notification): hide any ring, never block. */
+        IN_CALL,
+        /** Missed call, upcoming/missed alarm, running timer...: not ringing, never blocks. */
+        PASSIVE,
+        NONE
+    }
 
     private val recentlyRung = object : LinkedHashMap<String, Long>(64, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Long>?): Boolean = size > 64
@@ -76,12 +86,25 @@ class RingNotificationListener : NotificationListenerService() {
         // real lock screen so it can be answered: remove any ring/black overlay already showing
         // and stay out of the way until that notification is gone. This runs before the
         // per-app switches on purpose, so it also protects apps whose ring stays enabled.
-        if (settings.skipAlarmsAndCalls && isCallOrAlarm(notification, pkg)) {
-            activeCallKeys.add(sbn.key)
-            RingAccessibilityService.yieldToCall()
-            return
+        if (settings.skipAlarmsAndCalls) {
+            when (classifyCallOrAlarm(notification, pkg)) {
+                CallKind.RINGING -> {
+                    activeCallKeys[sbn.key] = SystemClock.elapsedRealtime()
+                    RingAccessibilityService.yieldToCall()
+                    return
+                }
+                CallKind.IN_CALL -> {
+                    RingAccessibilityService.yieldToCall()
+                    return
+                }
+                // A missed call (or any call/clock notification that is not ringing) is simply
+                // ignored. It must NOT be remembered as an "active call": it stays in the shade
+                // until the user clears it and would otherwise disable the ring forever.
+                CallKind.PASSIVE -> return
+                CallKind.NONE -> Unit
+            }
+            if (isCallBlockActive()) return
         }
-        if (settings.skipAlarmsAndCalls && activeCallKeys.isNotEmpty()) return
         // Per-app switches are honoured for the ring and for Pixel Art independently.
         val ringWanted = settings.enabled && settings.isAppEnabled(pkg)
         val pixelWanted = settings.pixelArtMode != PixelArtMode.OFF && settings.isAppPixelArtEnabled(pkg)
@@ -121,19 +144,54 @@ class RingNotificationListener : NotificationListenerService() {
     }
 
     /**
-     * Ringing call or alarm: Android category CALL/ALARM, any notification carrying a
-     * full-screen intent (how phone apps and VoIP apps present an incoming call or alarm), or a
-     * notification from the dialer / in-call / clock apps.
+     * Decides what a call/alarm-related notification means for the ring.
      *
-     * Do Not Disturb, sleep and bedtime modes silence a call or alarm, and the system then drops
-     * the ongoing/insistent flags this check used to rely on. The full-screen intent is kept, so
-     * it is what identifies the notification in that case.
+     * Only a notification that is actually ringing (full-screen intent, CallStyle incoming or
+     * screening call, or an insistent call/alarm notification) may block the ring, and only while
+     * it is still posted. A missed call uses the same CATEGORY_CALL as a ringing one on AOSP and
+     * most OEMs but has none of those markers, so it is PASSIVE.
+     *
+     * Do Not Disturb silences a call or alarm and drops the insistent flag; the full-screen
+     * intent and CallStyle type are kept, so they still identify it.
      */
-    private fun isCallOrAlarm(n: Notification, pkg: String): Boolean {
-        if (n.category == Notification.CATEGORY_CALL || n.category == Notification.CATEGORY_ALARM) return true
-        if (n.fullScreenIntent != null) return true
+    private fun classifyCallOrAlarm(n: Notification, pkg: String): CallKind {
+        val extras = n.extras
+        val callType = if (extras != null && extras.containsKey(EXTRA_CALL_TYPE)) {
+            extras.getInt(EXTRA_CALL_TYPE, 0)
+        } else 0
+        val callOrAlarmCategory = n.category == Notification.CATEGORY_CALL ||
+            n.category == Notification.CATEGORY_ALARM
         val fromCallOrClockApp = pkg in CALL_AND_CLOCK_PACKAGES || pkg == defaultDialerPackage()
-        return fromCallOrClockApp && n.category != CATEGORY_MISSED_CALL && n.category != Notification.CATEGORY_MESSAGE
+        val insistent = n.flags and Notification.FLAG_INSISTENT != 0
+        val ongoing = n.flags and Notification.FLAG_ONGOING_EVENT != 0
+
+        if (n.fullScreenIntent != null) return CallKind.RINGING
+        if (callType == CALL_TYPE_INCOMING || callType == CALL_TYPE_SCREENING) return CallKind.RINGING
+        if ((callOrAlarmCategory || fromCallOrClockApp) && insistent) return CallKind.RINGING
+        if (callType == CALL_TYPE_ONGOING || (n.category == Notification.CATEGORY_CALL && ongoing)) {
+            return CallKind.IN_CALL
+        }
+        if (callOrAlarmCategory) return CallKind.PASSIVE
+        if (fromCallOrClockApp && n.category != Notification.CATEGORY_MESSAGE) return CallKind.PASSIVE
+        return CallKind.NONE
+    }
+
+    /**
+     * True only while a ringing call/alarm notification is really still posted. Entries whose
+     * notification is gone (missed removal callback, listener rebind) or that are implausibly old
+     * are dropped, so a stale entry can never keep the ring disabled.
+     */
+    private fun isCallBlockActive(): Boolean {
+        if (activeCallKeys.isEmpty()) return false
+        val now = SystemClock.elapsedRealtime()
+        val liveKeys = runCatching { activeNotifications?.map { it.key }?.toSet() }.getOrNull()
+        val iterator = activeCallKeys.entries.iterator()
+        while (iterator.hasNext()) {
+            val entry = iterator.next()
+            val stale = now - entry.value > CALL_KEY_MAX_AGE_MS || (liveKeys != null && entry.key !in liveKeys)
+            if (stale) iterator.remove()
+        }
+        return activeCallKeys.isNotEmpty()
     }
 
     private fun defaultDialerPackage(): String? =
@@ -174,7 +232,12 @@ class RingNotificationListener : NotificationListenerService() {
     }
     companion object {
         private const val TAG = "NotchGlow"
-        private const val CATEGORY_MISSED_CALL = "missed_call"
+        // Notification.EXTRA_CALL_TYPE (API 31) and its CallStyle values.
+        private const val EXTRA_CALL_TYPE = "android.callType"
+        private const val CALL_TYPE_INCOMING = 1
+        private const val CALL_TYPE_ONGOING = 2
+        private const val CALL_TYPE_SCREENING = 3
+        private const val CALL_KEY_MAX_AGE_MS = 10 * 60 * 1000L
         private val CALL_AND_CLOCK_PACKAGES = setOf(
             "com.android.incallui", "com.android.server.telecom", "com.android.phone",
             "com.android.dialer", "com.google.android.dialer",
