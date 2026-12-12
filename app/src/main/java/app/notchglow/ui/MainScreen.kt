@@ -97,6 +97,7 @@ import app.notchglow.util.ServiceHealth
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import java.io.IOException
@@ -293,6 +294,13 @@ fun MainScreen(settings: RingSettings) {
                 delay(250)
             }
         }
+    }
+    // Perf: the live preview ring is a full-screen animated overlay drawn on this same main
+    // thread. Freeze it while the settings list is scrolling so scrolling gets the frame budget.
+    LaunchedEffect(notchListState) {
+        snapshotFlow { notchListState.isScrollInProgress }
+            .distinctUntilChanged()
+            .collect { scrolling -> RingAccessibilityService.instance?.setPreviewPaused(scrolling) }
     }
     LaunchedEffect(visualStyle) {
         if (visualStyle in setOf(RingStyle.ELECTRIC, RingStyle.CRYSTAL, RingStyle.LIQUID) && nestedCount > 1) {

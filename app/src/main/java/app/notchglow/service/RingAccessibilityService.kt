@@ -262,6 +262,13 @@ class RingAccessibilityService : AccessibilityService() {
         }
     }
 
+    /** Freeze/unfreeze the settings preview (the settings list pauses it while scrolling). */
+    fun setPreviewPaused(paused: Boolean) {
+        handler.post {
+            if (previewActive) ringView?.animationPaused = paused
+        }
+    }
+
     /** Re-resolve the visible ring after one of the active notifications is dismissed. */
     fun updateNotificationColors(colors: List<Int>) {
         handler.post {

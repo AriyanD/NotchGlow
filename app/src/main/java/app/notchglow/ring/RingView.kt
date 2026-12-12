@@ -40,6 +40,23 @@ class RingView(context: Context) : View(context) {
     /** True when [ringColor] was explicitly chosen by the user (themes otherwise stay natural). */
     var customColor: Boolean = false
     var previewMode: Boolean = false
+    /**
+     * Freezes the *settings preview* animation. The preview is a full-screen overlay drawn on the
+     * app's main thread, the same thread Compose scrolls on, so the settings screen pauses it
+     * while the list is being scrolled. Ignored for real notification rings.
+     */
+    var animationPaused: Boolean = false
+        set(value) {
+            if (field == value) return
+            field = value
+            if (!previewMode) return
+            if (value) {
+                animator?.pause()
+            } else {
+                animator?.resume()
+                invalidate()
+            }
+        }
     var appIcon: Bitmap? = null
     var manualCenterX: Float? = null
     var manualCenterY: Float? = null
@@ -246,6 +263,10 @@ class RingView(context: Context) : View(context) {
         return (0.16f + peak(0.16f, 0.075f, 0.84f) + peak(0.34f, 0.055f, 0.38f)).coerceIn(0.16f, 1f)
     }
 
+    private fun keepAnimating() {
+        if (!(previewMode && animationPaused)) postInvalidateOnAnimation()
+    }
+
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         if (r <= 0f && !pixelArtEnabled) return
@@ -260,15 +281,15 @@ class RingView(context: Context) : View(context) {
         } else if (visualStyle == RingStyle.FROSTED) {
             drawFrosted(canvas, env * if (motionStyle == RingStyle.PULSE) pulse else 1f)
             // Time-driven style: keep animating while it is on screen.
-            postInvalidateOnAnimation()
+            keepAnimating()
         } else if (visualStyle == RingStyle.LIQUID) {
             drawLiquid(canvas, env * if (motionStyle == RingStyle.PULSE) pulse else 1f)
-            postInvalidateOnAnimation()
+            keepAnimating()
         } else if (visualStyle in RingStyle.themedStyles) {
             val themeAlpha = env * if (motionStyle == RingStyle.PULSE) pulse else 1f
             drawTheme(canvas, themeAlpha)
             // Time-driven themes keep animating while visible (blink/pulse animators cover alpha 0).
-            if (themeAlpha > 0f) postInvalidateOnAnimation()
+            if (themeAlpha > 0f) keepAnimating()
         } else {
             val count = nestedColors.size.coerceIn(1, 4)
             for (ringIndex in 0 until count) {
