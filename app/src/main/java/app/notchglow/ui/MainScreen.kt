@@ -223,6 +223,7 @@ fun MainScreen(settings: RingSettings) {
     var appSearchQuery by remember { mutableStateOf("") }
     val notchListState = rememberLazyListState()
     var splitNotificationColors by remember { mutableStateOf(settings.splitNotificationColors) }
+    var skipAlarmsAndCalls by remember { mutableStateOf(settings.skipAlarmsAndCalls) }
     var permissionsExpanded by remember { mutableStateOf(settings.permissionsExpanded) }
     var showServiceHelp by remember { mutableStateOf(false) }
     var autoAccessibilityRecovery by remember { mutableStateOf(settings.autoAccessibilityRecovery) }
@@ -230,6 +231,10 @@ fun MainScreen(settings: RingSettings) {
 
     val apps by produceState(emptyList<AppInfo>()) {
         value = withContext(Dispatchers.Default) { loadApps(ctx) }
+    }
+    val uiScope = rememberCoroutineScope()
+    val sensitiveAppLabels = remember(apps) {
+        apps.filter { settings.isSensitivePackage(it.pkg) }.map { it.label }
     }
 
 
@@ -301,6 +306,28 @@ fun MainScreen(settings: RingSettings) {
                     colors = CardDefaults.cardColors(containerColor = Color.Transparent)
                 ) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Column(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                                .background(Color(0xFF3A2600))
+                                .border(1.5.dp, Color(0xFFFFB300), RoundedCornerShape(12.dp))
+                                .padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text("Important: turn the ring OFF for Clock and Phone apps",
+                                color = Color(0xFFFFB300), fontWeight = FontWeight.Bold,
+                                style = MaterialTheme.typography.titleSmall)
+                            Text("NotchGlow uses a black overlay. For apps that ring or show a full-screen call UI, this can hide alarms or incoming calls. In the app list below, open Clock and Phone apps and switch off Show ring for this app.",
+                                style = MaterialTheme.typography.bodySmall, color = Color(0xFFFFE0B2))
+                            Text(if (sensitiveAppLabels.isEmpty()) "Alarm and call notifications are also skipped automatically."
+                                else "Already OFF by default: " + sensitiveAppLabels.joinToString(", ") + ". Alarm and call notifications are also skipped automatically.",
+                                style = MaterialTheme.typography.bodySmall, color = Color(0xFFFFE0B2))
+                            TextButton(onClick = {
+                                uiScope.launch {
+                                    val last = notchListState.layoutInfo.totalItemsCount - 1
+                                    if (last >= 0) notchListState.animateScrollToItem(last)
+                                }
+                            }) { Text("Go to app list", color = Color(0xFFFFB300)) }
+                        }
                         Row(
                             Modifier.fillMaxWidth().clickable {
                                 permissionsExpanded = !permissionsExpanded
@@ -342,6 +369,10 @@ fun MainScreen(settings: RingSettings) {
                             )
                         }
                         if (permissionsExpanded) {
+                        SwitchRow("Skip alarm and call notifications", skipAlarmsAndCalls) {
+                            skipAlarmsAndCalls = it
+                            settings.skipAlarmsAndCalls = it
+                        }
                         SwitchRow("Automatically restore Accessibility", autoAccessibilityRecovery) {
                             autoAccessibilityRecovery = it
                             settings.autoAccessibilityRecovery = it
@@ -618,7 +649,7 @@ fun MainScreen(settings: RingSettings) {
                                 val refresh = rulesVersion
                                 val color = remember(app.pkg, refresh) { settings.appColor(app.pkg) }
                                 val appOn = remember(app.pkg, refresh) { settings.isAppEnabled(app.pkg) }
-                                AppRow(app, color, appOn, compact = true) { dialogApp = app }
+                                AppRow(app, color, appOn, compact = true, warn = remember(app.pkg) { settings.isSensitivePackage(app.pkg) }) { dialogApp = app }
                             }
                             if (matchingApps.isEmpty()) {
                                 Text("No matching apps", style = MaterialTheme.typography.bodySmall,
@@ -1538,7 +1569,7 @@ private fun CustomColorDialog(initialColor: Int, onDismiss: () -> Unit, onPick: 
 }
 
 @Composable
-private fun AppRow(app: AppInfo, color: Int?, enabled: Boolean, compact: Boolean = false, onClick: () -> Unit) {
+private fun AppRow(app: AppInfo, color: Int?, enabled: Boolean, compact: Boolean = false, warn: Boolean = false, onClick: () -> Unit) {
     val ctx = LocalContext.current
     val icon = remember(app.pkg) {
         runCatching { ctx.packageManager.getApplicationIcon(app.pkg).toBitmap(96, 96).asImageBitmap() }.getOrNull()
@@ -1552,6 +1583,7 @@ private fun AppRow(app: AppInfo, color: Int?, enabled: Boolean, compact: Boolean
         Text(app.label, Modifier.weight(1f))
         when {
             !enabled -> Text("off", style = MaterialTheme.typography.labelMedium)
+            warn -> Text("⚠ on", style = MaterialTheme.typography.labelMedium, color = Color(0xFFFFB300))
             color != null -> Box(Modifier.size(24.dp).clip(CircleShape).background(Color(color)))
             else -> Text("default", style = MaterialTheme.typography.labelMedium)
         }
