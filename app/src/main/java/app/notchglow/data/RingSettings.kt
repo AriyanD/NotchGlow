@@ -416,7 +416,11 @@ class RingSettings(context: Context) {
     }
     var allAppsDefaultEnabled: Boolean
         get() = prefs.getBoolean("all_apps_default_enabled", true)
-        set(value) { prefs.edit().putBoolean("all_apps_default_enabled", value).apply() }
+        set(value) {
+            val editor = prefs.edit().putBoolean("all_apps_default_enabled", value)
+            prefs.all.keys.filter { it.startsWith("app_enabled_") }.forEach { editor.remove(it) }
+            editor.apply()
+        }
 
     fun isAppEnabled(pkg: String): Boolean =
         prefs.getBoolean("app_enabled_$pkg", allAppsDefaultEnabled && !isSensitivePackage(pkg))
@@ -575,7 +579,10 @@ class RingSettings(context: Context) {
                 remove(key)
                 legacyKeys.forEach { remove(it) }
             }.apply()
-            existing?.let { names.remove(it) }
+            val hasSavedModes = prefs.all.keys.any {
+                it.startsWith("contact_motion_style_${pkg}_") || it.startsWith("contact_visual_style_${pkg}_")
+            }
+            if (!hasSavedModes) existing?.let { names.remove(it) }
         } else {
             if (existing != null) names.remove(existing)
             names.add(displayName)

@@ -701,8 +701,8 @@ fun MainScreen(settings: RingSettings) {
                             rulesVersion++
                         }
                         Text(
-                            if (allAppsDefaultEnabled) "Apps without an individual setting are enabled by default. Phone and Clock remain OFF by default."
-                            else "Apps without an individual setting are OFF. Enable each app separately below. Phone and Clock remain OFF by default.",
+                            if (allAppsDefaultEnabled) "All apps are enabled by default except Phone and Clock. Changing this mode resets individual app on/off overrides."
+                            else "All apps are OFF by default. Enable each app separately below. Changing this mode resets individual app on/off overrides; Phone and Clock stay OFF by default.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
