@@ -259,6 +259,12 @@ fun MainScreen(settings: RingSettings) {
             RingAccessibilityService.instance?.hidePreviewRing()
         }
     }
+    LaunchedEffect(visualStyle) {
+        if (visualStyle in setOf(RingStyle.ELECTRIC, RingStyle.CRYSTAL, RingStyle.FROSTED, RingStyle.LIQUID) && nestedCount > 1) {
+            nestedCount = 1
+            settings.nestedRingCount = 1
+        }
+    }
     DisposableEffect(Unit) {
         onDispose { RingAccessibilityService.instance?.hidePreviewRing() }
     }
