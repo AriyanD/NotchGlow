@@ -79,6 +79,11 @@ class RingSettings(context: Context) {
         get() = prefs.getBoolean("auto_accessibility_recovery", true)
         set(v) { prefs.edit().putBoolean("auto_accessibility_recovery", v).apply() }
 
+    /** True once the Accessibility service has been connected at least once (used to explain a later loss). */
+    var accessibilityWasGranted: Boolean
+        get() = prefs.getBoolean("accessibility_was_granted", false)
+        set(v) { prefs.edit().putBoolean("accessibility_was_granted", v).apply() }
+
     var permissionsExpanded: Boolean
         get() = prefs.getBoolean("permissions_panel_expanded", true)
         set(v) { prefs.edit().putBoolean("permissions_panel_expanded", v).apply() }

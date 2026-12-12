@@ -212,6 +212,8 @@ fun MainScreen(settings: RingSettings) {
     var notifOk by remember { mutableStateOf(false) }
     var a11yOk by remember { mutableStateOf(false) }
     var a11yRunning by remember { mutableStateOf(false) }
+    var a11yWasGranted by remember { mutableStateOf(settings.accessibilityWasGranted) }
+    var lostBannerDismissed by remember { mutableStateOf(false) }
     var appResumed by remember { mutableStateOf(true) }
     // False until the first permission check ran, so the in-app preview and its warning never flash for users who already granted access.
     var permissionsChecked by remember { mutableStateOf(false) }
@@ -225,6 +227,7 @@ fun MainScreen(settings: RingSettings) {
         notifOk = Permissions.isNotificationListenerEnabled(ctx)
         a11yOk = Permissions.isAccessibilityEnabled(ctx)
         a11yRunning = RingAccessibilityService.instance != null
+        if (a11yOk) { settings.accessibilityWasGranted = true; a11yWasGranted = true }
         permissionsChecked = true
         onPauseOrDispose {
             appResumed = false
@@ -271,7 +274,6 @@ fun MainScreen(settings: RingSettings) {
     var permissionsExpanded by remember { mutableStateOf(settings.permissionsExpanded) }
     var showServiceHelp by remember { mutableStateOf(false) }
     var showPreviewPermissionHelp by remember { mutableStateOf(false) }
-    var autoAccessibilityRecovery by remember { mutableStateOf(settings.autoAccessibilityRecovery) }
     var selectedTab by remember { mutableStateOf(MainTab.NOTCH_GLOW) }
 
     val apps by produceState(emptyList<AppInfo>()) {
@@ -388,6 +390,15 @@ fun MainScreen(settings: RingSettings) {
                 Text("Customize the light around your camera cutout.", style = MaterialTheme.typography.bodyMedium)
             }
 
+            if (permissionsChecked && !a11yOk && a11yWasGranted && !lostBannerDismissed) {
+                item {
+                    AccessibilityLostBanner(
+                        onOpenSettings = { Permissions.openAccessibilitySettings(ctx) },
+                        onDismiss = { lostBannerDismissed = true }
+                    )
+                }
+            }
+
             item {
                 Card(
                     modifier = Modifier.fillMaxWidth()
@@ -419,15 +430,7 @@ fun MainScreen(settings: RingSettings) {
                                 text = {
                                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                         Text("NotchGlow uses an ongoing foreground notification while notification rings are enabled, so dismissing its app screen from Recents does not normally stop background monitoring. Also allow unrestricted battery use and Auto-start where your phone provides it. On Xiaomi / HyperOS, lock NotchGlow in Recents. On Samsung, add it to Never sleeping apps; on OPPO / Realme / vivo / Huawei, allow background and auto-launch.")
-                                        when {
-                                            !autoAccessibilityRecovery -> Text("Accessibility auto-recovery is turned off. NotchGlow will not automatically re-enable the Accessibility service if Android or the phone manufacturer disables it.")
-                                            ServiceHealth.canWriteSecureSettings(ctx) -> Text("Accessibility auto-recovery is enabled and its optional system permission is granted.")
-                                            else -> {
-                                                Text("Accessibility auto-recovery is enabled, but needs a one-time optional ADB permission. Connect the phone to a PC and run:")
-                                                Text("adb shell pm grant app.notchglow android.permission.WRITE_SECURE_SETTINGS")
-                                            }
-                                        }
-                                        Text("The extra ADB permission is not required for normal ring display or notification monitoring.")
+                                        Text("Force stop: Android always switches Accessibility off for a force-stopped app, and no app can prevent that. After a Force stop, a banner appears at the top of NotchGlow and one tap opens the right setting.")
                                     }
                                 },
                                 confirmButton = { TextButton(onClick = { showServiceHelp = false }) { Text("Got it") } }
@@ -438,20 +441,6 @@ fun MainScreen(settings: RingSettings) {
                             skipAlarmsAndCalls = it
                             settings.skipAlarmsAndCalls = it
                         }
-                        SwitchRow("Automatically restore Accessibility", autoAccessibilityRecovery) {
-                            autoAccessibilityRecovery = it
-                            settings.autoAccessibilityRecovery = it
-                            ServiceHealth.check(ctx)
-                        }
-                        Text(
-                            if (autoAccessibilityRecovery) {
-                                "When enabled, NotchGlow can restore its Accessibility service if Android or the phone manufacturer turns it off. This requires the optional one-time ADB permission shown in the service help."
-                            } else {
-                                "When disabled, NotchGlow will respect manual deactivation and will not automatically turn Accessibility back on."
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
                         PermissionRow(
                             "1. Allow restricted settings",
                             "Required on Android 13+ when NotchGlow is installed from an APK. Open App info, tap the three-dot menu in the top-right, choose Allow restricted settings, and confirm. Android hides this control in the App info menu; the app cannot enable it or reliably read its status itself. Do this before granting Notification access or Accessibility.",
@@ -467,7 +456,7 @@ fun MainScreen(settings: RingSettings) {
                         ) { Permissions.openNotificationListenerSettings(ctx) }
                         PermissionRow(
                             "3. Accessibility service",
-                            "Required to draw the ring above other apps. NotchGlow does not inspect screen text, taps, or window content. In Settings, open Downloaded / Installed apps → NotchGlow → Use service → Allow.",
+                            "Required to draw the ring above other apps. NotchGlow does not inspect screen text, taps, or window content. In Settings, open Downloaded / Installed apps → NotchGlow → Use service → Allow. If NotchGlow stops working correctly, use Force stop from its App info screen, reopen the app, and enable the Accessibility service again.",
                             when {
                                 !a11yOk -> "Required"
                                 a11yRunning -> "Enabled · Running"
@@ -1220,7 +1209,7 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
                 if (keepPixelUntilUnlock) {
                     Text("Pixel Art always-on brightness: $pixelBrightness%")
                     Slider(pixelBrightness.toFloat(), {
-                        pixelBrightness = it.roundToInt().coerceIn(1, 30)
+                        pixelBrightness = it.roundToInt().coerceIn(0, 100)
                         settings.pixelArtAlwaysOnBrightnessPercent = pixelBrightness
                     }, valueRange = 0f..100f, steps = 99)
                 }
@@ -1258,7 +1247,7 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
                 SectionHeading("Preset gallery · ${PresetPixelArt.designs.size}")
                 Text("Built-in 20 × 20 designs. They cannot be deleted or changed. Tap one to select it, or tap ✎ to edit a copy on the canvas; the copy must be saved under a new name and appears in the Saved gallery below.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ScrollableGalleryRow {
                     PresetPixelArt.designs.forEachIndexed { index, design ->
                         Column(Modifier.width(112.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             val selected = settings.selectedPixelArtDesignId == design.id
@@ -1431,7 +1420,7 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
             Text("Saved designs will appear here as numbered thumbnails.", style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         } else {
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ScrollableGalleryRow {
                 designs.forEachIndexed { index, design ->
                     Column(Modifier.width(112.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Box(
@@ -1813,6 +1802,32 @@ private fun AboutAppScreen(modifier: Modifier = Modifier) {
             }
         }
         Spacer(Modifier.height(8.dp))
+    }
+}
+
+/** Shown at the top of the app when Accessibility was granted before but is off now (usually Force stop). */
+@Composable
+private fun AccessibilityLostBanner(
+    onOpenSettings: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+            .border(1.5.dp, Color(0xFFE0A030), RoundedCornerShape(16.dp)),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF2E2614))
+    ) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Accessibility was turned off", style = MaterialTheme.typography.titleMedium)
+            Text(
+                "Android switches Accessibility off whenever an app is force-stopped, so the ring and Pixel Art cannot appear until it is on again.",
+                style = MaterialTheme.typography.bodySmall
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Button(onClick = onOpenSettings) { Text("Turn on") }
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = onDismiss) { Text("Dismiss") }
+            }
+        }
     }
 }
 
