@@ -175,7 +175,7 @@ internal class FireRenderer : ThemeRenderer() {
             canvas.rotate(a * 180f / Math.PI.toFloat())
             dst.set(DESIGN_CAM_R - 2f, -width * 0.6f, reach, width * 0.6f)
             val color = flameColors.getOrNull(i % flameColors.size.coerceAtLeast(1))
-            addPaint.colorFilter = color?.let { PorterDuffColorFilter(it, PorterDuff.Mode.SRC_IN) }
+            addPaint.colorFilter = color?.let { PorterDuffColorFilter(it, PorterDuff.Mode.MULTIPLY) }
             canvas.drawBitmap(ray, null, dst, addPaint)
             addPaint.colorFilter = null
             canvas.restore()
@@ -197,7 +197,7 @@ internal class FireRenderer : ThemeRenderer() {
             addPaint.alpha = (stageAlpha(prog) * 255f * 1.9f).toInt().coerceIn(0, 255)
             dst.set(x - radius, y - radius, x + radius, y + radius)
             val color = flameColors.getOrNull((f.angle / TAU * flameColors.size).toInt().mod(flameColors.size.coerceAtLeast(1)))
-            addPaint.colorFilter = color?.let { PorterDuffColorFilter(it, PorterDuff.Mode.SRC_IN) }
+            addPaint.colorFilter = color?.let { PorterDuffColorFilter(it, PorterDuff.Mode.MULTIPLY) }
             canvas.drawBitmap(sprite, null, dst, addPaint)
             addPaint.colorFilter = null
         }
