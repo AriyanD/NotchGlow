@@ -68,12 +68,20 @@ internal class VinesRenderer : ThemeRenderer() {
     private var hs = 0f
     private var ss = 1f
     private var key = Int.MIN_VALUE
+    private var sectionColors: List<Int> = emptyList()
+    private fun sectionColor(angle: Float, fallback: Int): Int {
+        if (sectionColors.isEmpty()) return fallback
+        val normalized = ((angle % TAU) + TAU) % TAU
+        val index = (normalized / TAU * sectionColors.size).toInt().coerceIn(0, sectionColors.lastIndex)
+        return sectionColors[index]
+    }
 
     private fun argb(r: Int, g: Int, b: Int, a: Float): Int = withAlphaF(tintColor(Color.rgb(r, g, b), hs, ss), a)
     private fun rgbT(r: Int, g: Int, b: Int): Int = tintColor(Color.rgb(r, g, b), hs, ss)
 
     private fun applyPalette(p: ThemeParams) {
-        val k = if (p.custom) (p.color or (0xFF shl 24)) else 0
+        sectionColors = p.segmentColors.takeIf { p.segmentCount > 1 && it.size > 1 }.orEmpty()
+        val k = (if (p.custom) (p.color or (0xFF shl 24)) else 0) * 31 + sectionColors.hashCode()
         if (k == key) return
         key = k
         if (p.custom) {
@@ -117,18 +125,23 @@ internal class VinesRenderer : ThemeRenderer() {
     private fun drawVines(canvas: Canvas) {
         paint.style = Paint.Style.STROKE
         paint.shader = null
+        val segments = sectionColors.size.coerceAtLeast(1)
         for (v in 0 until 2) {
-            path.rewind()
-            val steps = 120
-            for (i in 0..steps) {
-                val a = i.toFloat() / steps * TAU
-                val r = 56f + sin(a * 5f + v * PI.toFloat() + t * 0.8f) * 5.5f
-                if (i == 0) path.moveTo(cos(a) * r, sin(a) * r) else path.lineTo(cos(a) * r, sin(a) * r)
+            for (section in 0 until segments) {
+                path.rewind()
+                val steps = 120 / segments
+                val start = section.toFloat() / segments * TAU
+                val end = (section + 1).toFloat() / segments * TAU
+                for (i in 0..steps) {
+                    val a = start + (end - start) * i / steps
+                    val r = 56f + sin(a * 5f + v * PI.toFloat() + t * 0.8f) * 5.5f
+                    if (i == 0) path.moveTo(cos(a) * r, sin(a) * r) else path.lineTo(cos(a) * r, sin(a) * r)
+                }
+                paint.color = if (sectionColors.isNotEmpty()) sectionColors[section]
+                    else if (v == 0) rgbT(21, 128, 61) else rgbT(34, 197, 94)
+                paint.strokeWidth = if (v == 0) 4.2f else 3.0f
+                canvas.drawPath(path, paint)
             }
-            path.close()
-            paint.color = if (v == 0) rgbT(21, 128, 61) else rgbT(34, 197, 94)
-            paint.strokeWidth = if (v == 0) 4.2f else 3.0f
-            canvas.drawPath(path, paint)
         }
     }
 
@@ -144,7 +157,12 @@ internal class VinesRenderer : ThemeRenderer() {
             path.moveTo(0f, 0f)
             path.quadTo(s * 0.7f, -s * 0.55f, s * 1.4f, 0f)
             path.quadTo(s * 0.7f, s * 0.55f, 0f, 0f)
-            paint.fillShader(leafShaders[lf.gradient])
+            if (sectionColors.isNotEmpty()) {
+                paint.shader = null
+                paint.color = sectionColor(lf.angle, rgbT(34, 197, 94))
+            } else {
+                paint.fillShader(leafShaders[lf.gradient])
+            }
             canvas.drawPath(path, paint)
             paint.shader = null
             canvas.restore()
@@ -158,7 +176,8 @@ internal class VinesRenderer : ThemeRenderer() {
             canvas.translate(cos(fl.angle) * 60f, sin(fl.angle) * 60f)
             canvas.scale(bloom, bloom)
             canvas.rotate((t * 0.3f + fl.phase) * DEG)
-            paint.fill(tintColor(fl.color, hs, ss))
+            paint.fill(if (sectionColors.isNotEmpty()) sectionColor(fl.angle, tintColor(fl.color, hs, ss))
+                else tintColor(fl.color, hs, ss))
             for (p in 0 until 5) {
                 val pa = p / 5f * TAU
                 canvas.save()

@@ -16,11 +16,6 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        // Lay the window out under the camera cutout so the in-app ring preview (shown before the
-        // Accessibility permission is granted) sits exactly where the live overlay ring appears.
-        window.attributes = window.attributes.apply {
-            layoutInDisplayCutoutMode = android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
-        }
         val settings = RingSettings(this)
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(

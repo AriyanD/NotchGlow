@@ -24,7 +24,6 @@ import androidx.core.graphics.drawable.toBitmap
 import app.notchglow.data.RingSettings
 import app.notchglow.data.PixelArtMode
 import app.notchglow.ring.RingView
-import app.notchglow.ring.configureRingAppearance
 
 /** A notification ring queued briefly while Android reconnects the overlay service. */
 data class RingRequest(
@@ -291,7 +290,7 @@ class RingAccessibilityService : AccessibilityService() {
         }
     }
 
-    /** Contact color > per-app options > global options (shared with the in-app preview). */
+    /** Contact color > per-app options > global options. */
     private fun configureAppearance(
         view: RingView,
         settings: RingSettings,
@@ -299,7 +298,59 @@ class RingAccessibilityService : AccessibilityService() {
         senderName: String?,
         notificationColor: Int,
         notificationColors: List<Int>
-    ) = configureRingAppearance(view, settings, sourcePackage, senderName, notificationColor, notificationColors)
+    ) {
+        val pkg = sourcePackage
+        val contactColor = if (pkg != null && !senderName.isNullOrBlank()) settings.contactColor(pkg, senderName) else null
+        val appColor = pkg?.let(settings::appColor)
+        val appMultiColor = pkg?.let(settings::isAppMultiColorEnabled) == true
+        val appNestedRings = pkg?.let(settings::isAppNestedRingsEnabled) == true
+        val hasAppOverride = pkg?.let(settings::hasAppAppearanceOverride) == true
+
+        val baseColor = contactColor ?: appColor ?: notificationColor
+        view.ringColor = baseColor or (0xFF shl 24)
+        // Keep natural theme palettes unless a user-selected contact, app or default color applies.
+        view.customColor = contactColor != null || appColor != null ||
+            (settings.hasCustomDefaultColor() && notificationColor == settings.defaultColor)
+
+        when {
+            contactColor != null -> {
+                view.segmentCount = 1
+                view.segmentColors = emptyList()
+                view.blendSegments = false
+            }
+            appMultiColor && pkg != null -> {
+                val count = settings.appSegmentCount(pkg)
+                view.segmentCount = count
+                view.segmentColors = if (count > 1) (0 until count).map { settings.appSegmentColor(pkg, it) } else emptyList()
+                view.blendSegments = count > 1 && settings.appBlendSegments(pkg)
+            }
+            appColor != null -> {
+                view.segmentCount = 1
+                view.segmentColors = emptyList()
+                view.blendSegments = false
+            }
+            settings.splitNotificationColors && !hasAppOverride && notificationColors.size in 2..5 -> {
+                view.segmentCount = notificationColors.size
+                view.segmentColors = notificationColors.take(5)
+                view.blendSegments = false
+            }
+            else -> {
+                view.segmentCount = settings.segmentCount
+                view.segmentColors = if (settings.segmentCount > 1) (0 until settings.segmentCount).map { settings.segmentColor(it) } else emptyList()
+                view.blendSegments = settings.blendSegments
+            }
+        }
+
+        val nestedCount = if (appNestedRings && pkg != null) settings.appNestedRingCount(pkg) else settings.nestedRingCount
+        view.nestedColors = if (nestedCount > 1) {
+            when {
+                contactColor != null -> List(nestedCount) { contactColor }
+                appNestedRings && pkg != null -> (0 until nestedCount).map { settings.appNestedColor(pkg, it) }
+                appColor != null -> List(nestedCount) { appColor }
+                else -> (0 until nestedCount).map { settings.nestedColor(it) }
+            }
+        } else emptyList()
+    }
 
     private fun showOverlay(
         color: Int,

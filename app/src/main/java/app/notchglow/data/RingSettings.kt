@@ -366,6 +366,7 @@ class RingSettings(context: Context) {
         set(v) { prefs.edit().putInt("default_color", v).apply() }
     /** True once the user has explicitly picked a default ring color. */
     fun hasCustomDefaultColor(): Boolean = prefs.contains("default_color")
+    fun clearDefaultColor() { prefs.edit().remove("default_color").apply() }
     var useNotificationColor: Boolean
         get() = prefs.getBoolean("use_notification_color", true)
         set(v) { prefs.edit().putBoolean("use_notification_color", v).apply() }
@@ -411,9 +412,11 @@ class RingSettings(context: Context) {
     fun segmentColor(index: Int): Int =
         prefs.getInt("segment_color_$index", segmentDefaults[index.mod(segmentDefaults.size)])
     fun setSegmentColor(index: Int, color: Int) { prefs.edit().putInt("segment_color_$index", color).apply() }
+    fun resetSegmentColor(index: Int) { prefs.edit().remove("segment_color_$index").apply() }
     fun nestedColor(index: Int): Int =
         prefs.getInt("nested_color_$index", nestedDefaults[index.mod(nestedDefaults.size)])
     fun setNestedColor(index: Int, color: Int) { prefs.edit().putInt("nested_color_$index", color).apply() }
+    fun resetNestedColor(index: Int) { prefs.edit().remove("nested_color_$index").apply() }
 
     fun appColor(pkg: String): Int? = if (prefs.contains("color_$pkg")) prefs.getInt("color_$pkg", 0) else null
     fun setAppColor(pkg: String, color: Int?) {
@@ -511,6 +514,7 @@ class RingSettings(context: Context) {
     fun setAppSegmentColor(pkg: String, index: Int, color: Int) {
         prefs.edit().putInt("app_segment_color_${pkg}_$index", color).apply()
     }
+    fun resetAppSegmentColor(pkg: String, index: Int) { prefs.edit().remove("app_segment_color_${pkg}_$index").apply() }
     fun appBlendSegments(pkg: String): Boolean =
         prefs.getBoolean("app_blend_segments_$pkg", blendSegments)
     fun setAppBlendSegments(pkg: String, enabled: Boolean) {
@@ -541,6 +545,7 @@ class RingSettings(context: Context) {
     fun setAppNestedColor(pkg: String, index: Int, color: Int) {
         prefs.edit().putInt("app_nested_color_${pkg}_$index", color).apply()
     }
+    fun resetAppNestedColor(pkg: String, index: Int) { prefs.edit().remove("app_nested_color_${pkg}_$index").apply() }
 
     fun hasAppAppearanceOverride(pkg: String): Boolean =
         appColor(pkg) != null || isAppMultiColorEnabled(pkg) || isAppNestedRingsEnabled(pkg)

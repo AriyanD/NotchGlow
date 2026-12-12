@@ -53,13 +53,20 @@ fun configureRingAppearance(
         }
     }
 
+    val effectiveStyle = settings.resolveVisualStyle(pkg, senderName)
+    if (!effectiveStyle.supportsMultiColor) {
+        view.segmentCount = 1
+        view.segmentColors = emptyList()
+        view.blendSegments = false
+    }
     val nestedCount = if (appNestedRings && pkg != null) settings.appNestedRingCount(pkg) else settings.nestedRingCount
-    view.nestedColors = if (nestedCount > 1) {
+    val supportedNestedCount = if (effectiveStyle.supportsNestedRings) nestedCount else 1
+    view.nestedColors = if (supportedNestedCount > 1) {
         when {
-            contactColor != null -> List(nestedCount) { contactColor }
-            appNestedRings && pkg != null -> (0 until nestedCount).map { settings.appNestedColor(pkg, it) }
-            appColor != null -> List(nestedCount) { appColor }
-            else -> (0 until nestedCount).map { settings.nestedColor(it) }
+            contactColor != null -> List(supportedNestedCount) { contactColor }
+            appNestedRings && pkg != null -> (0 until supportedNestedCount).map { settings.appNestedColor(pkg, it) }
+            appColor != null -> List(supportedNestedCount) { appColor }
+            else -> (0 until supportedNestedCount).map { settings.nestedColor(it) }
         }
     } else emptyList()
 }

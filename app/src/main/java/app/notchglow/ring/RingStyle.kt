@@ -1,6 +1,14 @@
 package app.notchglow.ring
 
 enum class RingStyle {
+    val supportsMultiColor: Boolean
+        get() = this in setOf(SOLID, PULSE, SWEEP, NEON, LED, SOFT, TUNGSTEN, ELECTRIC,
+            AQUARIUM, VINES, FIRE, JELLYFISH, LIGHTNING, SPIDER_WEB)
+
+    val supportsNestedRings: Boolean
+        get() = if (this in themedStyles) this == GALAXY || this == HEARTS
+            else this !in setOf(ELECTRIC, CRYSTAL, FROSTED, LIQUID)
+
     SOLID, PULSE, SWEEP,
     NEON, LED, SOFT, TUNGSTEN, ELECTRIC, CRYSTAL,
     FROSTED, LIQUID,
