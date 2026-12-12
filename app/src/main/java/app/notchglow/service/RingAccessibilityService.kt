@@ -69,6 +69,20 @@ class RingAccessibilityService : AccessibilityService() {
     @Volatile private var userWakePending = false
 
     private val hideRunnable = Runnable { finishRingAnimation() }
+    // Runs shortly after the last notification behind the ring disappeared.
+    private val ringNotificationsClearedRunnable = Runnable {
+        // Some apps cancel and immediately re-post a notification; a fresh one means keep going.
+        if (RingNotificationListener.trackedRingKeyCount > 0) return@Runnable
+        if (ringView == null || previewActive) return@Runnable
+        val keyguardLocked = (getSystemService(KEYGUARD_SERVICE) as android.app.KeyguardManager).isKeyguardLocked
+        val interactive = (getSystemService(POWER_SERVICE) as PowerManager).isInteractive
+        // The screen is only on because of our persistent ring (a user wake would already have
+        // removed it). Put it back to sleep instead of flashing the normal lock screen.
+        val sleepAgain = (persistentUntilUnlock || pixelArtPersistentUntilUnlock) &&
+            !userWakePending && keyguardLocked && interactive
+        hideRing()
+        if (sleepAgain) runCatching { performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN) }
+    }
     private val hidePixelArtRunnable = Runnable { finishPixelArtDisplay() }
     private val screenOffReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -646,6 +660,20 @@ class RingAccessibilityService : AccessibilityService() {
         )
         @Volatile var instance: RingAccessibilityService? = null
         @Volatile private var pending: RingRequest? = null
+
+        /**
+         * Every notification that triggered the ring is gone (dismissed, or cancelled because it
+         * was read elsewhere): drop any queued request and switch the visible ring off.
+         */
+        fun onRingNotificationsCleared() {
+            pending = null
+            instance?.let { svc ->
+                svc.handler.removeCallbacks(svc.ringNotificationsClearedRunnable)
+                svc.handler.postDelayed(svc.ringNotificationsClearedRunnable, RING_CLEAR_DEBOUNCE_MS)
+            }
+        }
+
+        private const val RING_CLEAR_DEBOUNCE_MS = 600L
 
         /** An incoming call/alarm needs the real lock screen: drop queued and visible rings. */
         fun yieldToCall() {

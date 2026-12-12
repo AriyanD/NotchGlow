@@ -36,6 +36,11 @@ class RingNotificationListener : NotificationListenerService() {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Long>?): Boolean = size > 64
     }
 
+    // Keys of notifications that asked for a ring and are still posted. When the last one goes
+    // away (dismissed here, or cancelled because it was read on another device such as the
+    // desktop Telegram client) the ring has nothing left to announce and is turned off.
+    private val ringKeys = LinkedHashSet<String>()
+
     override fun onListenerConnected() {
         super.onListenerConnected()
         connected = true
@@ -45,6 +50,9 @@ class RingNotificationListener : NotificationListenerService() {
     override fun onListenerDisconnected() {
         connected = false
         activeCallKeys.clear()
+        ringKeys.clear()
+        trackedRingKeyCount = 0
+        RingAccessibilityService.onRingNotificationsCleared()
         super.onListenerDisconnected()
         runCatching { NotificationListenerService.requestRebind(ComponentName(this, RingNotificationListener::class.java)) }
             .onFailure { Log.w(TAG, "requestRebind failed", it) }
@@ -64,6 +72,7 @@ class RingNotificationListener : NotificationListenerService() {
     ) {
         activeColorNotifications.remove(sbn.key)
         activeCallKeys.remove(sbn.key)
+        trackRingNotificationRemoved(sbn)
         if (RingSettings(this).splitNotificationColors) {
             val remainingColors = activeColorNotifications.values
                 .distinctBy { it.packageName }
@@ -72,6 +81,29 @@ class RingNotificationListener : NotificationListenerService() {
             RingAccessibilityService.instance?.updateNotificationColors(remainingColors)
         }
         super.onNotificationRemoved(sbn, rankingMap)
+    }
+
+    /**
+     * Forget a removed notification (and any tracked key whose notification is no longer posted,
+     * in case a removal callback was missed). Keep a same-key replacement if it is still active.
+     * If that leaves no notification behind the visible ring, tell the overlay service to switch it off.
+     */
+    private fun trackRingNotificationRemoved(removed: StatusBarNotification) {
+        if (ringKeys.isEmpty()) return
+        val liveNotifications = runCatching { activeNotifications?.associateBy { it.key } }.getOrNull()
+        if (liveNotifications != null) {
+            ringKeys.retainAll(liveNotifications.keys)
+            // Notification keys can be reused. Do not discard a newer notification posted
+            // under the same key after the notification represented by this removal callback.
+            val replacement = liveNotifications[removed.key]
+            if (replacement != null && replacement.postTime <= removed.postTime) {
+                ringKeys.remove(removed.key)
+            }
+        } else {
+            ringKeys.remove(removed.key)
+        }
+        trackedRingKeyCount = ringKeys.size
+        if (ringKeys.isEmpty()) RingAccessibilityService.onRingNotificationsCleared()
     }
 
     private fun handle(sbn: StatusBarNotification) {
@@ -130,6 +162,9 @@ class RingNotificationListener : NotificationListenerService() {
             activeColorNotifications.clear()
             emptyList()
         }
+        ringKeys.add(sbn.key)
+        while (ringKeys.size > 64) ringKeys.remove(ringKeys.first())
+        trackedRingKeyCount = ringKeys.size
         RingAccessibilityService.dispatch(
             RingRequest(
                 color = color,
@@ -246,5 +281,7 @@ class RingNotificationListener : NotificationListenerService() {
             "com.oneplus.deskclock", "com.coloros.alarmclock", "com.huawei.deskclock"
         )
         @Volatile var connected = false
+        /** Number of still-posted notifications that triggered a ring (read by the overlay service). */
+        @Volatile var trackedRingKeyCount = 0
     }
 }
