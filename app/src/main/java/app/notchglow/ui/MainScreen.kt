@@ -35,6 +35,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -67,6 +68,8 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -93,6 +96,7 @@ import app.notchglow.util.Permissions
 import app.notchglow.util.ServiceHealth
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import java.io.IOException
@@ -262,24 +266,32 @@ fun MainScreen(settings: RingSettings) {
     }
 
 
-    LaunchedEffect(
-        appResumed, a11yOk, selectedTab, settings.pixelArtMode, defaultColor, showIcon,
-        segmentCount, nestedCount, thickness, motionStyle, visualStyle, manualX, manualY,
-        manualRadius, blendSegments, colorRefresh
-    ) {
-        if (appResumed && a11yOk && selectedTab == MainTab.NOTCH_GLOW &&
-            settings.pixelArtMode != PixelArtMode.ALONE) {
+    // Perf: the appearance values below used to be passed as LaunchedEffect keys, which made
+    // MainScreen's root scope read them, so every slider tick / color tap recomposed the whole
+    // screen. They are now observed with snapshotFlow inside the effect, so only the
+    // composables that actually display a value recompose.
+    val previewAllowed = appResumed && a11yOk && selectedTab == MainTab.NOTCH_GLOW &&
+        settings.pixelArtMode != PixelArtMode.ALONE
+    LaunchedEffect(previewAllowed) {
+        if (!previewAllowed) {
+            RingAccessibilityService.instance?.hidePreviewRing()
+            return@LaunchedEffect
+        }
+        snapshotFlow {
+            listOf<Any?>(
+                defaultColor, showIcon, segmentCount, nestedCount, thickness, motionStyle,
+                visualStyle, manualX, manualY, manualRadius, blendSegments, colorRefresh
+            )
+        }.collectLatest {
             delay(24)
             repeat(12) {
                 val service = RingAccessibilityService.instance
                 if (service != null) {
                     service.refreshPreviewRing(defaultColor)
-                    return@LaunchedEffect
+                    return@collectLatest
                 }
                 delay(250)
             }
-        } else {
-            RingAccessibilityService.instance?.hidePreviewRing()
         }
     }
     LaunchedEffect(visualStyle) {
@@ -713,24 +725,30 @@ fun MainScreen(settings: RingSettings) {
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()
                         )
-                        val matchingApps = apps.filter {
-                            it.label.contains(appSearchQuery, ignoreCase = true) ||
-                                it.pkg.contains(appSearchQuery, ignoreCase = true)
+                        val matchingApps = remember(apps, appSearchQuery) {
+                            apps.filter {
+                                it.label.contains(appSearchQuery, ignoreCase = true) ||
+                                    it.pkg.contains(appSearchQuery, ignoreCase = true)
+                            }
                         }
-                        Column(
-                            Modifier.fillMaxWidth().heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
+                        // Perf: lazy list, so only the ~10 visible rows are composed (previously all
+                        // installed apps were composed at once inside a plain scrolling Column).
+                        LazyColumn(
+                            Modifier.fillMaxWidth().heightIn(max = 360.dp),
                             verticalArrangement = Arrangement.spacedBy(1.dp)
                         ) {
-                            matchingApps.forEach { app ->
+                            items(matchingApps, key = { it.pkg }) { app ->
                                 val refresh = rulesVersion
                                 val color = remember(app.pkg, refresh) { settings.appColor(app.pkg) }
                                 val appOn = remember(app.pkg, refresh) { settings.isAppEnabled(app.pkg) }
                                 AppRow(app, color, appOn, compact = true, warn = remember(app.pkg) { settings.isSensitivePackage(app.pkg) }) { dialogApp = app }
                             }
                             if (matchingApps.isEmpty()) {
-                                Text("No matching apps", style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(vertical = 12.dp))
+                                item {
+                                    Text("No matching apps", style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(vertical = 12.dp))
+                                }
                             }
                         }
                     }
@@ -1268,23 +1286,29 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().bringIntoViewRequester(appSearchRequester)
                 )
-                val matchingApps = apps.filter {
-                    it.label.contains(pixelAppSearch, ignoreCase = true) ||
-                        it.pkg.contains(pixelAppSearch, ignoreCase = true)
+                val matchingApps = remember(apps, pixelAppSearch) {
+                    apps.filter {
+                        it.label.contains(pixelAppSearch, ignoreCase = true) ||
+                            it.pkg.contains(pixelAppSearch, ignoreCase = true)
+                    }
                 }
-                Column(
-                    Modifier.fillMaxWidth().heightIn(max = 340.dp).verticalScroll(rememberScrollState()),
+                LazyColumn(
+                    Modifier.fillMaxWidth().heightIn(max = 340.dp),
                     verticalArrangement = Arrangement.spacedBy(1.dp)
                 ) {
-                    matchingApps.forEach { app ->
-                        AppRow(app, null, settings.isAppPixelArtEnabled(app.pkg), compact = true) {
+                    items(matchingApps, key = { it.pkg }) { app ->
+                        val refresh = assignmentRefresh
+                        val pixelOn = remember(app.pkg, refresh) { settings.isAppPixelArtEnabled(app.pkg) }
+                        AppRow(app, null, pixelOn, compact = true) {
                             dialogPixelApp = app
                         }
                     }
                     if (matchingApps.isEmpty()) {
-                        Text("No matching apps", style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(vertical = 12.dp))
+                        item {
+                            Text("No matching apps", style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(vertical = 12.dp))
+                        }
                     }
                 }
             }
@@ -1711,12 +1735,36 @@ private fun CustomColorDialog(initialColor: Int, onDismiss: () -> Unit, onPick: 
     )
 }
 
+/** Process-wide launcher-icon cache: an icon is decoded once, never on the UI thread. */
+private object AppIconCache {
+    private val cache = android.util.LruCache<String, ImageBitmap>(200)
+    fun get(pkg: String): ImageBitmap? = cache.get(pkg)
+    fun put(pkg: String, icon: ImageBitmap) { cache.put(pkg, icon) }
+}
+
+/**
+ * Returns the app's icon, or null while it is still loading. Cache hits are returned
+ * synchronously (no flicker when a row scrolls back into view); misses are decoded on
+ * Dispatchers.IO instead of blocking composition on the main thread.
+ */
+@Composable
+private fun rememberAppIcon(pkg: String): ImageBitmap? {
+    val appContext = LocalContext.current.applicationContext
+    val icon by produceState(AppIconCache.get(pkg), pkg) {
+        if (value == null) {
+            value = withContext(Dispatchers.IO) {
+                runCatching {
+                    appContext.packageManager.getApplicationIcon(pkg).toBitmap(96, 96).asImageBitmap()
+                }.getOrNull()
+            }?.also { AppIconCache.put(pkg, it) }
+        }
+    }
+    return icon
+}
+
 @Composable
 private fun AppRow(app: AppInfo, color: Int?, enabled: Boolean, compact: Boolean = false, warn: Boolean = false, onClick: () -> Unit) {
-    val ctx = LocalContext.current
-    val icon = remember(app.pkg) {
-        runCatching { ctx.packageManager.getApplicationIcon(app.pkg).toBitmap(96, 96).asImageBitmap() }.getOrNull()
-    }
+    val icon = rememberAppIcon(app.pkg)
     Row(
         Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = if (compact) 2.dp else 6.dp),
         verticalAlignment = Alignment.CenterVertically
