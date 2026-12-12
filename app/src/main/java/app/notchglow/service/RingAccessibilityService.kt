@@ -350,7 +350,8 @@ class RingAccessibilityService : AccessibilityService() {
                 pixelArtEnabledForSource
             val pixelArtDesign = if (pixelArtActive)
                 settings.resolvePixelArtDesign(sourcePackage, senderName) else null
-            val ringActive = preview || (settings.enabled && settings.pixelArtMode != PixelArtMode.ALONE)
+            val ringActive = preview || (settings.enabled && settings.pixelArtMode != PixelArtMode.ALONE &&
+                (sourcePackage == null || settings.isAppEnabled(sourcePackage)))
             if (!preview && !ringActive && !pixelArtActive) return@postGuarded
             // A SCREEN_ON still in flight from the wake of the session we are about to
             // replace must stay ignored, otherwise it looks like the user waking the phone.
@@ -549,6 +550,12 @@ class RingAccessibilityService : AccessibilityService() {
         private const val SCREEN_ON_IGNORE_SHORT_MS = 2_000L
         @Volatile var instance: RingAccessibilityService? = null
         @Volatile private var pending: RingRequest? = null
+
+        /** An incoming call/alarm needs the real lock screen: drop queued and visible rings. */
+        fun yieldToCall() {
+            pending = null
+            instance?.let { svc -> svc.handler.post { svc.hideRing() } }
+        }
 
         fun dispatch(request: RingRequest) {
             val service = instance
