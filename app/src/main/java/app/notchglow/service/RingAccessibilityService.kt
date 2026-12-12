@@ -13,7 +13,10 @@ import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
+import android.view.GestureDetector
 import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import androidx.core.graphics.drawable.toBitmap
@@ -49,6 +52,7 @@ class RingAccessibilityService : AccessibilityService() {
     private lateinit var wm: WindowManager
     private val handler = Handler(Looper.getMainLooper())
     private var ringView: RingView? = null
+    private var touchCatcher: View? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private var keepBlackUntilScreenOff = false
     private var persistentUntilUnlock = false
@@ -199,8 +203,8 @@ class RingAccessibilityService : AccessibilityService() {
             val settings = RingSettings(this)
             currentBaseColor = color
             view.ringColor = color or (0xFF shl 24)
-            view.motionStyle = settings.motionStyle
-            view.visualStyle = settings.visualStyle
+            view.motionStyle = settings.resolveMotionStyle(currentSourcePackage, currentSenderName)
+            view.visualStyle = settings.resolveVisualStyle(currentSourcePackage, currentSenderName)
             view.thicknessPx = settings.thicknessDp * resources.displayMetrics.density
             view.gapPx = settings.gapDp * resources.displayMetrics.density
             configureAppearance(view, settings, currentSourcePackage, currentSenderName, color, currentNotificationColors)
@@ -392,8 +396,8 @@ class RingAccessibilityService : AccessibilityService() {
             val view = RingView(this).apply {
                 setBackgroundColor(if (!preview && keyguardLocked) Color.BLACK else Color.TRANSPARENT)
                 ringColor = color or (0xFF shl 24)
-                motionStyle = settings.motionStyle
-                visualStyle = settings.visualStyle
+                motionStyle = settings.resolveMotionStyle(sourcePackage, senderName)
+                visualStyle = settings.resolveVisualStyle(sourcePackage, senderName)
                 thicknessPx = settings.thicknessDp * dm.density
                 gapPx = settings.gapDp * dm.density
                 configureAppearance(this, settings, sourcePackage, senderName, color, notificationColors)
@@ -444,6 +448,7 @@ class RingAccessibilityService : AccessibilityService() {
             try {
                 wm.addView(view, layoutParams)
                 ringView = view
+                if (!preview && keyguardLocked && settings.doubleTapReveal) addRevealCatcher()
                 // Attach the black, show-when-locked overlay before waking the panel.
                 // This avoids a visible interval where the normal keyguard is exposed.
                 if (!preview && displayWasDark) {
@@ -471,6 +476,50 @@ class RingAccessibilityService : AccessibilityService() {
                 removeOverlay(clearBlackSession = true)
             }
         }
+    }
+
+    /** Transparent upper-screen touch layer; the bottom 30% remains available for system gestures. */
+    private fun addRevealCatcher() {
+        removeRevealCatcher()
+        val dm = resources.displayMetrics
+        val detector = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
+            override fun onDown(e: MotionEvent): Boolean = true
+            override fun onDoubleTap(e: MotionEvent): Boolean {
+                handler.post { revealRealScreen() }
+                return true
+            }
+        })
+        val catcher = View(this).apply {
+            setBackgroundColor(Color.TRANSPARENT)
+            setOnTouchListener { _, event -> detector.onTouchEvent(event); true }
+        }
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            (dm.heightPixels * REVEAL_AREA_FRACTION).toInt(),
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+                WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        }
+        runCatching {
+            wm.addView(catcher, params)
+            touchCatcher = catcher
+        }.onFailure { Log.w(TAG, "reveal catcher failed", it) }
+    }
+
+    private fun removeRevealCatcher() {
+        touchCatcher?.let { runCatching { wm.removeView(it) } }
+        touchCatcher = null
+    }
+
+    private fun revealRealScreen() {
+        if (previewActive || ringView == null) return
+        hideRing()
     }
 
     private fun postGuarded(block: () -> Unit) {
@@ -520,6 +569,7 @@ class RingAccessibilityService : AccessibilityService() {
             runCatching { wm.removeView(it) }
         }
         ringView = null
+        removeRevealCatcher()
         releaseWake()
         if (clearBlackSession) {
             keepBlackUntilScreenOff = false
@@ -551,6 +601,7 @@ class RingAccessibilityService : AccessibilityService() {
         private const val PENDING_TTL_MS = 15_000L
         private const val SCREEN_ON_IGNORE_MS = 6_000L
         private const val SCREEN_ON_IGNORE_SHORT_MS = 2_000L
+        private const val REVEAL_AREA_FRACTION = 0.7f
         @Volatile var instance: RingAccessibilityService? = null
         @Volatile private var pending: RingRequest? = null
 

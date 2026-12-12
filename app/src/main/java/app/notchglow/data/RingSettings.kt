@@ -6,6 +6,8 @@ import android.graphics.Color
 import android.provider.AlarmClock
 import android.telecom.TelecomManager
 import android.util.Base64
+import org.json.JSONArray
+import org.json.JSONObject
 import app.notchglow.ring.RingStyle
 import java.util.Locale
 
@@ -227,11 +229,7 @@ class RingSettings(context: Context) {
         if (displayName.isBlank()) return
         val key = pixelContactKey(pkg, displayName)
         prefs.edit().apply { if (id == null) remove(key) else putString(key, id) }.apply()
-        val names = prefs.getStringSet(contactNamesKey(pkg), emptySet()).orEmpty().toMutableSet()
-        if (names.none { normalizeContact(it) == normalizeContact(displayName) }) {
-            names.add(displayName)
-            prefs.edit().putStringSet(contactNamesKey(pkg), names).apply()
-        }
+        rememberContactName(pkg, displayName)
     }
     fun resolvePixelArtDesign(pkg: String?, sender: String?): PixelArtDesign? {
         if (pkg != null && !isAppPixelArtEnabled(pkg)) return null
@@ -243,6 +241,56 @@ class RingSettings(context: Context) {
         val appId = pkg?.let(::appPixelArtDesign)
         return pixelArtDesign(appId ?: selectedPixelArtDesignId)
     }
+
+    /** Export all preferences, including app/contact rules and the complete Pixel Art gallery. */
+    fun exportBackupJson(): String {
+        val values = JSONObject()
+        prefs.all.forEach { (key, value) ->
+            val entry = JSONObject()
+            when (value) {
+                is String -> entry.put("type", "string").put("value", value)
+                is Boolean -> entry.put("type", "boolean").put("value", value)
+                is Int -> entry.put("type", "int").put("value", value)
+                is Long -> entry.put("type", "long").put("value", value)
+                is Float -> entry.put("type", "float").put("value", value.toDouble())
+                is Set<*> -> { entry.put("type", "string_set"); entry.put("value", JSONArray(value.filterIsInstance<String>())) }
+            }
+            values.put(key, entry)
+        }
+        return JSONObject().put("format", "notchglow-settings-backup").put("version", 1)
+            .put("preferences", values).toString(2)
+    }
+
+    /** Restore a validated NotchGlow backup, replacing the complete preference set. */
+    fun restoreBackupJson(json: String): Boolean = runCatching {
+        val root = JSONObject(json)
+        require(root.optString("format") == "notchglow-settings-backup" && root.optInt("version") == 1)
+        val values = root.getJSONObject("preferences")
+        val editor = prefs.edit().clear()
+        val keys = values.keys()
+        while (keys.hasNext()) {
+            val key = keys.next()
+            val entry = values.getJSONObject(key)
+            when (entry.getString("type")) {
+                "string" -> editor.putString(key, entry.getString("value"))
+                "boolean" -> editor.putBoolean(key, entry.getBoolean("value"))
+                "int" -> editor.putInt(key, entry.getInt("value"))
+                "long" -> editor.putLong(key, entry.getLong("value"))
+                "float" -> editor.putFloat(key, entry.getDouble("value").toFloat())
+                "string_set" -> {
+                    val array = entry.getJSONArray("value")
+                    editor.putStringSet(key, (0 until array.length()).map { array.getString(it) }.toSet())
+                }
+                else -> error("Unsupported preference type")
+            }
+        }
+        editor.commit()
+    }.getOrDefault(false)
+
+    /** Double-tap the ring screen to reveal the real lock screen. */
+    var doubleTapReveal: Boolean
+        get() = prefs.getBoolean("double_tap_reveal", true)
+        set(v) { prefs.edit().putBoolean("double_tap_reveal", v).apply() }
 
     var durationMs: Int
         get() = prefs.getInt("duration_ms", 3000)
@@ -366,8 +414,66 @@ class RingSettings(context: Context) {
     fun setAppColor(pkg: String, color: Int?) {
         prefs.edit().apply { if (color == null) remove("color_$pkg") else putInt("color_$pkg", color) }.apply()
     }
-    fun isAppEnabled(pkg: String): Boolean = prefs.getBoolean("app_enabled_$pkg", !isSensitivePackage(pkg))
+    var allAppsDefaultEnabled: Boolean
+        get() = prefs.getBoolean("all_apps_default_enabled", true)
+        set(value) { prefs.edit().putBoolean("all_apps_default_enabled", value).apply() }
+
+    fun isAppEnabled(pkg: String): Boolean =
+        prefs.getBoolean("app_enabled_$pkg", allAppsDefaultEnabled && !isSensitivePackage(pkg))
     fun setAppEnabled(pkg: String, enabled: Boolean) { prefs.edit().putBoolean("app_enabled_$pkg", enabled).apply() }
+
+    private fun appMotionKey(pkg: String) = "app_motion_style_$pkg"
+    private fun appVisualKey(pkg: String) = "app_visual_style_$pkg"
+    fun appMotionStyle(pkg: String): RingStyle? = prefs.getString(appMotionKey(pkg), null)
+        ?.let { runCatching { RingStyle.valueOf(it) }.getOrNull() }
+        ?.takeIf { it in setOf(RingStyle.SOLID, RingStyle.PULSE, RingStyle.SWEEP) }
+    fun setAppMotionStyle(pkg: String, style: RingStyle?) {
+        prefs.edit().apply { if (style == null) remove(appMotionKey(pkg)) else putString(appMotionKey(pkg), style.name) }.apply()
+    }
+    fun appVisualStyle(pkg: String): RingStyle? = prefs.getString(appVisualKey(pkg), null)
+        ?.let { runCatching { RingStyle.valueOf(it) }.getOrNull() }
+        ?.takeIf { it in RingStyle.visualStyles }
+    fun setAppVisualStyle(pkg: String, style: RingStyle?) {
+        prefs.edit().apply { if (style == null) remove(appVisualKey(pkg)) else putString(appVisualKey(pkg), style.name) }.apply()
+    }
+
+    private fun contactModeKey(pkg: String, sender: String, mode: String) =
+        "contact_${mode}_${pkg}_${encodedContactName(normalizeContact(sender))}"
+    private fun rememberContactName(pkg: String, sender: String) {
+        val displayName = sender.trim()
+        if (displayName.isBlank()) return
+        val names = prefs.getStringSet(contactNamesKey(pkg), emptySet()).orEmpty().toMutableSet()
+        if (names.none { normalizeContact(it) == normalizeContact(displayName) }) {
+            names.add(displayName)
+            prefs.edit().putStringSet(contactNamesKey(pkg), names).apply()
+        }
+    }
+    fun contactMotionStyle(pkg: String, sender: String): RingStyle? =
+        prefs.getString(contactModeKey(pkg, sender, "motion_style"), null)
+            ?.let { runCatching { RingStyle.valueOf(it) }.getOrNull() }
+            ?.takeIf { it in setOf(RingStyle.SOLID, RingStyle.PULSE, RingStyle.SWEEP) }
+    fun setContactMotionStyle(pkg: String, sender: String, style: RingStyle?) {
+        if (sender.isBlank()) return
+        val key = contactModeKey(pkg, sender, "motion_style")
+        prefs.edit().apply { if (style == null) remove(key) else putString(key, style.name) }.apply()
+        rememberContactName(pkg, sender)
+    }
+    fun contactVisualStyle(pkg: String, sender: String): RingStyle? =
+        prefs.getString(contactModeKey(pkg, sender, "visual_style"), null)
+            ?.let { runCatching { RingStyle.valueOf(it) }.getOrNull() }
+            ?.takeIf { it in RingStyle.visualStyles }
+    fun setContactVisualStyle(pkg: String, sender: String, style: RingStyle?) {
+        if (sender.isBlank()) return
+        val key = contactModeKey(pkg, sender, "visual_style")
+        prefs.edit().apply { if (style == null) remove(key) else putString(key, style.name) }.apply()
+        rememberContactName(pkg, sender)
+    }
+    fun resolveMotionStyle(pkg: String?, sender: String?): RingStyle =
+        sender?.takeIf { pkg != null && it.isNotBlank() }?.let { contactMotionStyle(pkg!!, it) }
+            ?: pkg?.let(::appMotionStyle) ?: motionStyle
+    fun resolveVisualStyle(pkg: String?, sender: String?): RingStyle =
+        sender?.takeIf { pkg != null && it.isNotBlank() }?.let { contactVisualStyle(pkg!!, it) }
+            ?: pkg?.let(::appVisualStyle) ?: visualStyle
 
     // Per-app appearance overrides are opt-in. When disabled, the app inherits
     // the corresponding global multi-color or nested-ring configuration.

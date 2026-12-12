@@ -6,6 +6,8 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
 import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import android.widget.Toast
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Canvas
@@ -177,6 +179,25 @@ private fun loadApps(ctx: Context): List<AppInfo> {
 @Composable
 fun MainScreen(settings: RingSettings) {
     val ctx = LocalContext.current
+    val exportBackupLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) runCatching {
+            ctx.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { it.write(settings.exportBackupJson()) }
+                ?: error("Unable to open backup file")
+            Toast.makeText(ctx, "Settings backup saved", Toast.LENGTH_LONG).show()
+        }.onFailure { Toast.makeText(ctx, "Backup failed: ${it.message}", Toast.LENGTH_LONG).show() }
+    }
+    val importBackupLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) runCatching {
+            val json = ctx.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                ?: error("Unable to read backup file")
+            check(settings.restoreBackupJson(json)) { "Invalid or unsupported NotchGlow backup" }
+            Toast.makeText(ctx, "Backup restored. Reopen the app to refresh all settings.", Toast.LENGTH_LONG).show()
+        }.onFailure { Toast.makeText(ctx, "Restore failed: ${it.message}", Toast.LENGTH_LONG).show() }
+    }
     var notifOk by remember { mutableStateOf(false) }
     var a11yOk by remember { mutableStateOf(false) }
     var a11yRunning by remember { mutableStateOf(false) }
@@ -202,6 +223,7 @@ fun MainScreen(settings: RingSettings) {
     var enabled by remember { mutableStateOf(settings.enabled) }
     var durationSec by remember { mutableStateOf(settings.durationMs / 1000f) }
     var keepUntilUnlock by remember { mutableStateOf(settings.keepUntilUnlock) }
+    var doubleTapReveal by remember { mutableStateOf(settings.doubleTapReveal) }
     var blinkWhileLocked by remember { mutableStateOf(settings.blinkWhileLocked) }
     var blinkCycleSeconds by remember { mutableIntStateOf(settings.blinkCycleSeconds) }
     var alwaysOnBrightnessPercent by remember { mutableIntStateOf(settings.alwaysOnBrightnessPercent) }
@@ -224,6 +246,8 @@ fun MainScreen(settings: RingSettings) {
     val notchListState = rememberLazyListState()
     var splitNotificationColors by remember { mutableStateOf(settings.splitNotificationColors) }
     var skipAlarmsAndCalls by remember { mutableStateOf(settings.skipAlarmsAndCalls) }
+    var allAppsDefaultEnabled by remember { mutableStateOf(settings.allAppsDefaultEnabled) }
+    var sensitiveWarningExpanded by remember { mutableStateOf(true) }
     var permissionsExpanded by remember { mutableStateOf(settings.permissionsExpanded) }
     var showServiceHelp by remember { mutableStateOf(false) }
     var autoAccessibilityRecovery by remember { mutableStateOf(settings.autoAccessibilityRecovery) }
@@ -319,20 +343,28 @@ fun MainScreen(settings: RingSettings) {
                                 .padding(12.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Text("Important: turn the ring OFF for Clock and Phone apps",
-                                color = Color(0xFFFFB300), fontWeight = FontWeight.Bold,
-                                style = MaterialTheme.typography.titleSmall)
-                            Text("NotchGlow uses a black overlay. For apps that ring or show a full-screen call UI, this can hide alarms or incoming calls. In the app list below, open Clock and Phone apps and switch off Show ring for this app.",
-                                style = MaterialTheme.typography.bodySmall, color = Color(0xFFFFE0B2))
-                            Text(if (sensitiveAppLabels.isEmpty()) "Alarm and call notifications are also skipped automatically."
-                                else "Already OFF by default: " + sensitiveAppLabels.joinToString(", ") + ". Alarm and call notifications are also skipped automatically.",
-                                style = MaterialTheme.typography.bodySmall, color = Color(0xFFFFE0B2))
-                            TextButton(onClick = {
-                                uiScope.launch {
-                                    val last = notchListState.layoutInfo.totalItemsCount - 1
-                                    if (last >= 0) notchListState.animateScrollToItem(last)
-                                }
-                            }) { Text("Go to app list", color = Color(0xFFFFB300)) }
+                            Row(
+                                Modifier.fillMaxWidth().clickable { sensitiveWarningExpanded = !sensitiveWarningExpanded },
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("Important: turn the ring OFF for Clock and Phone apps",
+                                    modifier = Modifier.weight(1f), color = Color(0xFFFFB300),
+                                    fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
+                                Text(if (sensitiveWarningExpanded) "▼" else "▶", color = Color(0xFFFFB300))
+                            }
+                            if (sensitiveWarningExpanded) {
+                                Text("NotchGlow uses a black overlay. For apps that ring or show a full-screen call UI, this can hide alarms or incoming calls. In the app list below, open Clock and Phone apps and switch off Show ring for this app.",
+                                    style = MaterialTheme.typography.bodySmall, color = Color(0xFFFFE0B2))
+                                Text(if (sensitiveAppLabels.isEmpty()) "Alarm and call notifications are also skipped automatically."
+                                    else "Already OFF by default: " + sensitiveAppLabels.joinToString(", ") + ". Alarm and call notifications are also skipped automatically.",
+                                    style = MaterialTheme.typography.bodySmall, color = Color(0xFFFFE0B2))
+                                TextButton(onClick = {
+                                    uiScope.launch {
+                                        val last = notchListState.layoutInfo.totalItemsCount - 1
+                                        if (last >= 0) notchListState.animateScrollToItem(last)
+                                    }
+                                }) { Text("Go to app list", color = Color(0xFFFFB300)) }
+                            }
                         }
                         Row(
                             Modifier.fillMaxWidth().clickable {
@@ -397,8 +429,7 @@ fun MainScreen(settings: RingSettings) {
                             "1. Allow restricted settings",
                             "Required on Android 13+ when NotchGlow is installed from an APK. Open App info, tap the three-dot menu in the top-right, choose Allow restricted settings, and confirm. Android hides this control in the App info menu; the app cannot enable it or reliably read its status itself. Do this before granting Notification access or Accessibility.",
                             "First step · Android 13+",
-                            "Open app info",
-                            warn = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                            "Open app info"
                         ) { Permissions.openAppDetails(ctx) }
                         PermissionRow(
                             "2. Notification access",
@@ -449,6 +480,15 @@ fun MainScreen(settings: RingSettings) {
                 ) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         SectionHeading("General")
+                        Text("Backup includes all preferences, app/contact customizations and saved Pixel Art designs.")
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(onClick = { exportBackupLauncher.launch("notchglow-settings-backup.json") }) {
+                                Text("Export backup")
+                            }
+                            TextButton(onClick = { importBackupLauncher.launch(arrayOf("application/json", "text/*")) }) {
+                                Text("Restore backup")
+                            }
+                        }
                         SwitchRow("Enable notification rings", enabled) {
                             enabled = it
                             settings.enabled = it
@@ -471,6 +511,12 @@ fun MainScreen(settings: RingSettings) {
                             keepUntilUnlock = it
                             settings.keepUntilUnlock = it
                         }
+                        SwitchRow("Double-tap to show the real screen", doubleTapReveal) {
+                            doubleTapReveal = it
+                            settings.doubleTapReveal = it
+                        }
+                        Text("While the ring is showing, double-tap the upper part of the screen to remove the black overlay and see the normal lock screen. The bottom part is left untouched for fingerprint and swipe-up gestures.",
+                            style = MaterialTheme.typography.bodySmall)
                         if (keepUntilUnlock) {
                             Text("This applies when the notification arrives while the screen is locked. If the phone is already unlocked, the normal display duration is used.", style = MaterialTheme.typography.bodySmall)
                             SwitchRow("Blink while waiting for unlock", blinkWhileLocked) {
@@ -649,6 +695,17 @@ fun MainScreen(settings: RingSettings) {
                 ) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         SectionHeading("Apps and contact assignments")
+                        SwitchRow("Default: enable ring for all apps", allAppsDefaultEnabled) {
+                            allAppsDefaultEnabled = it
+                            settings.allAppsDefaultEnabled = it
+                            rulesVersion++
+                        }
+                        Text(
+                            if (allAppsDefaultEnabled) "Apps without an individual setting are enabled by default. Phone and Clock remain OFF by default."
+                            else "Apps without an individual setting are OFF. Enable each app separately below. Phone and Clock remain OFF by default.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                         OutlinedTextField(
                             value = appSearchQuery,
                             onValueChange = { appSearchQuery = it },
@@ -688,6 +745,8 @@ fun MainScreen(settings: RingSettings) {
     dialogApp?.let { app ->
         var appOn by remember(app.pkg) { mutableStateOf(settings.isAppEnabled(app.pkg)) }
         var color by remember(app.pkg) { mutableStateOf(settings.appColor(app.pkg)) }
+        var appMotion by remember(app.pkg, rulesVersion) { mutableStateOf(settings.appMotionStyle(app.pkg)) }
+        var appVisual by remember(app.pkg, rulesVersion) { mutableStateOf(settings.appVisualStyle(app.pkg)) }
         var appMultiColorEnabled by remember(app.pkg, rulesVersion) { mutableStateOf(settings.isAppMultiColorEnabled(app.pkg)) }
         var appSegmentCount by remember(app.pkg, rulesVersion) { mutableIntStateOf(settings.appSegmentCount(app.pkg)) }
         var appBlendSegments by remember(app.pkg, rulesVersion) { mutableStateOf(settings.appBlendSegments(app.pkg)) }
@@ -700,6 +759,8 @@ fun MainScreen(settings: RingSettings) {
             text = {
                 var contactName by remember(app.pkg) { mutableStateOf("") }
                 var contactColor by remember(app.pkg) { mutableIntStateOf(android.graphics.Color.CYAN) }
+                var contactMotion by remember(app.pkg) { mutableStateOf<RingStyle?>(null) }
+                var contactVisual by remember(app.pkg) { mutableStateOf<RingStyle?>(null) }
                 val contactRules = remember(app.pkg, rulesVersion) {
                     settings.contactNames(app.pkg).map { it to settings.contactColor(app.pkg, it) }
                 }
@@ -710,6 +771,29 @@ fun MainScreen(settings: RingSettings) {
                     SwitchRow("Show ring for this app", appOn) { appOn = it; settings.setAppEnabled(app.pkg, it) }
                     Text("Default color for this app")
                     ColorPalette(color ?: 0) { color = it; settings.setAppColor(app.pkg, it) }
+
+                    Text("Motion mode for this app", style = MaterialTheme.typography.titleSmall)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        FilterChip(selected = appMotion == null, onClick = {
+                            appMotion = null; settings.setAppMotionStyle(app.pkg, null)
+                        }, label = { Text("Default") })
+                        listOf(RingStyle.SOLID, RingStyle.PULSE, RingStyle.SWEEP).forEach { option ->
+                            FilterChip(selected = appMotion == option, onClick = {
+                                appMotion = option; settings.setAppMotionStyle(app.pkg, option)
+                            }, label = { Text(option.name.lowercase().replaceFirstChar { it.uppercase() }) })
+                        }
+                    }
+                    Text("Visual mode for this app", style = MaterialTheme.typography.titleSmall)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        FilterChip(selected = appVisual == null, onClick = {
+                            appVisual = null; settings.setAppVisualStyle(app.pkg, null)
+                        }, label = { Text("Default") })
+                        RingStyle.visualStyles.forEach { option ->
+                            FilterChip(selected = appVisual == option, onClick = {
+                                appVisual = option; settings.setAppVisualStyle(app.pkg, option)
+                            }, label = { Text(option.name.lowercase().replace('_', ' ').replaceFirstChar { it.uppercase() }) })
+                        }
+                    }
 
                     SwitchRow("Use app-specific multi-color sections", appMultiColorEnabled) {
                         appMultiColorEnabled = it
@@ -778,17 +862,46 @@ fun MainScreen(settings: RingSettings) {
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
+                    Text("Motion mode for this contact", style = MaterialTheme.typography.titleSmall)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        FilterChip(selected = contactMotion == null, onClick = { contactMotion = null }, label = { Text("App/default") })
+                        listOf(RingStyle.SOLID, RingStyle.PULSE, RingStyle.SWEEP).forEach { option ->
+                            FilterChip(selected = contactMotion == option, onClick = { contactMotion = option },
+                                label = { Text(option.name.lowercase().replaceFirstChar { it.uppercase() }) })
+                        }
+                    }
+                    Text("Visual mode for this contact", style = MaterialTheme.typography.titleSmall)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        FilterChip(selected = contactVisual == null, onClick = { contactVisual = null }, label = { Text("App/default") })
+                        RingStyle.visualStyles.forEach { option ->
+                            FilterChip(selected = contactVisual == option, onClick = { contactVisual = option },
+                                label = { Text(option.name.lowercase().replace('_', ' ').replaceFirstChar { it.uppercase() }) })
+                        }
+                    }
                     ColorPalette(contactColor) { contactColor = it }
-                    Button(
-                        onClick = {
-                            if (contactName.isNotBlank()) {
-                                settings.setContactColor(app.pkg, contactName, contactColor)
-                                contactName = ""
-                                rulesVersion++
-                            }
-                        },
-                        enabled = contactName.isNotBlank()
-                    ) { Text("Save contact color") }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = {
+                                if (contactName.isNotBlank()) {
+                                    settings.setContactColor(app.pkg, contactName, contactColor)
+                                    contactName = ""
+                                    rulesVersion++
+                                }
+                            },
+                            enabled = contactName.isNotBlank()
+                        ) { Text("Save contact color") }
+                        TextButton(
+                            onClick = {
+                                if (contactName.isNotBlank()) {
+                                    settings.setContactMotionStyle(app.pkg, contactName, contactMotion)
+                                    settings.setContactVisualStyle(app.pkg, contactName, contactVisual)
+                                    contactName = ""
+                                    rulesVersion++
+                                }
+                            },
+                            enabled = contactName.isNotBlank()
+                        ) { Text("Save contact modes") }
+                    }
                     contactRules.forEach { (name, ruleColor) ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Box(Modifier.size(22.dp).clip(CircleShape).background(Color(ruleColor ?: android.graphics.Color.CYAN)))
