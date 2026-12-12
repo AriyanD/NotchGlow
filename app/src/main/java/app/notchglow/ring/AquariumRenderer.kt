@@ -27,7 +27,7 @@ internal class AquariumRenderer : ThemeRenderer() {
     private class Bubble(var angle: Float, var r: Float, val speed: Float, val size: Float, val wobble: Float)
     private class Tentacle(
         val angle: Float, val len: Float, val width: Float, val phase: Float,
-        val curveBias: Float, val stem: Int, val layer: Int, val cluster: Int
+        val curveBias: Float, val stem: Int, val layer: Int
     )
 
     private val rnd = Random(5L)
@@ -53,7 +53,7 @@ internal class AquariumRenderer : ThemeRenderer() {
                         c * 1.1f + j * 0.65f,
                         spread * 0.8f,
                         if (layer == 0) Color.rgb(214, 206, 190) else Color.rgb(234, 227, 210),
-                        layer, c
+                        layer
                     )
                 )
             }
@@ -177,12 +177,9 @@ internal class AquariumRenderer : ThemeRenderer() {
 
         val baseR = CAM - 1f
         val chosen = p.color or (0xFF shl 24)
-        val sectionColors = p.segmentColors.takeIf { p.segmentCount > 1 && it.size > 1 }.orEmpty()
+        val baseColor = if (p.custom) mixColor(chosen, Color.BLACK, 0.32f) else Color.rgb(158, 149, 132)
+        val tipColor = if (p.custom) mixColor(chosen, Color.WHITE, 0.36f) else Color.rgb(255, 253, 247)
         for (ten in tentacles) {
-            val sectionColor = sectionColors.getOrNull((ten.cluster * sectionColors.size / 8).coerceAtMost(sectionColors.lastIndex))
-            val tentacleColor = sectionColor ?: if (p.custom) chosen else null
-            val baseColor = tentacleColor?.let { mixColor(it, Color.BLACK, 0.32f) } ?: Color.rgb(158, 149, 132)
-            val tipColor = tentacleColor?.let { mixColor(it, Color.WHITE, 0.36f) } ?: Color.rgb(255, 253, 247)
             val sway = sin(t * 2.2f + ten.phase) * 0.22f + cos(t * 1.3f - ten.phase) * 0.1f
             val bx = cos(ten.angle) * baseR
             val by = sin(ten.angle) * baseR
@@ -201,7 +198,7 @@ internal class AquariumRenderer : ThemeRenderer() {
             paint.style = Paint.Style.STROKE
             paint.strokeCap = Paint.Cap.ROUND
             paint.strokeWidth = ten.width
-            paint.color = tentacleColor?.let { mixColor(it, Color.WHITE, 0.12f) } ?: ten.stem
+            paint.color = if (p.custom) mixColor(chosen, Color.WHITE, 0.12f) else ten.stem
             canvas.drawPath(tent, paint)
 
             // Cheap gradient: dark root and bright tip painted over the stem colour.

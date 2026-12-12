@@ -13,6 +13,7 @@ on:
       - New3
       - New4
       - new4
+      - new5
       - main
   workflow_dispatch:
 
