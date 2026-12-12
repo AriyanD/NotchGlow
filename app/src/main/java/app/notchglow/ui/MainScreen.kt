@@ -488,11 +488,11 @@ fun MainScreen(settings: RingSettings) {
                             Slider(
                                 alwaysOnBrightnessPercent.toFloat(),
                                 {
-                                    alwaysOnBrightnessPercent = it.roundToInt().coerceIn(1, 100)
+                                    alwaysOnBrightnessPercent = it.roundToInt().coerceIn(0, 100)
                                     settings.alwaysOnBrightnessPercent = alwaysOnBrightnessPercent
                                 },
-                                valueRange = 1f..100f,
-                                steps = 98
+                                valueRange = 0f..100f,
+                                steps = 99
                             )
                             Text("Controls the phone display brightness while the black screen is kept on until unlock. This is an AOD-like fallback, not hardware Always-On Display, and it can use more battery.", style = MaterialTheme.typography.bodySmall)
                         }
@@ -931,7 +931,7 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
                     Slider(pixelBrightness.toFloat(), {
                         pixelBrightness = it.roundToInt().coerceIn(1, 30)
                         settings.pixelArtAlwaysOnBrightnessPercent = pixelBrightness
-                    }, valueRange = 1f..100f, steps = 98)
+                    }, valueRange = 0f..100f, steps = 99)
                 }
                 SwitchRow("Blink Pixel Art independently", blinkPixel) {
                     blinkPixel = it
