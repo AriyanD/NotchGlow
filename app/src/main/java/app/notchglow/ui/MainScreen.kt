@@ -609,7 +609,7 @@ fun MainScreen(settings: RingSettings) {
                         when (visualStyle) {
                             RingStyle.GALAXY -> Text("Galaxy: Earth is blue and green by default. Pick an app color, a contact color or a default ring color (with \"Use notification app's accent color\" off) to recolor it. More rings add Mars, Jupiter and Saturn; a thicker ring moves the orbits further from the Sun.",
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            RingStyle.FIRE, RingStyle.HEARTS, RingStyle.VINES, RingStyle.JELLYFISH -> Text("Natural colors are used until you pick an app, contact or default ring color. Hearts: more rings add extra heart rings.",
+                            RingStyle.FIRE, RingStyle.HEARTS, RingStyle.VINES, RingStyle.JELLYFISH, RingStyle.LIGHTNING, RingStyle.SPIDER_WEB -> Text("Natural colors are used until you pick an app, contact or default ring color. Hearts: more rings add extra heart rings.",
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             in RingStyle.fixedPaletteStyles -> Text("Fixed colors; the ring color setting does not apply to this theme.",
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

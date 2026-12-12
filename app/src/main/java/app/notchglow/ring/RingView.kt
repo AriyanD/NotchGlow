@@ -297,6 +297,8 @@ class RingView(context: Context) : View(context) {
             RingStyle.VINES -> VinesRenderer()
             RingStyle.BLACK_HOLE -> BlackHoleRenderer()
             RingStyle.JELLYFISH -> JellyfishRenderer()
+            RingStyle.LIGHTNING -> LightningRenderer()
+            RingStyle.SPIDER_WEB -> SpiderWebRenderer()
             else -> PoopRenderer()
         }
         themeStyle = style
