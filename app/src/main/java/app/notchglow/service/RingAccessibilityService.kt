@@ -80,8 +80,30 @@ class RingAccessibilityService : AccessibilityService() {
         // removed it). Put it back to sleep instead of flashing the normal lock screen.
         val sleepAgain = (persistentUntilUnlock || pixelArtPersistentUntilUnlock) &&
             !userWakePending && keyguardLocked && interactive
+        if (sleepAgain) {
+            // Put the panel to sleep FIRST and keep the dim black overlay up until it is really
+            // off. Removing the overlay first would drop the 5% brightness override and show the
+            // normal lock screen at full brightness until the sleep request takes effect.
+            val requested = runCatching { performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN) }.getOrDefault(false)
+            if (requested) {
+                sleepingAfterClear = true
+                ringView?.let {
+                    it.showRingEffect = false
+                    it.pixelArtEnabled = false
+                    it.invalidate()
+                }
+                handler.removeCallbacks(sleepFallbackRunnable)
+                handler.postDelayed(sleepFallbackRunnable, SLEEP_FALLBACK_MS)
+                return@Runnable
+            }
+        }
         hideRing()
-        if (sleepAgain) runCatching { performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN) }
+    }
+    // The screen is being put to sleep after the ring was cleared; drop the overlay once it is off.
+    @Volatile private var sleepingAfterClear = false
+    private val sleepFallbackRunnable = Runnable {
+        // Sleep request did not take effect in time: stop holding a black screen.
+        if (sleepingAfterClear) hideRing()
     }
     private val hidePixelArtRunnable = Runnable { finishPixelArtDisplay() }
     private val screenOffReceiver = object : BroadcastReceiver() {
@@ -91,7 +113,7 @@ class RingAccessibilityService : AccessibilityService() {
                     // A persistent notification remains queued across screen-off;
                     // the next user-driven screen-on will reveal the real keyguard.
                     userWakePending = false
-                    if (!persistentUntilUnlock && !pixelArtPersistentUntilUnlock) hideRing()
+                    if (sleepingAfterClear || (!persistentUntilUnlock && !pixelArtPersistentUntilUnlock)) hideRing()
                 }
                 Intent.ACTION_SCREEN_ON -> {
                     val ownWake = ignoreNextScreenOn && SystemClock.elapsedRealtime() <= ignoreScreenOnUntil
@@ -608,6 +630,8 @@ class RingAccessibilityService : AccessibilityService() {
     }
 
     private fun removeOverlay(clearBlackSession: Boolean) {
+        handler.removeCallbacks(sleepFallbackRunnable)
+        sleepingAfterClear = false
         handler.removeCallbacks(blackBackingTimeout)
         handler.removeCallbacks(hideRunnable)
         handler.removeCallbacks(hidePixelArtRunnable)
@@ -674,6 +698,7 @@ class RingAccessibilityService : AccessibilityService() {
         }
 
         private const val RING_CLEAR_DEBOUNCE_MS = 600L
+        private const val SLEEP_FALLBACK_MS = 2_000L
 
         /** An incoming call/alarm needs the real lock screen: drop queued and visible rings. */
         fun yieldToCall() {
