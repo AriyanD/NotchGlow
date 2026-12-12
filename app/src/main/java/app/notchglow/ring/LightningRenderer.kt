@@ -41,8 +41,10 @@ internal class LightningRenderer : ThemeRenderer() {
     private var hs = 0f
     private var ss = 1f
     private var key = Int.MIN_VALUE
+    private var arcColors: List<Int> = emptyList()
 
     private fun argb(r: Int, g: Int, b: Int, a: Float): Int = withAlphaF(tintColor(Color.rgb(r, g, b), hs, ss), a)
+    private fun rgbLightning(r: Int, g: Int, b: Int): Int = tintColor(Color.rgb(r, g, b), hs, ss)
 
     private fun applyPalette(p: ThemeParams) {
         val k = if (p.custom) (p.color or (0xFF shl 24)) else 0
@@ -68,6 +70,7 @@ internal class LightningRenderer : ThemeRenderer() {
 
     override fun render(canvas: Canvas, p: ThemeParams) {
         applyPalette(p)
+        arcColors = p.segmentColors
         drawPlasma(canvas)
         drawBolts(canvas)
         drawCutout(canvas)
@@ -94,12 +97,14 @@ internal class LightningRenderer : ThemeRenderer() {
             }
             val cyan = arc % 2 == 0
             val width = if (arc == 0) 2.2f else 1.4f
-            // Soft glow pass, then the bright core.
+            val selected = arcColors.getOrNull(arc % arcColors.size.coerceAtLeast(1))
+            val coreColor = selected ?: if (cyan) rgbLightning(56, 189, 248) else rgbLightning(168, 85, 247)
+            val glowColor = mixColor(coreColor, Color.WHITE, 0.34f)
             addPaint.strokeWidth = width * 3.4f
-            addPaint.color = if (cyan) argb(56, 189, 248, 0.22f) else argb(168, 85, 247, 0.22f)
+            addPaint.color = withAlphaF(glowColor, 0.22f)
             canvas.drawPath(path, addPaint)
             addPaint.strokeWidth = width
-            addPaint.color = if (cyan) argb(150, 235, 255, 0.85f) else argb(185, 120, 255, 0.65f)
+            addPaint.color = withAlphaF(coreColor, if (cyan) 0.85f else 0.65f)
             canvas.drawPath(path, addPaint)
         }
     }
@@ -128,7 +133,7 @@ internal class LightningRenderer : ThemeRenderer() {
         }
         addPaint.style = Paint.Style.STROKE
         addPaint.strokeCap = Paint.Cap.ROUND
-        for (b in bolts) {
+        for ((boltIndex, b) in bolts.withIndex()) {
             if (!b.active) continue
             b.life += dt
             if (b.life >= b.maxLife) { b.active = false; continue }
@@ -136,11 +141,13 @@ internal class LightningRenderer : ThemeRenderer() {
             path.rewind()
             path.moveTo(b.pts[0], b.pts[1])
             for (i in 1..SEGS) path.lineTo(b.pts[2 * i], b.pts[2 * i + 1])
+            val selected = arcColors.getOrNull(boltIndex % arcColors.size.coerceAtLeast(1))
+            val boltColor = selected ?: rgbLightning(180, 240, 255)
             addPaint.strokeWidth = (2f * alpha + 0.6f) * 3.2f
-            addPaint.color = argb(96, 165, 250, alpha * 0.25f)
+            addPaint.color = withAlphaF(mixColor(boltColor, Color.WHITE, 0.3f), alpha * 0.25f)
             canvas.drawPath(path, addPaint)
             addPaint.strokeWidth = 2f * alpha + 0.6f
-            addPaint.color = argb(180, 240, 255, alpha)
+            addPaint.color = withAlphaF(boltColor, alpha)
             canvas.drawPath(path, addPaint)
         }
         addPaint.strokeCap = Paint.Cap.BUTT

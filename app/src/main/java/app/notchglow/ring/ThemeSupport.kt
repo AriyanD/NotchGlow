@@ -29,6 +29,10 @@ internal class ThemeParams(
     /** Nested "Number of rings" setting (1..4). */
     val ringCount: Int,
     val ringColors: List<Int>,
+    /** Colors selected for individual visual sections (used by animated themes). */
+    val segmentColors: List<Int>,
+    val segmentCount: Int,
+    val blendSegments: Boolean,
     /** Ring-thickness setting turned into a distance multiplier (1.0 at the default 3 dp). */
     val spread: Float
 )

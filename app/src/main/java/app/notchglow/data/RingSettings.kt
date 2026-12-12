@@ -388,7 +388,7 @@ class RingSettings(context: Context) {
         set(v) { prefs.edit().putFloat("manual_radius_dp", v).apply() }
 
     var showAppIcon: Boolean
-        get() = prefs.getBoolean("show_app_icon", true)
+        get() = prefs.getBoolean("show_app_icon", false)
         set(v) { prefs.edit().putBoolean("show_app_icon", v).apply() }
     var segmentCount: Int
         get() = prefs.getInt("segment_count", 1).coerceIn(1, 8)

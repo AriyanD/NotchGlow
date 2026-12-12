@@ -47,12 +47,14 @@ internal class SpiderWebRenderer : ThemeRenderer() {
     private val path = Path()
     private val rect = RectF()
     private var silk = Color.rgb(220, 230, 245)
+    private var sectorColors: List<Int> = emptyList()
 
     override fun extent(p: ThemeParams): Float = 180f
 
     override fun render(canvas: Canvas, p: ThemeParams) {
         // Keep custom colors light enough to read as silk on a dark screen.
         silk = if (p.custom) mixColor(p.color or (0xFF shl 24), Color.WHITE, 0.2f) else Color.rgb(220, 230, 245)
+        sectorColors = p.segmentColors
         updateCycle()
         drawWeb(canvas)
         drawThreadAndRipple(canvas)
@@ -202,22 +204,22 @@ internal class SpiderWebRenderer : ThemeRenderer() {
         paint.strokeCap = Paint.Cap.BUTT
 
         // Radial spokes.
-        path.rewind()
         for (i in 0 until SPOKES) {
             val a = i.toFloat() / SPOKES * TAU
             val outer = 108f + (i % 2) * 12f
+            path.rewind()
             path.moveTo(cos(a) * DESIGN_CAM_R, sin(a) * DESIGN_CAM_R)
             path.lineTo(cos(a) * outer, sin(a) * outer)
+            val color = sectorColors.getOrNull(i % sectorColors.size.coerceAtLeast(1)) ?: silk
+            paint.strokeWidth = 1.6f
+            paint.color = withAlphaF(color, 0.58f)
+            canvas.drawPath(path, paint)
         }
-        paint.strokeWidth = 1.6f
-        paint.color = withAlphaF(silk, 0.42f)
-        canvas.drawPath(path, paint)
 
         // Scalloped rings that shiver near the trapped fly.
         val radii = floatArrayOf(52f, 68f, 86f, 104f)
         for (ringIdx in radii.indices) {
             val r = radii[ringIdx]
-            path.rewind()
             for (i in 0 until SPOKES) {
                 val a0 = i.toFloat() / SPOKES * TAU
                 val a1 = (i + 1f) / SPOKES * TAU
@@ -227,12 +229,14 @@ internal class SpiderWebRenderer : ThemeRenderer() {
                 val dist = hypot(midX - trapX, midY - trapY)
                 val localShake = webShake * max(0f, 1f - dist / 65f)
                 val sag = r - 6f + sin(t * 1.6f + i + ringIdx) * 1.0f + localShake
+                path.rewind()
                 path.moveTo(cos(a0) * r, sin(a0) * r)
                 path.quadTo(cos(aMid) * sag, sin(aMid) * sag, cos(a1) * r, sin(a1) * r)
+                val color = sectorColors.getOrNull(i % sectorColors.size.coerceAtLeast(1)) ?: silk
+                paint.strokeWidth = 1.45f
+                paint.color = withAlphaF(color, 0.30f + ringIdx * 0.045f)
+                canvas.drawPath(path, paint)
             }
-            paint.strokeWidth = 1.45f
-            paint.color = withAlphaF(silk, 0.30f + ringIdx * 0.045f)
-            canvas.drawPath(path, paint)
         }
     }
 

@@ -19,7 +19,8 @@ import kotlin.math.sin
  * lens rim, two clownfish swimming laps (they periodically roll onto their side) and bubbles
  * drifting outwards.
  *
- * Fixed palette: the ring color setting does not apply. The SVG turbulence filter of the original
+ * Fish and water retain their natural palette; the sea-anemone tentacles can be recolored with
+ * the selected app, contact or default ring color. The SVG turbulence filter of the original
  * artwork is not available on Android, so the water edge is animated with extra sine waves instead.
  */
 internal class AquariumRenderer : ThemeRenderer() {
@@ -92,7 +93,7 @@ internal class AquariumRenderer : ThemeRenderer() {
 
     override fun render(canvas: Canvas, p: ThemeParams) {
         drawWater(canvas)
-        drawAnemones(canvas)
+        drawAnemones(canvas, p)
         drawFish(canvas, 0f, 2.5f, 0.82f, 1.95f, 0f)
         drawFish(canvas, -0.68f, -4.0f, 0.82f, 1.55f, 3.8f)
         drawBubbles(canvas)
@@ -169,14 +170,15 @@ internal class AquariumRenderer : ThemeRenderer() {
 
     // ------------------------------------------------------------- anemones
 
-    private fun drawAnemones(canvas: Canvas) {
+    private fun drawAnemones(canvas: Canvas, p: ThemeParams) {
         paint.fillShader(collar)
         canvas.drawCircle(0f, 0f, CAM + 18f, paint)
         paint.shader = null
 
         val baseR = CAM - 1f
-        val baseColor = Color.rgb(158, 149, 132)
-        val tipColor = Color.rgb(255, 253, 247)
+        val chosen = p.color or (0xFF shl 24)
+        val baseColor = if (p.custom) mixColor(chosen, Color.BLACK, 0.32f) else Color.rgb(158, 149, 132)
+        val tipColor = if (p.custom) mixColor(chosen, Color.WHITE, 0.36f) else Color.rgb(255, 253, 247)
         for (ten in tentacles) {
             val sway = sin(t * 2.2f + ten.phase) * 0.22f + cos(t * 1.3f - ten.phase) * 0.1f
             val bx = cos(ten.angle) * baseR
@@ -196,7 +198,7 @@ internal class AquariumRenderer : ThemeRenderer() {
             paint.style = Paint.Style.STROKE
             paint.strokeCap = Paint.Cap.ROUND
             paint.strokeWidth = ten.width
-            paint.color = ten.stem
+            paint.color = if (p.custom) mixColor(chosen, Color.WHITE, 0.12f) else ten.stem
             canvas.drawPath(tent, paint)
 
             // Cheap gradient: dark root and bright tip painted over the stem colour.

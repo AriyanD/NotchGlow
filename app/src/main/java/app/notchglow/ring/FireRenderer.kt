@@ -4,6 +4,8 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffColorFilter
 import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
@@ -27,6 +29,7 @@ internal class FireRenderer : ThemeRenderer() {
     private val flames = Array(120) { Flame() }
     private val sparks = Array(34) { Spark() }
     private var primed = false
+    private var flameColors: List<Int> = emptyList()
 
     private val addPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { xfermode = ADD_MODE; isFilterBitmap = true }
     private val blackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.BLACK }
@@ -148,6 +151,7 @@ internal class FireRenderer : ThemeRenderer() {
 
     override fun render(canvas: Canvas, p: ThemeParams) {
         buildPalette(p)
+        flameColors = p.segmentColors
         if (!primed) {
             flames.forEach { spawnFlame(it, true) }
             sparks.forEach { spawnSpark(it, true) }
@@ -170,7 +174,10 @@ internal class FireRenderer : ThemeRenderer() {
             canvas.save()
             canvas.rotate(a * 180f / Math.PI.toFloat())
             dst.set(DESIGN_CAM_R - 2f, -width * 0.6f, reach, width * 0.6f)
+            val color = flameColors.getOrNull(i % flameColors.size.coerceAtLeast(1))
+            addPaint.colorFilter = color?.let { PorterDuffColorFilter(it, PorterDuff.Mode.SRC_IN) }
             canvas.drawBitmap(ray, null, dst, addPaint)
+            addPaint.colorFilter = null
             canvas.restore()
         }
     }
@@ -189,7 +196,10 @@ internal class FireRenderer : ThemeRenderer() {
             val y = sin(f.angle) * f.r
             addPaint.alpha = (stageAlpha(prog) * 255f * 1.9f).toInt().coerceIn(0, 255)
             dst.set(x - radius, y - radius, x + radius, y + radius)
+            val color = flameColors.getOrNull((f.angle / TAU * flameColors.size).toInt().mod(flameColors.size.coerceAtLeast(1)))
+            addPaint.colorFilter = color?.let { PorterDuffColorFilter(it, PorterDuff.Mode.SRC_IN) }
             canvas.drawBitmap(sprite, null, dst, addPaint)
+            addPaint.colorFilter = null
         }
         addPaint.alpha = 255
         for (s in sparks) {
@@ -201,7 +211,9 @@ internal class FireRenderer : ThemeRenderer() {
             val x = cos(s.angle) * s.r
             val y = sin(s.angle) * s.r
             addPaint.style = Paint.Style.FILL
-            addPaint.color = argb(255, (220 - prog * 140).toInt(), 60, (1f - prog) * 0.85f)
+            val color = flameColors.getOrNull((s.angle / TAU * flameColors.size).toInt().mod(flameColors.size.coerceAtLeast(1)))
+            addPaint.color = color?.let { withAlphaF(it, (1f - prog) * 0.85f) }
+                ?: argb(255, (220 - prog * 140).toInt(), 60, (1f - prog) * 0.85f)
             canvas.drawCircle(x, y, s.size * (1f - prog * 0.4f), addPaint)
         }
         addPaint.color = Color.WHITE

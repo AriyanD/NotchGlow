@@ -336,7 +336,9 @@ class RingView(context: Context) : View(context) {
         val spread = (0.6f + 0.4f * (thicknessPx / density) / 3f).coerceIn(0.7f, 2.0f)
         val params = ThemeParams(
             cx, cy, unit, ringColor, customColor,
-            nestedColors.size.coerceIn(1, 4), nestedColors, spread
+            nestedColors.size.coerceIn(1, 4), nestedColors,
+            if (segmentCount > 1) segmentColors.take(segmentCount) else emptyList(),
+            segmentCount.coerceIn(1, 8), blendSegments, spread
         )
         val renderer = rendererFor(visualStyle)
         val reach = renderer.extent(params) * unit

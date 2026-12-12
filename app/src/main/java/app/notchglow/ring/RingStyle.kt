@@ -14,9 +14,9 @@ enum class RingStyle {
         /** Styles offered (and accepted from saved preferences) as the "visual effect". */
         val visualStyles: List<RingStyle> =
             listOf(
-                LED, NEON, SOFT, TUNGSTEN, ELECTRIC, CRYSTAL, FROSTED, LIQUID,
+                LED, NEON, SOFT, TUNGSTEN, FROSTED,
                 GALAXY, FIRE, HEARTS, POOP, AQUARIUM, VINES, BLACK_HOLE, JELLYFISH,
-                LIGHTNING, SPIDER_WEB
+                LIGHTNING, SPIDER_WEB, ELECTRIC, CRYSTAL, LIQUID
             )
 
         /** Themes that draw their own artwork and manage their own palette and motion. */
@@ -24,6 +24,6 @@ enum class RingStyle {
             setOf(GALAXY, FIRE, HEARTS, POOP, AQUARIUM, VINES, BLACK_HOLE, JELLYFISH, LIGHTNING, SPIDER_WEB)
 
         /** Themes with a fixed palette: the ring color setting does not apply to them. */
-        val fixedPaletteStyles: Set<RingStyle> = setOf(POOP, AQUARIUM, BLACK_HOLE)
+        val fixedPaletteStyles: Set<RingStyle> = setOf(POOP, BLACK_HOLE)
     }
 }

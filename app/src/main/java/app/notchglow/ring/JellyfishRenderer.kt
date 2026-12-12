@@ -79,6 +79,7 @@ internal class JellyfishRenderer : ThemeRenderer() {
     private var hs = 0f
     private var ss = 1f
     private var key = Int.MIN_VALUE
+    private var tentacleColors: List<Int> = emptyList()
 
     private fun argb(r: Int, g: Int, b: Int, a: Float): Int = withAlphaF(tintColor(Color.rgb(r, g, b), hs, ss), a)
     private fun rgbT(r: Int, g: Int, b: Int): Int = tintColor(Color.rgb(r, g, b), hs, ss)
@@ -108,6 +109,7 @@ internal class JellyfishRenderer : ThemeRenderer() {
 
     override fun render(canvas: Canvas, p: ThemeParams) {
         applyPalette(p)
+        tentacleColors = p.segmentColors
         drawSea(canvas)
         drawJellyfish(canvas)
     }
@@ -174,11 +176,14 @@ internal class JellyfishRenderer : ThemeRenderer() {
             val alpha = if (oral) 0.55f else 0.42f
             val cyan = k % 2 == 0
             val width = if (oral) 3.8f else 2.0f
+            val selected = tentacleColors.getOrNull(k % tentacleColors.size.coerceAtLeast(1))
+            val coreColor = selected ?: if (cyan) rgbT(56, 189, 248) else rgbT(192, 132, 252)
+            val glowColor = mixColor(coreColor, Color.WHITE, 0.28f)
             addPaint.strokeWidth = width * 2.6f
-            addPaint.color = if (cyan) argb(34, 211, 238, alpha * 0.3f) else argb(168, 85, 247, alpha * 0.3f)
+            addPaint.color = withAlphaF(glowColor, alpha * 0.3f)
             canvas.drawPath(tentacle, addPaint)
             addPaint.strokeWidth = width
-            addPaint.color = if (cyan) argb(56, 189, 248, alpha) else argb(192, 132, 252, alpha)
+            addPaint.color = withAlphaF(coreColor, alpha)
             canvas.drawPath(tentacle, addPaint)
         }
         addPaint.strokeCap = Paint.Cap.BUTT
