@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.Color
 import android.graphics.PixelFormat
+import android.media.AudioManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -132,6 +133,15 @@ class RingAccessibilityService : AccessibilityService() {
     }
 
     private fun handleEvent(event: AccessibilityEvent?) {
+        // The real incoming-call or alarm screen must never sit under our black overlay, whatever
+        // notification (or none) announced it, and whether or not Do Not Disturb is on.
+        if (event != null && event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && isCallOrAlarmUi(event) &&
+            RingSettings(this).skipAlarmsAndCalls
+        ) {
+            callUiSeenAt = SystemClock.elapsedRealtime()
+            if (ringView != null && !previewActive) handler.post { hideRing() }
+            return
+        }
         if ((!persistentUntilUnlock && !pixelArtPersistentUntilUnlock && !keepBlackUntilScreenOff) || event == null) return
 
         // Keep biometric UI usable on devices that need a black OLED backing layer.
@@ -146,6 +156,26 @@ class RingAccessibilityService : AccessibilityService() {
         }
     }
     override fun onInterrupt() = Unit
+
+    @Volatile private var callUiSeenAt = 0L
+
+    private fun isCallOrAlarmUi(event: AccessibilityEvent): Boolean {
+        val pkg = event.packageName?.toString() ?: return false
+        val cls = event.className?.toString()?.lowercase().orEmpty()
+        val callOrClockApp = pkg in CALL_AND_CLOCK_PACKAGES || pkg == defaultDialerPackage()
+        return callOrClockApp && (cls.contains("call") || cls.contains("alarm") || cls.contains("alert") ||
+            cls.contains("ring") || cls.contains("answer"))
+    }
+
+    private fun defaultDialerPackage(): String? =
+        runCatching { (getSystemService(TELECOM_SERVICE) as android.telecom.TelecomManager).defaultDialerPackage }.getOrNull()
+
+    /** True while the phone is ringing or in a call (works without any extra permission). */
+    private fun phoneIsRingingOrInCall(): Boolean {
+        val mode = runCatching { (getSystemService(AUDIO_SERVICE) as AudioManager).mode }.getOrDefault(AudioManager.MODE_NORMAL)
+        return mode == AudioManager.MODE_RINGTONE || mode == AudioManager.MODE_IN_CALL ||
+            mode == AudioManager.MODE_IN_COMMUNICATION
+    }
 
     override fun onDestroy() {
         if (screenOffReceiverRegistered) {
@@ -335,6 +365,12 @@ class RingAccessibilityService : AccessibilityService() {
 
             // Re-check at display time so queued notifications never appear after unlock.
             if (!preview && !keyguardLocked) return@postGuarded
+
+            // A call or alarm owns the screen. Checked again here because Do Not Disturb or sleep
+            // mode can hide the call from the notification classifier.
+            if (!preview && settings.skipAlarmsAndCalls &&
+                (phoneIsRingingOrInCall() || now - callUiSeenAt <= CALL_UI_TRUST_MS)
+            ) return@postGuarded
 
             // The light is only for a dark, sleeping display. When the user is already
             // looking at the lock screen (screen on, locked) the notification is left to
@@ -602,6 +638,14 @@ class RingAccessibilityService : AccessibilityService() {
         private const val SCREEN_ON_IGNORE_MS = 6_000L
         private const val SCREEN_ON_IGNORE_SHORT_MS = 2_000L
         private const val REVEAL_AREA_FRACTION = 0.7f
+        private const val CALL_UI_TRUST_MS = 5_000L
+        private val CALL_AND_CLOCK_PACKAGES = setOf(
+            "com.android.incallui", "com.android.server.telecom", "com.android.phone",
+            "com.android.dialer", "com.google.android.dialer",
+            "com.samsung.android.incallui", "com.samsung.android.dialer",
+            "com.android.deskclock", "com.google.android.deskclock", "com.sec.android.app.clockpackage",
+            "com.oneplus.deskclock", "com.coloros.alarmclock", "com.huawei.deskclock"
+        )
         @Volatile var instance: RingAccessibilityService? = null
         @Volatile private var pending: RingRequest? = null
 

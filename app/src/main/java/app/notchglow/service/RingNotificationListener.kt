@@ -5,6 +5,7 @@ import android.app.Person
 import android.app.KeyguardManager
 import android.content.ComponentName
 import android.os.Bundle
+import android.telecom.TelecomManager
 import android.os.PowerManager
 import android.util.Log
 import android.service.notification.NotificationListenerService
@@ -75,7 +76,7 @@ class RingNotificationListener : NotificationListenerService() {
         // real lock screen so it can be answered: remove any ring/black overlay already showing
         // and stay out of the way until that notification is gone. This runs before the
         // per-app switches on purpose, so it also protects apps whose ring stays enabled.
-        if (settings.skipAlarmsAndCalls && isCallOrAlarm(notification)) {
+        if (settings.skipAlarmsAndCalls && isCallOrAlarm(notification, pkg)) {
             activeCallKeys.add(sbn.key)
             RingAccessibilityService.yieldToCall()
             return
@@ -120,14 +121,23 @@ class RingNotificationListener : NotificationListenerService() {
     }
 
     /**
-     * Ringing call or alarm: Android category CALL/ALARM, or a full-screen-intent notification
-     * that is ongoing or insistent (how many VoIP apps present an incoming call).
+     * Ringing call or alarm: Android category CALL/ALARM, any notification carrying a
+     * full-screen intent (how phone apps and VoIP apps present an incoming call or alarm), or a
+     * notification from the dialer / in-call / clock apps.
+     *
+     * Do Not Disturb, sleep and bedtime modes silence a call or alarm, and the system then drops
+     * the ongoing/insistent flags this check used to rely on. The full-screen intent is kept, so
+     * it is what identifies the notification in that case.
      */
-    private fun isCallOrAlarm(n: Notification): Boolean {
+    private fun isCallOrAlarm(n: Notification, pkg: String): Boolean {
         if (n.category == Notification.CATEGORY_CALL || n.category == Notification.CATEGORY_ALARM) return true
-        val ringing = n.flags and (Notification.FLAG_ONGOING_EVENT or Notification.FLAG_INSISTENT) != 0
-        return n.fullScreenIntent != null && ringing
+        if (n.fullScreenIntent != null) return true
+        val fromCallOrClockApp = pkg in CALL_AND_CLOCK_PACKAGES || pkg == defaultDialerPackage()
+        return fromCallOrClockApp && n.category != CATEGORY_MISSED_CALL && n.category != Notification.CATEGORY_MESSAGE
     }
+
+    private fun defaultDialerPackage(): String? =
+        runCatching { (getSystemService(TELECOM_SERVICE) as TelecomManager).defaultDialerPackage }.getOrNull()
 
     private fun isDuplicate(sbn: StatusBarNotification, sender: String?): Boolean {
         // Notification apps often update one persistent notification key for
@@ -164,6 +174,14 @@ class RingNotificationListener : NotificationListenerService() {
     }
     companion object {
         private const val TAG = "NotchGlow"
+        private const val CATEGORY_MISSED_CALL = "missed_call"
+        private val CALL_AND_CLOCK_PACKAGES = setOf(
+            "com.android.incallui", "com.android.server.telecom", "com.android.phone",
+            "com.android.dialer", "com.google.android.dialer",
+            "com.samsung.android.incallui", "com.samsung.android.dialer",
+            "com.android.deskclock", "com.google.android.deskclock", "com.sec.android.app.clockpackage",
+            "com.oneplus.deskclock", "com.coloros.alarmclock", "com.huawei.deskclock"
+        )
         @Volatile var connected = false
     }
 }
