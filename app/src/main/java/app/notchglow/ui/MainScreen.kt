@@ -402,10 +402,10 @@ fun MainScreen(settings: RingSettings) {
                             }
                             if (sensitiveWarningExpanded) {
                                 Text("NotchGlow uses a black overlay. For apps that ring or show a full-screen call UI, this can hide alarms or incoming calls. In the app list below, open Clock and Phone apps and switch off Show ring for this app.",
-                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    style = MaterialTheme.typography.bodySmall, color = Color(0xFFFFB300))
                                 Text(if (sensitiveAppLabels.isEmpty()) "Alarm and call notifications are also skipped automatically."
                                     else "Already OFF by default: " + sensitiveAppLabels.joinToString(", ") + ". Alarm and call notifications are also skipped automatically.",
-                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    style = MaterialTheme.typography.bodySmall, color = Color(0xFFFFB300))
                                 TextButton(onClick = {
                                     uiScope.launch {
                                         val last = notchListState.layoutInfo.totalItemsCount - 1
@@ -515,7 +515,7 @@ fun MainScreen(settings: RingSettings) {
                         .background(Brush.verticalGradient(listOf(Color(0xFF2A2E30), Color(0xFF1D2123)))),
                     colors = CardDefaults.cardColors(containerColor = Color.Transparent)
                 ) {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         SectionHeading("General")
                         SwitchRow("Enable notification rings", enabled) {
                             enabled = it
@@ -636,7 +636,7 @@ fun MainScreen(settings: RingSettings) {
                         }
                         when (visualStyle) {
                             RingStyle.GALAXY -> Text("Galaxy: Earth is blue and green by default. Pick an app color, a contact color or a default ring color (with \"Use notification app's accent color\" off) to recolor it. More rings add Mars, Jupiter and Saturn; a thicker ring moves the orbits further from the Sun.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            RingStyle.ELECTRIC -> Text("Electric: a bright animated plasma halo with branching arcs and lightning bolts. When multi-color sections are enabled, each arc and bolt uses its own selected color.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            RingStyle.ELECTRIC -> Text("Electric: a bright animated plasma halo with branching arcs and jagged lightning bolts that crackle around the camera.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             RingStyle.CRYSTAL -> Text("Crystal: a cluster of faceted quartz-like crystals grows around the camera. Multi-color sections tint crystals by their angle, while the sweep motion adds moving highlights.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             RingStyle.LIQUID -> Text("Liquid: a flowing, fluid ring with a shifting contour and a smooth color gradient. Add section colors to create a blended multi-color flow.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             RingStyle.FROSTED -> Text("Frosted: translucent frosted-glass rings with soft highlights and a flowing color sheen. Multiple nested rings can be styled independently.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
