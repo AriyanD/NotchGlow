@@ -1,6 +1,7 @@
 package app.notchglow.ui
 
 import android.content.Context
+import android.os.Build
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
@@ -72,6 +73,7 @@ import androidx.compose.foundation.border
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -451,11 +453,11 @@ fun MainScreen(settings: RingSettings) {
                             Slider(
                                 alwaysOnBrightnessPercent.toFloat(),
                                 {
-                                    alwaysOnBrightnessPercent = it.roundToInt().coerceIn(1, 30)
+                                    alwaysOnBrightnessPercent = it.roundToInt().coerceIn(1, 100)
                                     settings.alwaysOnBrightnessPercent = alwaysOnBrightnessPercent
                                 },
-                                valueRange = 1f..30f,
-                                steps = 28
+                                valueRange = 1f..100f,
+                                steps = 98
                             )
                             Text("Controls the phone display brightness while the black screen is kept on until unlock. This is an AOD-like fallback, not hardware Always-On Display, and it can use more battery.", style = MaterialTheme.typography.bodySmall)
                         }
@@ -504,7 +506,17 @@ fun MainScreen(settings: RingSettings) {
                         Text("Visual effects", style = MaterialTheme.typography.titleSmall)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             RingStyle.visualStyles.forEach { option ->
-                                FilterChip(selected = visualStyle == option, onClick = { visualStyle = option; settings.visualStyle = option },
+                                FilterChip(selected = visualStyle == option, onClick = {
+                                    visualStyle = option
+                                    settings.visualStyle = option
+                                    if (option == RingStyle.FROSTED || option == RingStyle.LIQUID) {
+                                        if (nestedCount > 1) {
+                                            nestedCount = 1
+                                            settings.nestedRingCount = 1
+                                            Toast.makeText(ctx, "This visual effect does not support multiple nested rings. Nested rings have been turned off.", Toast.LENGTH_LONG).show()
+                                        }
+                                    }
+                                },
                                     label = { Text(option.name.lowercase().replace('_', ' ').replaceFirstChar { it.uppercase() }) })
                             }
                         }
@@ -559,10 +571,12 @@ fun MainScreen(settings: RingSettings) {
                         SectionHeading("Nested rings")
                         Text("Draw multiple concentric rings. Each ring can have its own color.", style = MaterialTheme.typography.bodySmall)
                         Text("Number of rings: $nestedCount")
+                        val nestedRingsSupported = visualStyle != RingStyle.FROSTED && visualStyle != RingStyle.LIQUID
                         Slider(nestedCount.toFloat(), {
                             nestedCount = it.roundToInt().coerceIn(1, 4)
                             settings.nestedRingCount = nestedCount
-                        }, modifier = Modifier.padding(horizontal = 12.dp), valueRange = 1f..4f, steps = 2)
+                        }, enabled = nestedRingsSupported, modifier = Modifier.padding(horizontal = 12.dp), valueRange = 1f..4f, steps = 2)
+                        if (!nestedRingsSupported) Text("This visual effect does not support multiple nested rings.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                         if (nestedCount > 1) {
                             for (index in 0 until nestedCount) {
                                 Text("Ring ${index + 1} color")
@@ -882,7 +896,7 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
                     Slider(pixelBrightness.toFloat(), {
                         pixelBrightness = it.roundToInt().coerceIn(1, 30)
                         settings.pixelArtAlwaysOnBrightnessPercent = pixelBrightness
-                    }, valueRange = 1f..30f, steps = 28)
+                    }, valueRange = 1f..100f, steps = 98)
                 }
                 SwitchRow("Blink Pixel Art independently", blinkPixel) {
                     blinkPixel = it
