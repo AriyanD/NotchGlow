@@ -85,3 +85,13 @@ internal fun Paint.fillShader(s: Shader) {
     color = Color.BLACK
     shader = s
 }
+
+/** Shifts the hue of an opaque [rgb] and scales its saturation; used to recolor natural theme palettes. */
+internal fun tintColor(rgb: Int, hueShift: Float, satScale: Float): Int {
+    if (hueShift == 0f && satScale == 1f) return rgb
+    val hsv = FloatArray(3)
+    Color.colorToHSV(rgb or (0xFF shl 24), hsv)
+    hsv[0] = ((hsv[0] + hueShift) % 360f + 360f) % 360f
+    hsv[1] = (hsv[1] * satScale).coerceIn(0f, 1f)
+    return Color.HSVToColor(hsv)
+}

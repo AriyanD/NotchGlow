@@ -293,6 +293,10 @@ class RingView(context: Context) : View(context) {
             RingStyle.GALAXY -> GalaxyRenderer()
             RingStyle.FIRE -> FireRenderer()
             RingStyle.HEARTS -> HeartsRenderer()
+            RingStyle.AQUARIUM -> AquariumRenderer()
+            RingStyle.VINES -> VinesRenderer()
+            RingStyle.BLACK_HOLE -> BlackHoleRenderer()
+            RingStyle.JELLYFISH -> JellyfishRenderer()
             else -> PoopRenderer()
         }
         themeStyle = style
