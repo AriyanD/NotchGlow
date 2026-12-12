@@ -1,7 +1,10 @@
 package app.notchglow.data
 
 import android.content.Context
+import android.content.Intent
 import android.graphics.Color
+import android.provider.AlarmClock
+import android.telecom.TelecomManager
 import android.util.Base64
 import app.notchglow.ring.RingStyle
 import java.util.Locale
@@ -11,7 +14,24 @@ enum class PixelArtMode { WITH_RING, ALONE, OFF }
 data class PixelArtDesign(val id: String, val name: String, val rows: Int, val columns: Int, val colors: List<Int>)
 
 class RingSettings(context: Context) {
-    private val prefs = context.applicationContext.getSharedPreferences("notchglow", Context.MODE_PRIVATE)
+    private val appContext = context.applicationContext
+    private val prefs = appContext.getSharedPreferences("notchglow", Context.MODE_PRIVATE)
+
+    fun sensitivePackages(): Set<String> {
+        sensitiveCache?.let { return it }
+        val found = HashSet<String>(KNOWN_SENSITIVE_PACKAGES)
+        runCatching {
+            (appContext.getSystemService(Context.TELECOM_SERVICE) as? TelecomManager)
+                ?.defaultDialerPackage?.let { found.add(it) }
+        }
+        runCatching {
+            appContext.packageManager.queryIntentActivities(Intent(AlarmClock.ACTION_SHOW_ALARMS), 0)
+                .forEach { found.add(it.activityInfo.packageName) }
+        }
+        found.remove(appContext.packageName)
+        return found.also { sensitiveCache = it }
+    }
+    fun isSensitivePackage(pkg: String): Boolean = pkg in sensitivePackages()
 
     init {
         if (!prefs.getBoolean("pixel_art_default_ratio_migrated_v1", false)) {
@@ -43,6 +63,10 @@ class RingSettings(context: Context) {
             }.apply()
         }
     }
+
+    var skipAlarmsAndCalls: Boolean
+        get() = prefs.getBoolean("skip_alarms_and_calls", true)
+        set(v) { prefs.edit().putBoolean("skip_alarms_and_calls", v).apply() }
 
     var enabled: Boolean
         get() = prefs.getBoolean("enabled", true)
@@ -119,8 +143,8 @@ class RingSettings(context: Context) {
         get() = prefs.getInt("pixel_art_blink_cycle_seconds", 2).coerceIn(1, 10)
         set(v) { prefs.edit().putInt("pixel_art_blink_cycle_seconds", v.coerceIn(1, 10)).apply() }
     var pixelArtAlwaysOnBrightnessPercent: Int
-        get() = prefs.getInt("pixel_art_always_on_brightness_percent", 5).coerceIn(1, 30)
-        set(v) { prefs.edit().putInt("pixel_art_always_on_brightness_percent", v.coerceIn(1, 30)).apply() }
+        get() = prefs.getInt("pixel_art_always_on_brightness_percent", 5).coerceIn(1, 100)
+        set(v) { prefs.edit().putInt("pixel_art_always_on_brightness_percent", v.coerceIn(1, 100)).apply() }
     var pixelArtCompact: Boolean
         get() = prefs.getBoolean("pixel_art_compact", false)
         set(v) { prefs.edit().putBoolean("pixel_art_compact", v).apply() }
@@ -182,7 +206,7 @@ class RingSettings(context: Context) {
     fun setAppPixelArtDesign(pkg: String, id: String?) {
         prefs.edit().apply { if (id == null) remove("pixel_app_design_$pkg") else putString("pixel_app_design_$pkg", id) }.apply()
     }
-    fun isAppPixelArtEnabled(pkg: String): Boolean = prefs.getBoolean("pixel_app_enabled_$pkg", true)
+    fun isAppPixelArtEnabled(pkg: String): Boolean = prefs.getBoolean("pixel_app_enabled_$pkg", !isSensitivePackage(pkg))
     fun setAppPixelArtEnabled(pkg: String, enabled: Boolean) {
         prefs.edit().putBoolean("pixel_app_enabled_$pkg", enabled).apply()
     }
@@ -233,8 +257,8 @@ class RingSettings(context: Context) {
         get() = prefs.getInt("blink_cycle_seconds", 2).coerceIn(1, 10)
         set(v) { prefs.edit().putInt("blink_cycle_seconds", v.coerceIn(1, 10)).apply() }
     var alwaysOnBrightnessPercent: Int
-        get() = prefs.getInt("always_on_brightness_percent", 5).coerceIn(1, 30)
-        set(v) { prefs.edit().putInt("always_on_brightness_percent", v.coerceIn(1, 30)).apply() }
+        get() = prefs.getInt("always_on_brightness_percent", 5).coerceIn(1, 100)
+        set(v) { prefs.edit().putInt("always_on_brightness_percent", v.coerceIn(1, 100)).apply() }
     var thicknessDp: Float
         get() = prefs.getFloat("thickness_dp", 3f)
         set(v) { prefs.edit().putFloat("thickness_dp", v).apply() }
@@ -340,7 +364,7 @@ class RingSettings(context: Context) {
     fun setAppColor(pkg: String, color: Int?) {
         prefs.edit().apply { if (color == null) remove("color_$pkg") else putInt("color_$pkg", color) }.apply()
     }
-    fun isAppEnabled(pkg: String): Boolean = prefs.getBoolean("app_enabled_$pkg", true)
+    fun isAppEnabled(pkg: String): Boolean = prefs.getBoolean("app_enabled_$pkg", !isSensitivePackage(pkg))
     fun setAppEnabled(pkg: String, enabled: Boolean) { prefs.edit().putBoolean("app_enabled_$pkg", enabled).apply() }
 
     // Per-app appearance overrides are opt-in. When disabled, the app inherits
@@ -464,5 +488,17 @@ class RingSettings(context: Context) {
         appColor(pkg)?.let { return it }
         if (useNotificationColor && notificationColor != 0) return notificationColor
         return defaultColor
+    }
+    private companion object {
+        @Volatile var sensitiveCache: Set<String>? = null
+        val KNOWN_SENSITIVE_PACKAGES = setOf(
+            "com.google.android.deskclock", "com.android.deskclock", "com.sec.android.app.clockpackage",
+            "com.oneplus.deskclock", "com.coloros.alarmclock", "com.oplus.alarmclock",
+            "com.huawei.deskclock", "com.vivo.alarmclock", "com.asus.deskclock",
+            "com.google.android.dialer", "com.android.dialer", "com.android.incallui",
+            "com.samsung.android.dialer", "com.samsung.android.incallui", "com.android.phone",
+            "com.android.server.telecom", "com.android.contacts", "com.miui.voip",
+            "com.oneplus.dialer", "com.coloros.phone", "com.oplus.dialer"
+        )
     }
 }
