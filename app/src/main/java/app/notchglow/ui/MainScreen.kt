@@ -2,6 +2,7 @@ package app.notchglow.ui
 
 import android.content.Context
 import android.os.Build
+import android.os.Build
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
@@ -391,13 +392,15 @@ fun MainScreen(settings: RingSettings) {
                             "1. Allow restricted settings",
                             "Required on Android 13+ when NotchGlow is installed from an APK. Open App info, tap the three-dot menu in the top-right, choose Allow restricted settings, and confirm. Android hides this control in the App info menu; the app cannot enable it or reliably read its status itself. Do this before granting Notification access or Accessibility.",
                             "First step · Android 13+",
-                            "Open app info"
+                            "Open app info",
+                            warn = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
                         ) { Permissions.openAppDetails(ctx) }
                         PermissionRow(
                             "2. Notification access",
                             "Required. Lets NotchGlow identify the source app and, when available, the notification sender/title so you can assign contact-specific colors. Message body text is not stored. Android's notification-access permission can expose notification contents to the service. In the next screen, enable Allow notification access and confirm.",
                             if (notifOk) "Enabled" else "Required",
-                            "Open settings"
+                            "Open settings",
+                            warn = !notifOk
                         ) { Permissions.openNotificationListenerSettings(ctx) }
                         PermissionRow(
                             "3. Accessibility service",
@@ -407,7 +410,8 @@ fun MainScreen(settings: RingSettings) {
                                 a11yRunning -> "Enabled · Running"
                                 else -> "Enabled · waiting for Android service"
                             },
-                            "Open settings"
+                            "Open settings",
+                            warn = !a11yOk
                         ) { Permissions.openAccessibilitySettings(ctx) }
                         PermissionRow(
                             "Auto-start / background launch",
@@ -1438,9 +1442,19 @@ private fun PermissionRow(
     description: String,
     status: String,
     actionLabel: String,
+    warn: Boolean = false,
     onAction: () -> Unit
 ) {
     var showInfo by remember(title) { mutableStateOf(false) }
+    var warnPulse by remember(title) { mutableStateOf(false) }
+    LaunchedEffect(warn) {
+        if (warn) {
+            while (true) {
+                warnPulse = !warnPulse
+                delay(500)
+            }
+        } else warnPulse = false
+    }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).padding(end = 8.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(title, style = MaterialTheme.typography.titleSmall)
@@ -1448,11 +1462,12 @@ private fun PermissionRow(
         }
         Box(
             Modifier.size(30.dp).clip(CircleShape)
-                .background(MaterialTheme.colorScheme.surfaceVariant)
+                .background(if (warn) Color.Red.copy(alpha = if (warnPulse) 0.95f else 0.25f) else MaterialTheme.colorScheme.surfaceVariant)
+                .border(if (warn) 1.5.dp else 0.dp, if (warn) Color.Red else Color.Transparent, CircleShape)
                 .clickable { showInfo = true },
             contentAlignment = Alignment.Center
         ) {
-            Text("i", color = MaterialTheme.colorScheme.onSurfaceVariant,
+            Text("i", color = if (warn) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.titleSmall)
         }
         Spacer(Modifier.width(8.dp))
