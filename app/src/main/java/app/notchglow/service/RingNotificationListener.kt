@@ -17,6 +17,10 @@ class RingNotificationListener : NotificationListenerService() {
     private data class ActiveNotificationColor(val packageName: String, val color: Int)
     private val activeColorNotifications = LinkedHashMap<String, ActiveNotificationColor>()
 
+    // Keys of ringing-call / alarm notifications (from any app, e.g. WhatsApp calls) that are
+    // currently posted. While one exists the screen belongs to it and no ring is drawn.
+    private val activeCallKeys = HashSet<String>()
+
     private val recentlyRung = object : LinkedHashMap<String, Long>(64, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Long>?): Boolean = size > 64
     }
@@ -29,6 +33,7 @@ class RingNotificationListener : NotificationListenerService() {
 
     override fun onListenerDisconnected() {
         connected = false
+        activeCallKeys.clear()
         super.onListenerDisconnected()
         runCatching { NotificationListenerService.requestRebind(ComponentName(this, RingNotificationListener::class.java)) }
             .onFailure { Log.w(TAG, "requestRebind failed", it) }
@@ -47,6 +52,7 @@ class RingNotificationListener : NotificationListenerService() {
         rankingMap: NotificationListenerService.RankingMap
     ) {
         activeColorNotifications.remove(sbn.key)
+        activeCallKeys.remove(sbn.key)
         if (RingSettings(this).splitNotificationColors) {
             val remainingColors = activeColorNotifications.values
                 .distinctBy { it.packageName }
@@ -62,12 +68,25 @@ class RingNotificationListener : NotificationListenerService() {
         // can change it. The light is meant for a sleeping display only.
         val screenOffAtPost = !(getSystemService(POWER_SERVICE) as PowerManager).isInteractive
         val settings = RingSettings(this)
-        if (!settings.enabled && settings.pixelArtMode == PixelArtMode.OFF) return
         val pkg = sbn.packageName
-        if (pkg == packageName || (!settings.isAppEnabled(pkg) && settings.pixelArtMode == PixelArtMode.OFF)) return
+        if (pkg == packageName) return
+        val notification = sbn.notification ?: return
+        // An incoming call or alarm (WhatsApp, Telegram, Clock, Phone, ...) must always get the
+        // real lock screen so it can be answered: remove any ring/black overlay already showing
+        // and stay out of the way until that notification is gone. This runs before the
+        // per-app switches on purpose, so it also protects apps whose ring stays enabled.
+        if (settings.skipAlarmsAndCalls && isCallOrAlarm(notification)) {
+            activeCallKeys.add(sbn.key)
+            RingAccessibilityService.yieldToCall()
+            return
+        }
+        if (settings.skipAlarmsAndCalls && activeCallKeys.isNotEmpty()) return
+        // Per-app switches are honoured for the ring and for Pixel Art independently.
+        val ringWanted = settings.enabled && settings.isAppEnabled(pkg)
+        val pixelWanted = settings.pixelArtMode != PixelArtMode.OFF && settings.isAppPixelArtEnabled(pkg)
+        if (!ringWanted && !pixelWanted) return
         val keyguard = getSystemService(KEYGUARD_SERVICE) as KeyguardManager
         if (!keyguard.isKeyguardLocked) return
-        val notification = sbn.notification ?: return
         if (notification.flags and Notification.FLAG_ONGOING_EVENT != 0) return
         if (notification.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
         // Extract only sender/title metadata. Never inspect message body text.
@@ -98,6 +117,16 @@ class RingNotificationListener : NotificationListenerService() {
                 screenOffAtPost = screenOffAtPost,
             )
         )
+    }
+
+    /**
+     * Ringing call or alarm: Android category CALL/ALARM, or a full-screen-intent notification
+     * that is ongoing or insistent (how many VoIP apps present an incoming call).
+     */
+    private fun isCallOrAlarm(n: Notification): Boolean {
+        if (n.category == Notification.CATEGORY_CALL || n.category == Notification.CATEGORY_ALARM) return true
+        val ringing = n.flags and (Notification.FLAG_ONGOING_EVENT or Notification.FLAG_INSISTENT) != 0
+        return n.fullScreenIntent != null && ringing
     }
 
     private fun isDuplicate(sbn: StatusBarNotification, sender: String?): Boolean {
