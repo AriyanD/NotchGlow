@@ -141,7 +141,11 @@ internal class PoopRenderer : ThemeRenderer() {
         } else if (pc.roundStart && u < 0.28f) {
             val k = (0.28f - u) / 0.28f
             sin(0.28f * PI.toFloat()).pow(0.75f) * sqrt(max(0f, 1f - k * k))
-        } else sin(u * PI.toFloat()).pow(0.75f)
+        } else {
+            // sin(PI.toFloat()) is slightly negative (-8.7e-8); pow(negative, 0.75) is NaN, which
+            // used to poison the whole path of every piece that ends at u = 1 and make it vanish.
+            sin(u * PI.toFloat()).coerceAtLeast(0f).pow(0.75f)
+        }
         val halfW = pc.halfW * taper + if (taper > 0.12f) lump * 0.5f else 0f
         val flareEnd = if (pc.flareEnd != 0f) u.pow(2.2f) * pc.flareEnd else 0f
         val centerR = max(DESIGN_CAM_R + 9f, pc.midR + pulse + (u - 0.5f) * pc.tilt + wiggle + flareEnd)
