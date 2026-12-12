@@ -1,6 +1,6 @@
 name: Release APK
 
-# Push a tag such as v1.0.0 to publish the APK on the repository Releases page.
+# Push a tag such as v1.1.0 to publish the APK on the repository Releases page.
 # Public releases require a persistent private signing key configured as repository secrets.
 on:
   push:

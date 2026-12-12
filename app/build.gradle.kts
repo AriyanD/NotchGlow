@@ -12,17 +12,24 @@ android {
         applicationId = "app.notchglow"
         minSdk = 29
         targetSdk = 35
-        // Release tags use a monotonic SemVer-derived code; branch CI builds use the workflow run number.
+        // Official tags determine the release version. Non-tag builds retain the latest
+        // published version name and use the CI run number to remain installable as updates.
         val releaseVersion = System.getenv("GITHUB_REF_NAME")
             ?.takeIf { it.matches(Regex("^v[0-9]+[.][0-9]+[.][0-9]+$")) }
             ?.removePrefix("v")
-        val versionParts = releaseVersion?.split(".")?.mapNotNull { it.toIntOrNull() }
-        versionCode = if (versionParts?.size == 3) {
+        val versionNameValue = releaseVersion ?: "1.0.1"
+        val versionParts = versionNameValue.split(".").mapNotNull { it.toIntOrNull() }
+        val semVerCode = if (versionParts.size == 3) {
             versionParts[0] * 1_000_000 + versionParts[1] * 1_000 + versionParts[2]
         } else {
-            System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
+            1
         }
-        versionName = releaseVersion ?: "1.0.0"
+        versionCode = if (releaseVersion != null) {
+            semVerCode
+        } else {
+            semVerCode + (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1)
+        }
+        versionName = versionNameValue
     }
 
     signingConfigs {
