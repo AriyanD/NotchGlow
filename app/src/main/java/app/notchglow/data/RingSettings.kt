@@ -143,8 +143,8 @@ class RingSettings(context: Context) {
         get() = prefs.getInt("pixel_art_blink_cycle_seconds", 2).coerceIn(1, 10)
         set(v) { prefs.edit().putInt("pixel_art_blink_cycle_seconds", v.coerceIn(1, 10)).apply() }
     var pixelArtAlwaysOnBrightnessPercent: Int
-        get() = prefs.getInt("pixel_art_always_on_brightness_percent", 5).coerceIn(1, 100)
-        set(v) { prefs.edit().putInt("pixel_art_always_on_brightness_percent", v.coerceIn(1, 100)).apply() }
+        get() = prefs.getInt("pixel_art_always_on_brightness_percent", 5).coerceIn(0, 100)
+        set(v) { prefs.edit().putInt("pixel_art_always_on_brightness_percent", v.coerceIn(0, 100)).apply() }
     var pixelArtCompact: Boolean
         get() = prefs.getBoolean("pixel_art_compact", false)
         set(v) { prefs.edit().putBoolean("pixel_art_compact", v).apply() }
@@ -257,8 +257,8 @@ class RingSettings(context: Context) {
         get() = prefs.getInt("blink_cycle_seconds", 2).coerceIn(1, 10)
         set(v) { prefs.edit().putInt("blink_cycle_seconds", v.coerceIn(1, 10)).apply() }
     var alwaysOnBrightnessPercent: Int
-        get() = prefs.getInt("always_on_brightness_percent", 5).coerceIn(1, 100)
-        set(v) { prefs.edit().putInt("always_on_brightness_percent", v.coerceIn(1, 100)).apply() }
+        get() = prefs.getInt("always_on_brightness_percent", 5).coerceIn(0, 100)
+        set(v) { prefs.edit().putInt("always_on_brightness_percent", v.coerceIn(0, 100)).apply() }
     var thicknessDp: Float
         get() = prefs.getFloat("thickness_dp", 3f)
         set(v) { prefs.edit().putFloat("thickness_dp", v).apply() }
