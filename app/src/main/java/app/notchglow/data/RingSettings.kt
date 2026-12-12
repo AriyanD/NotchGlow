@@ -311,6 +311,8 @@ class RingSettings(context: Context) {
     var defaultColor: Int
         get() = prefs.getInt("default_color", Color.parseColor("#00E5FF"))
         set(v) { prefs.edit().putInt("default_color", v).apply() }
+    /** True once the user has explicitly picked a default ring color. */
+    fun hasCustomDefaultColor(): Boolean = prefs.contains("default_color")
     var useNotificationColor: Boolean
         get() = prefs.getBoolean("use_notification_color", true)
         set(v) { prefs.edit().putBoolean("use_notification_color", v).apply() }

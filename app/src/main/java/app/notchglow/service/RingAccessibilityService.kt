@@ -267,6 +267,9 @@ class RingAccessibilityService : AccessibilityService() {
 
         val baseColor = contactColor ?: appColor ?: notificationColor
         view.ringColor = baseColor or (0xFF shl 24)
+        // Keep natural theme palettes unless a user-selected contact, app or default color applies.
+        view.customColor = contactColor != null || appColor != null ||
+            (settings.hasCustomDefaultColor() && notificationColor == settings.defaultColor)
 
         when {
             contactColor != null -> {

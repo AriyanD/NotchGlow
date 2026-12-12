@@ -37,6 +37,8 @@ class RingView(context: Context) : View(context) {
     var blendSegments: Boolean = false
     var nestedColors: List<Int> = emptyList()
     var showIcon: Boolean = true
+    /** True when [ringColor] was explicitly chosen by the user (themes otherwise stay natural). */
+    var customColor: Boolean = false
     var previewMode: Boolean = false
     var appIcon: Bitmap? = null
     var manualCenterX: Float? = null
@@ -262,6 +264,11 @@ class RingView(context: Context) : View(context) {
         } else if (visualStyle == RingStyle.LIQUID) {
             drawLiquid(canvas, env * if (motionStyle == RingStyle.PULSE) pulse else 1f)
             postInvalidateOnAnimation()
+        } else if (visualStyle in RingStyle.themedStyles) {
+            val themeAlpha = env * if (motionStyle == RingStyle.PULSE) pulse else 1f
+            drawTheme(canvas, themeAlpha)
+            // Time-driven themes keep animating while visible (blink/pulse animators cover alpha 0).
+            if (themeAlpha > 0f) postInvalidateOnAnimation()
         } else {
             val count = nestedColors.size.coerceIn(1, 4)
             for (ringIndex in 0 until count) {
@@ -275,6 +282,42 @@ class RingView(context: Context) : View(context) {
             }
         }
         if (showIcon) drawAppIcon(canvas)
+    }
+
+    private var themeStyle: RingStyle? = null
+    private var themeRenderer: ThemeRenderer? = null
+
+    private fun rendererFor(style: RingStyle): ThemeRenderer {
+        themeRenderer?.let { if (themeStyle == style) return it }
+        val created: ThemeRenderer = when (style) {
+            RingStyle.GALAXY -> GalaxyRenderer()
+            RingStyle.FIRE -> FireRenderer()
+            RingStyle.HEARTS -> HeartsRenderer()
+            else -> PoopRenderer()
+        }
+        themeStyle = style
+        themeRenderer = created
+        return created
+    }
+
+    /** Draw one of the animated themes; it scales with the cutout radius and fades as a whole. */
+    private fun drawTheme(canvas: Canvas, alpha: Float) {
+        if (alpha <= 0.003f || r <= 0f) return
+        val density = resources.displayMetrics.density
+        val unit = r / DESIGN_CAM_R
+        // Ring thickness doubles as "distance": thicker settings push Galaxy's orbits outward.
+        val spread = (0.6f + 0.4f * (thicknessPx / density) / 3f).coerceIn(0.7f, 2.0f)
+        val params = ThemeParams(
+            cx, cy, unit, ringColor, customColor,
+            nestedColors.size.coerceIn(1, 4), nestedColors, spread
+        )
+        val renderer = rendererFor(visualStyle)
+        val reach = renderer.extent(params) * unit
+        val layer = canvas.saveLayerAlpha(
+            cx - reach, cy - reach, cx + reach, cy + reach, (alpha * 255f).toInt().coerceIn(0, 255)
+        )
+        renderer.draw(canvas, params)
+        canvas.restoreToCount(layer)
     }
 
     private fun drawPixelArt(canvas: Canvas, alpha: Float) {
