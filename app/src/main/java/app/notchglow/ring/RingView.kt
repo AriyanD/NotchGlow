@@ -76,6 +76,10 @@ class RingView(context: Context) : View(context) {
     private var animator: ValueAnimator? = null
     private var blinkAnimator: ValueAnimator? = null
     private var blinkAlpha = 1f
+    // Persistent-mode blink is derived from the clock on every frame (not from a ValueAnimator),
+    // so it cannot get stuck at alpha 0 if the animator is ended/skipped by the system.
+    private var blinkCycleMs = 0L
+    private var blinkStartMs = 0L
     private var pixelArtBlinkAnimator: ValueAnimator? = null
     private var persistentMode = false
     private val oval = RectF()
@@ -146,6 +150,7 @@ class RingView(context: Context) : View(context) {
         blinkAnimator?.cancel()
         blinkAnimator = null
         blinkAlpha = 1f
+        blinkCycleMs = 0L
         previewMode = true
         persistentMode = false
         t = 0f
@@ -182,20 +187,10 @@ class RingView(context: Context) : View(context) {
             else -> Unit
         }
         blinkAnimator?.cancel()
+        blinkAnimator = null
         blinkAlpha = 1f
-        if (cycleMs > 0L) {
-            blinkAnimator = ValueAnimator.ofFloat(1f, 0f).apply {
-                duration = (cycleMs / 2L).coerceAtLeast(250L)
-                repeatMode = ValueAnimator.REVERSE
-                repeatCount = ValueAnimator.INFINITE
-                interpolator = LinearInterpolator()
-                addUpdateListener {
-                    blinkAlpha = it.animatedValue as Float
-                    invalidate()
-                }
-                start()
-            }
-        }
+        blinkCycleMs = if (cycleMs > 0L) cycleMs.coerceAtLeast(500L) else 0L
+        blinkStartMs = SystemClock.uptimeMillis()
         invalidate()
     }
 
@@ -234,6 +229,8 @@ class RingView(context: Context) : View(context) {
         pixelArtBlinkAnimator?.cancel()
         pixelArtBlinkAnimator = null
         blinkAlpha = 1f
+        blinkCycleMs = 0L
+        blinkStartMs = 0L
         pixelArtBlinkAlpha = 1f
         persistentMode = false
     }
@@ -269,6 +266,13 @@ class RingView(context: Context) : View(context) {
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
+        if (persistentMode && blinkCycleMs > 0L) {
+            val phase = ((SystemClock.uptimeMillis() - blinkStartMs) % blinkCycleMs).toFloat() / blinkCycleMs
+            val triangle = if (phase < 0.5f) 1f - phase * 2f else (phase - 0.5f) * 2f
+            // Never fade to fully transparent: the ring must stay on screen while it blinks.
+            blinkAlpha = BLINK_MIN_ALPHA + (1f - BLINK_MIN_ALPHA) * triangle
+            postInvalidateOnAnimation()
+        }
         if (r <= 0f && !pixelArtEnabled) return
         val env = envelope(t) * blinkAlpha
         val pulse = heartbeat(t)
@@ -1178,6 +1182,7 @@ class RingView(context: Context) : View(context) {
     }
 
     private companion object {
+        const val BLINK_MIN_ALPHA = 0.12f
         // Light comes from the upper left of the screen.
         const val LIGHT_X = -0.507f
         const val LIGHT_Y = -0.862f
