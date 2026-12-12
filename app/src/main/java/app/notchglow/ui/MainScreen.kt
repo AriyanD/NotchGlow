@@ -814,25 +814,34 @@ fun MainScreen(settings: RingSettings) {
         }
     }
     if (inAppPreviewAllowed) {
-        // Keep the permission warning in the app's lower-right corner, away from the
-        // camera cutout and the phone's own notch controls.
+        // Anchor the warning to the same camera center as the in-app ring preview.
+        // This keeps it beside the cutout while the settings list scrolls underneath.
+        val screenWidthDp = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
+        val ringCount = nestedCount.coerceAtLeast(1)
+        val outerRadiusDp = manualRadius + settings.gapDp + thickness +
+            (ringCount - 1) * (thickness + settings.gapDp * 0.85f)
+        val markerSize = 28f
+        val markerX = (screenWidthDp * manualX - markerSize / 2f)
+            .coerceIn(4f, (screenWidthDp - markerSize - 4f).coerceAtLeast(4f))
+        val markerY = manualY + outerRadiusDp + 7f
+
         val pulse = rememberInfiniteTransition(label = "preview-permission-warning")
         val pulseScale by pulse.animateFloat(
             initialValue = 1f,
-            targetValue = 1.12f,
+            targetValue = 1.08f,
             animationSpec = infiniteRepeatable(tween(650), repeatMode = RepeatMode.Reverse),
             label = "warning-scale"
         )
         val pulseAlpha by pulse.animateFloat(
-            initialValue = 0.72f,
+            initialValue = 0.76f,
             targetValue = 1f,
             animationSpec = infiniteRepeatable(tween(650), repeatMode = RepeatMode.Reverse),
             label = "warning-alpha"
         )
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomEnd) {
+        Box(Modifier.fillMaxSize()) {
             Box(
-                Modifier.padding(end = 16.dp, bottom = 104.dp)
-                    .size(46.dp)
+                Modifier.offset(x = markerX.dp, y = markerY.dp)
+                    .size(markerSize.dp)
                     .graphicsLayer {
                         scaleX = pulseScale
                         scaleY = pulseScale
@@ -840,11 +849,11 @@ fun MainScreen(settings: RingSettings) {
                     }
                     .clip(CircleShape)
                     .background(Color(0xDD3A2600))
-                    .border(1.5.dp, Color(0xFFFFB300), CircleShape)
+                    .border(1.dp, Color(0xFFFFB300), CircleShape)
                     .clickable { showPreviewPermissionHelp = true },
                 contentAlignment = Alignment.Center
             ) {
-                Text("⚠", color = Color(0xFFFFC247), fontSize = 25.sp)
+                Text("⚠", color = Color(0xFFFFC247), fontSize = 17.sp)
             }
         }
     }
