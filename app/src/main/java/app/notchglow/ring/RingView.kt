@@ -189,6 +189,7 @@ class RingView(context: Context) : View(context) {
         blinkAnimator?.cancel()
         blinkAnimator = null
         blinkAlpha = 1f
+        // cycleMs is the ON time; the OFF time is the same length (see blinkOnOffAlpha).
         blinkCycleMs = if (cycleMs > 0L) cycleMs.coerceAtLeast(500L) else 0L
         blinkStartMs = SystemClock.uptimeMillis()
         invalidate()
@@ -199,13 +200,14 @@ class RingView(context: Context) : View(context) {
         pixelArtBlinkAnimator = null
         pixelArtBlinkAlpha = 1f
         if (cycleMs > 0L) {
-            pixelArtBlinkAnimator = ValueAnimator.ofFloat(1f, 0f).apply {
-                duration = (cycleMs / 2L).coerceAtLeast(250L)
-                repeatMode = ValueAnimator.REVERSE
+            val onMs = cycleMs.coerceAtLeast(250L)
+            pixelArtBlinkAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+                duration = onMs * 2L
+                repeatMode = ValueAnimator.RESTART
                 repeatCount = ValueAnimator.INFINITE
                 interpolator = LinearInterpolator()
                 addUpdateListener {
-                    pixelArtBlinkAlpha = it.animatedValue as Float
+                    pixelArtBlinkAlpha = blinkOnOffAlpha((it.animatedFraction * onMs * 2L).toLong(), onMs)
                     invalidate()
                 }
                 start()
@@ -260,6 +262,14 @@ class RingView(context: Context) : View(context) {
         return (0.16f + peak(0.16f, 0.075f, 0.84f) + peak(0.34f, 0.055f, 0.38f)).coerceIn(0.16f, 1f)
     }
 
+    /** 1 during the ON half, 0 during the OFF half (equal lengths), with a short fade at each edge. */
+    private fun blinkOnOffAlpha(elapsedMs: Long, onMs: Long): Float {
+        val pos = (elapsedMs % (onMs * 2L)).toFloat()
+        if (pos >= onMs) return 0f
+        val fade = (onMs / 5f).coerceIn(40f, 160f)
+        return (min(pos, onMs - pos) / fade).coerceIn(0f, 1f)
+    }
+
     private fun keepAnimating() {
         if (!(previewMode && animationPaused)) postInvalidateOnAnimation()
     }
@@ -267,10 +277,8 @@ class RingView(context: Context) : View(context) {
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         if (persistentMode && blinkCycleMs > 0L) {
-            val phase = ((SystemClock.uptimeMillis() - blinkStartMs) % blinkCycleMs).toFloat() / blinkCycleMs
-            val triangle = if (phase < 0.5f) 1f - phase * 2f else (phase - 0.5f) * 2f
-            // Never fade to fully transparent: the ring must stay on screen while it blinks.
-            blinkAlpha = BLINK_MIN_ALPHA + (1f - BLINK_MIN_ALPHA) * triangle
+            // On for blinkCycleMs, then fully off for the same time.
+            blinkAlpha = blinkOnOffAlpha(SystemClock.uptimeMillis() - blinkStartMs, blinkCycleMs)
             postInvalidateOnAnimation()
         }
         if (r <= 0f && !pixelArtEnabled) return

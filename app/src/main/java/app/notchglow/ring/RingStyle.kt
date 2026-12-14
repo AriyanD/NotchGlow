@@ -14,6 +14,13 @@ enum class RingStyle {
         get() = this in setOf(SOLID, PULSE, SWEEP, NEON, LED, SOFT, TUNGSTEN, ELECTRIC,
             AQUARIUM, VINES, FIRE, JELLYFISH, LIGHTNING, SPIDER_WEB)
 
+    /**
+     * Whether the "Ring thickness" setting changes this effect. Animated themes draw fixed artwork
+     * that scales with the cutout radius only; Galaxy is the exception (thickness moves its orbits).
+     */
+    val supportsThickness: Boolean
+        get() = this !in themedStyles || this == GALAXY
+
     val supportsNestedRings: Boolean
         get() = if (this in themedStyles) this == GALAXY || this == HEARTS
             else this !in setOf(ELECTRIC, CRYSTAL, FROSTED, LIQUID)

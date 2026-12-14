@@ -273,26 +273,33 @@ class RingAccessibilityService : AccessibilityService() {
     private var currentBaseColor: Int = Color.CYAN
     private var currentNotificationColors: List<Int> = emptyList()
 
-    fun showPreviewRing(color: Int) {
+    /** App whose appearance the settings preview imitates (NotchGlow itself = global settings). */
+    private var previewPackage: String? = null
+
+    fun showPreviewRing(color: Int, forPackage: String? = null) {
         previewRequested = true
         previewColor = color
-        showOverlay(color, packageName, preview = true)
+        previewPackage = forPackage ?: packageName
+        showOverlay(color, previewPackage, preview = true)
     }
 
-    fun refreshPreviewRing(color: Int) {
+    fun refreshPreviewRing(color: Int, forPackage: String? = null) {
         previewColor = color
+        val targetPackage = forPackage ?: packageName
         handler.post {
             val view = ringView
             if (!previewActive || view == null) {
-                showPreviewRing(color)
+                showPreviewRing(color, targetPackage)
                 return@post
             }
+            previewPackage = targetPackage
+            currentSourcePackage = targetPackage
             val settings = RingSettings(this)
             currentBaseColor = color
             view.ringColor = color or (0xFF shl 24)
             view.motionStyle = settings.resolveMotionStyle(currentSourcePackage, currentSenderName)
             view.visualStyle = settings.resolveVisualStyle(currentSourcePackage, currentSenderName)
-            view.thicknessPx = settings.thicknessDp * resources.displayMetrics.density
+            view.thicknessPx = settings.resolveThicknessDp(currentSourcePackage) * resources.displayMetrics.density
             view.gapPx = settings.gapDp * resources.displayMetrics.density
             configureAppearance(view, settings, currentSourcePackage, currentSenderName, color, currentNotificationColors)
             view.showIcon = settings.showAppIcon
@@ -306,7 +313,7 @@ class RingAccessibilityService : AccessibilityService() {
             val dm = resources.displayMetrics
             view.manualCenterX = dm.widthPixels * settings.manualXFraction
             view.manualCenterY = settings.manualYDp * dm.density
-            view.manualRadiusPx = settings.manualRadiusDp * dm.density
+            view.manualRadiusPx = settings.resolveRadiusDp(currentSourcePackage) * dm.density
             view.requestApplyInsets()
             view.invalidate()
         }
@@ -448,14 +455,14 @@ class RingAccessibilityService : AccessibilityService() {
                 ringColor = color or (0xFF shl 24)
                 motionStyle = settings.resolveMotionStyle(sourcePackage, senderName)
                 visualStyle = settings.resolveVisualStyle(sourcePackage, senderName)
-                thicknessPx = settings.thicknessDp * dm.density
+                thicknessPx = settings.resolveThicknessDp(sourcePackage) * dm.density
                 gapPx = settings.gapDp * dm.density
                 configureAppearance(this, settings, sourcePackage, senderName, color, notificationColors)
                 showIcon = settings.showAppIcon
                 appIcon = icon
                 manualCenterX = dm.widthPixels * settings.manualXFraction
                 manualCenterY = settings.manualYDp * dm.density
-                manualRadiusPx = settings.manualRadiusDp * dm.density
+                manualRadiusPx = settings.resolveRadiusDp(sourcePackage) * dm.density
                 // The settings preview is intentionally ring-only. Pixel Art is
                 // rendered only by real notification overlays and in its own tab.
                 pixelArtEnabled = pixelArtActive
@@ -589,7 +596,7 @@ class RingAccessibilityService : AccessibilityService() {
         view.showRingEffect = false
         view.showIcon = false
         if (!view.pixelArtEnabled && !keepBlackUntilScreenOff) {
-            if (previewRequested) showPreviewRing(previewColor) else hideRing()
+            if (previewRequested) showPreviewRing(previewColor, previewPackage) else hideRing()
         } else if (!persistentUntilUnlock && !pixelArtPersistentUntilUnlock) {
             releaseWake()
             scheduleBlackBackingTimeout()

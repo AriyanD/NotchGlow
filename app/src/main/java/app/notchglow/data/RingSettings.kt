@@ -485,12 +485,41 @@ class RingSettings(context: Context) {
         prefs.edit().apply { if (style == null) remove(key) else putString(key, style.name) }.apply()
         rememberContactName(pkg, sender)
     }
+    // Contacts only carry their own color; they always use the app's motion and visual mode.
     fun resolveMotionStyle(pkg: String?, sender: String?): RingStyle =
-        sender?.takeIf { pkg != null && it.isNotBlank() }?.let { contactMotionStyle(pkg!!, it) }
-            ?: pkg?.let(::appMotionStyle) ?: motionStyle
+        pkg?.let(::appMotionStyle) ?: motionStyle
+
+    /** Per-app "Customize" mode: the app may pick its own visual effect and ring size. */
+    fun isAppCustomized(pkg: String): Boolean =
+        prefs.getBoolean("app_customized_$pkg", prefs.contains(appVisualKey(pkg)))
+    fun setAppCustomized(pkg: String, customized: Boolean) {
+        prefs.edit().putBoolean("app_customized_$pkg", customized).apply()
+    }
+    /** Visual effect the app currently uses: its own one in Customize mode, otherwise the global one. */
+    fun effectiveAppVisualStyle(pkg: String): RingStyle =
+        if (isAppCustomized(pkg)) appVisualStyle(pkg) ?: visualStyle else visualStyle
     fun resolveVisualStyle(pkg: String?, sender: String?): RingStyle =
-        sender?.takeIf { pkg != null && it.isNotBlank() }?.let { contactVisualStyle(pkg!!, it) }
-            ?: pkg?.let(::appVisualStyle) ?: visualStyle
+        pkg?.let(::effectiveAppVisualStyle) ?: visualStyle
+
+    // App-specific ring size (thickness + cutout diameter); only honored in Customize mode.
+    fun isAppSizeEnabled(pkg: String): Boolean = prefs.getBoolean("app_size_enabled_$pkg", false)
+    fun setAppSizeEnabled(pkg: String, enabled: Boolean) {
+        prefs.edit().apply {
+            putBoolean("app_size_enabled_$pkg", enabled)
+            if (enabled) {
+                if (!prefs.contains("app_thickness_dp_$pkg")) putFloat("app_thickness_dp_$pkg", thicknessDp)
+                if (!prefs.contains("app_radius_dp_$pkg")) putFloat("app_radius_dp_$pkg", manualRadiusDp)
+            }
+        }.apply()
+    }
+    fun appThicknessDp(pkg: String): Float = prefs.getFloat("app_thickness_dp_$pkg", thicknessDp)
+    fun setAppThicknessDp(pkg: String, v: Float) { prefs.edit().putFloat("app_thickness_dp_$pkg", v).apply() }
+    fun appRadiusDp(pkg: String): Float = prefs.getFloat("app_radius_dp_$pkg", manualRadiusDp)
+    fun setAppRadiusDp(pkg: String, v: Float) { prefs.edit().putFloat("app_radius_dp_$pkg", v).apply() }
+    private fun appSizeActive(pkg: String?): Boolean =
+        pkg != null && isAppCustomized(pkg) && isAppSizeEnabled(pkg)
+    fun resolveThicknessDp(pkg: String?): Float = if (appSizeActive(pkg)) appThicknessDp(pkg!!) else thicknessDp
+    fun resolveRadiusDp(pkg: String?): Float = if (appSizeActive(pkg)) appRadiusDp(pkg!!) else manualRadiusDp
 
     // Per-app appearance overrides are opt-in. When disabled, the app inherits
     // the corresponding global multi-color or nested-ring configuration.
@@ -594,10 +623,7 @@ class RingSettings(context: Context) {
                 remove(key)
                 legacyKeys.forEach { remove(it) }
             }.apply()
-            val hasSavedModes = prefs.all.keys.any {
-                it.startsWith("contact_motion_style_${pkg}_") || it.startsWith("contact_visual_style_${pkg}_")
-            }
-            if (!hasSavedModes) existing?.let { names.remove(it) }
+            existing?.let { names.remove(it) }
         } else {
             if (existing != null) names.remove(existing)
             names.add(displayName)
