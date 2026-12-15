@@ -2,7 +2,7 @@ package app.notchglow.ring
 
 import app.notchglow.data.RingSettings
 
-/** Contact color > per-app options > global options. */
+/** Contact options > app options > global options. */
 fun configureRingAppearance(
     view: RingView,
     settings: RingSettings,
@@ -12,7 +12,11 @@ fun configureRingAppearance(
     notificationColors: List<Int>
 ) {
     val pkg = sourcePackage
-    val contactColor = if (pkg != null && !senderName.isNullOrBlank()) settings.contactColor(pkg, senderName) else null
+    val hasSender = pkg != null && !senderName.isNullOrBlank()
+    val contactCustomized = hasSender && settings.isContactCustomized(pkg!!, senderName!!)
+    val contactColor = if (hasSender) settings.contactColor(pkg!!, senderName!!) else null
+    val contactMultiColor = contactCustomized && settings.isContactMultiColorEnabled(pkg!!, senderName!!)
+    val contactNestedRings = contactCustomized && settings.isContactNestedRingsEnabled(pkg!!, senderName!!)
     val appColor = pkg?.let(settings::appColor)
     val appMultiColor = pkg?.let(settings::isAppMultiColorEnabled) == true
     val appNestedRings = pkg?.let(settings::isAppNestedRingsEnabled) == true
@@ -25,6 +29,14 @@ fun configureRingAppearance(
         (settings.hasCustomDefaultColor() && notificationColor == settings.defaultColor)
 
     when {
+        contactMultiColor && hasSender -> {
+            val count = settings.contactSegmentCount(pkg!!, senderName!!)
+            view.segmentCount = count
+            view.segmentColors = if (count > 1) (0 until count).map {
+                settings.contactSegmentColor(pkg, senderName!!, it)
+            } else emptyList()
+            view.blendSegments = count > 1 && settings.contactBlendSegments(pkg, senderName!!)
+        }
         contactColor != null -> {
             view.segmentCount = 1
             view.segmentColors = emptyList()
@@ -41,7 +53,7 @@ fun configureRingAppearance(
             view.segmentColors = emptyList()
             view.blendSegments = false
         }
-        settings.splitNotificationColors && !hasAppOverride && notificationColors.size in 2..5 -> {
+        settings.splitNotificationColors && !hasAppOverride && !contactCustomized && notificationColors.size in 2..5 -> {
             view.segmentCount = notificationColors.size
             view.segmentColors = notificationColors.take(5)
             view.blendSegments = false
@@ -59,10 +71,20 @@ fun configureRingAppearance(
         view.segmentColors = emptyList()
         view.blendSegments = false
     }
-    val nestedCount = if (appNestedRings && pkg != null) settings.appNestedRingCount(pkg) else settings.nestedRingCount
+    if (view.motionStyle == RingStyle.SWEEP && !effectiveStyle.supportsSweep) {
+        view.motionStyle = RingStyle.SOLID
+    }
+    val nestedCount = when {
+        contactNestedRings && hasSender -> settings.contactNestedRingCount(pkg!!, senderName!!)
+        appNestedRings && pkg != null -> settings.appNestedRingCount(pkg)
+        else -> settings.nestedRingCount
+    }
     val supportedNestedCount = if (effectiveStyle.supportsNestedRings) nestedCount else 1
     view.nestedColors = if (supportedNestedCount > 1) {
         when {
+            contactNestedRings && hasSender -> (0 until supportedNestedCount).map {
+                settings.contactNestedColor(pkg!!, senderName!!, it)
+            }
             contactColor != null -> List(supportedNestedCount) { contactColor }
             appNestedRings && pkg != null -> (0 until supportedNestedCount).map { settings.appNestedColor(pkg, it) }
             appColor != null -> List(supportedNestedCount) { appColor }

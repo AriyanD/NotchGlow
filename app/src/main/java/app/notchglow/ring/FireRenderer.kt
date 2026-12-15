@@ -33,9 +33,16 @@ internal class FireRenderer : ThemeRenderer() {
 
     private val addPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { xfermode = ADD_MODE; isFilterBitmap = true }
     private val blackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.BLACK }
+    private val sweepPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        xfermode = ADD_MODE
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+    }
+    private val sweepOval = RectF()
     private val dst = RectF()
 
     private val STAGES = 12
+    private val SWEEP_TRAIL_DEG = 118f
     private var key = Int.MIN_VALUE
     private val sprites = arrayOfNulls<Bitmap>(STAGES)
     private var rayBitmap: Bitmap? = null
@@ -157,32 +164,72 @@ internal class FireRenderer : ThemeRenderer() {
             sparks.forEach { spawnSpark(it, true) }
             primed = true
         }
-        drawTongues(canvas)
-        drawEmbers(canvas)
+        drawTongues(canvas, p)
+        drawEmbers(canvas, p)
         drawCorona(canvas)
+        if (p.sweep) drawSweepFront(canvas, p)
     }
 
-    private fun drawTongues(canvas: Canvas) {
+    /** 0..1 brightness boost for artwork sitting inside the sweeping flame front. */
+    private fun sweepBoost(angleDeg: Float): Float {
+        val head = -90f + (t * 220f) % 360f
+        val behind = ((head - angleDeg) % 360f + 360f) % 360f
+        if (behind >= SWEEP_TRAIL_DEG) return 0f
+        val q = 1f - behind / SWEEP_TRAIL_DEG
+        return q * q
+    }
+
+    private fun drawSweepFront(canvas: Canvas, p: ThemeParams) {
+        val head = -90f + (t * 220f) % 360f
+        val slices = 18
+        val slice = SWEEP_TRAIL_DEG / slices
+        val radius = DESIGN_CAM_R + 14f
+        sweepOval.set(-radius, -radius, radius, radius)
+        sweepPaint.shader = null
+        for (i in 0 until slices) {
+            val progress = (i + 1f) / slices
+            val start = head - SWEEP_TRAIL_DEG + i * slice
+            val sectionColor = p.segmentColors.takeIf { it.isNotEmpty() }?.let { colors ->
+                val turn = ((start + 90f) % 360f + 360f) % 360f
+                colors[(turn / 360f * colors.size).toInt().coerceIn(0, colors.size - 1)]
+            } ?: Color.rgb(255, 150, 40)
+            val color = mixColor(sectionColor, Color.WHITE, 0.25f + 0.55f * progress)
+            sweepPaint.strokeWidth = 8f + 10f * progress
+            sweepPaint.color = withAlphaF(color, progress * progress * 0.62f)
+            canvas.drawArc(sweepOval, start, slice * 1.35f, false, sweepPaint)
+        }
+        sweepPaint.shader = null
+    }
+
+    private fun drawTongues(canvas: Canvas, p: ThemeParams) {
         val ray = rayBitmap ?: return
         val rays = 40
         for (i in 0 until rays) {
             val base = i.toFloat() / rays * TAU
             val fl = sin(t * 2.4f + i * 1.7f) * 0.5f + cos(t * 3.5f - i * 2.3f) * 0.35f + sin(t * 1.5f + i * 0.7f) * 0.15f
             val a = base + fl * 0.045f
-            val reach = DESIGN_CAM_R + 38f + (fl + 1f) * 30f
+            val angleDeg = a * 180f / Math.PI.toFloat()
+            val boost = if (p.sweep) sweepBoost(angleDeg) else 0f
+            val reach = DESIGN_CAM_R + 38f + (fl + 1f) * 30f + boost * 26f
             val width = 10f + fl * 2.5f
             canvas.save()
-            canvas.rotate(a * 180f / Math.PI.toFloat())
+            canvas.rotate(angleDeg)
             dst.set(DESIGN_CAM_R - 2f, -width * 0.6f, reach, width * 0.6f)
             val color = flameColors.getOrNull(i % flameColors.size.coerceAtLeast(1))
             addPaint.colorFilter = color?.let { PorterDuffColorFilter(it, PorterDuff.Mode.MULTIPLY) }
+            addPaint.alpha = 255
             canvas.drawBitmap(ray, null, dst, addPaint)
+            if (boost > 0.02f) {
+                addPaint.alpha = (255f * boost * 0.85f).toInt().coerceIn(0, 255)
+                canvas.drawBitmap(ray, null, dst, addPaint)
+            }
+            addPaint.alpha = 255
             addPaint.colorFilter = null
             canvas.restore()
         }
     }
 
-    private fun drawEmbers(canvas: Canvas) {
+    private fun drawEmbers(canvas: Canvas, p: ThemeParams) {
         for (f in flames) {
             f.life += dt
             if (f.life >= f.maxLife) { spawnFlame(f, false); continue }
@@ -194,7 +241,8 @@ internal class FireRenderer : ThemeRenderer() {
             val sprite = sprites[(prog * STAGES).toInt().coerceIn(0, STAGES - 1)] ?: continue
             val x = cos(f.angle) * f.r
             val y = sin(f.angle) * f.r
-            addPaint.alpha = (stageAlpha(prog) * 255f * 1.9f).toInt().coerceIn(0, 255)
+            val boost = if (p.sweep) sweepBoost(f.angle * 180f / Math.PI.toFloat()) else 0f
+            addPaint.alpha = (stageAlpha(prog) * 255f * 1.9f * (1f + boost * 0.9f)).toInt().coerceIn(0, 255)
             dst.set(x - radius, y - radius, x + radius, y + radius)
             val color = flameColors.getOrNull((f.angle / TAU * flameColors.size).toInt().mod(flameColors.size.coerceAtLeast(1)))
             addPaint.colorFilter = color?.let { PorterDuffColorFilter(it, PorterDuff.Mode.MULTIPLY) }
@@ -212,8 +260,9 @@ internal class FireRenderer : ThemeRenderer() {
             val y = sin(s.angle) * s.r
             addPaint.style = Paint.Style.FILL
             val color = flameColors.getOrNull((s.angle / TAU * flameColors.size).toInt().mod(flameColors.size.coerceAtLeast(1)))
-            addPaint.color = color?.let { withAlphaF(it, (1f - prog) * 0.85f) }
-                ?: argb(255, (220 - prog * 140).toInt(), 60, (1f - prog) * 0.85f)
+            val sparkBoost = if (p.sweep) sweepBoost(s.angle * 180f / Math.PI.toFloat()) else 0f
+            addPaint.color = color?.let { withAlphaF(it, ((1f - prog) * 0.85f * (1f + sparkBoost)).coerceAtMost(1f)) }
+                ?: argb(255, (220 - prog * 140).toInt(), 60, ((1f - prog) * 0.85f * (1f + sparkBoost)).coerceAtMost(1f))
             canvas.drawCircle(x, y, s.size * (1f - prog * 0.4f), addPaint)
         }
         addPaint.color = Color.WHITE

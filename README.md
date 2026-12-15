@@ -6,7 +6,7 @@ NotchGlow is a notification-light app for Android phones with a punch-hole or di
   <img src="docs/media/poster-1-features-animated.webp" alt="NotchGlow animated feature overview" width="760">
 </p>
 
-**Current release:** 1.1.0  
+**Current release:** 1.1.1  
 **Android requirement:** Android 10 (API 29) or newer  
 **Application ID:** `app.notchglow`
 
@@ -60,8 +60,22 @@ Support is entirely optional. Starring the repository, reporting bugs and sharin
 - Fine control over ring size, thickness, spacing, position and other appearance settings.
 - Per-app appearance and ring configuration, including multi-color and nested-ring options where supported.
 - Pixel Art editor for creating and applying small illuminated pixel designs.
+- AI-assisted Pixel Art: copy a ready-made prompt, describe an image in any compatible AI chat, then import the generated JSON file into the editor.
 - Preview and test actions to check the appearance before relying on live notifications.
 - Background recovery support to help restore notification monitoring after device restarts or app updates.
+
+## AI-assisted Pixel Art
+
+NotchGlow can turn a written idea into a design for its built-in Pixel Art matrix with the help of an AI chat assistant. You do not need to draw every pixel by hand:
+
+1. Open **Pixel Art** in NotchGlow and find the **AI-assisted design** section.
+2. Tap **Copy prompt**. The copied prompt explains the required JSON structure and asks the AI to create a downloadable file named `pixel-art.json`.
+3. Paste the prompt into an AI chat that can create downloadable files. At the end of the prompt, replace the `Design request` placeholder with a description of the image you want. Be specific about the subject, pose, colors and visual style.
+4. The default canvas is **20 × 20**. To use a custom size, enter the desired row count after `Length (rows):` and column count after `Width (columns):` in the human-user note inside the prompt. Each dimension must be between **3 and 60**; leave both blank to use 20 × 20.
+5. Ask the AI to provide the result as the downloadable `pixel-art.json` file. Save that file to your device.
+6. Return to NotchGlow, tap **Import pixel art**, and select the JSON file. The design is loaded onto the editor canvas; review it and tap **Save** to add it to your Saved gallery.
+
+The prompt requests a compact grid, a color palette and a short design name in the format the app understands. The AI service is external to NotchGlow, so the quality of the result depends on the prompt and the AI model. If the AI chat cannot create file attachments, use an AI chat with file-generation support rather than pasting an ordinary text response into the import picker.
 
 The exact appearance and availability of some effects depend on the phone's display cutout, Android version and device manufacturer's system modifications.
 
@@ -130,7 +144,7 @@ The GitHub Actions build workflow also creates debug and release-variant APKs fo
 
 ## Official release and signing
 
-Public releases are created from version tags such as `v1.1.0`. The release workflow verifies the persistent signing secrets, signs the APK with the project's dedicated release keystore, runs unit tests, builds the release APK, and attaches a versioned file such as **NotchGlow-v1.1.0.apk** to the GitHub Release.
+Public releases are created from version tags such as `v1.1.1`. The release workflow verifies the persistent signing secrets, signs the APK with the project's dedicated release keystore, runs unit tests, builds the release APK, and attaches a versioned file such as **NotchGlow-v1.1.1.apk** to the GitHub Release.
 
 Required repository Actions secrets:
 

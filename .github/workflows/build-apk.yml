@@ -16,6 +16,8 @@ on:
       - new5
       - new6
       - new7
+      - '1'
+      - '2'
       - main
   workflow_dispatch:
 

@@ -17,7 +17,7 @@ android {
         val releaseVersion = System.getenv("GITHUB_REF_NAME")
             ?.takeIf { it.matches(Regex("^v[0-9]+[.][0-9]+[.][0-9]+$")) }
             ?.removePrefix("v")
-        val versionNameValue = releaseVersion ?: "1.0.1"
+        val versionNameValue = releaseVersion ?: "1.1.1"
         val versionParts = versionNameValue.split(".").mapNotNull { it.toIntOrNull() }
         val semVerCode = if (versionParts.size == 3) {
             versionParts[0] * 1_000_000 + versionParts[1] * 1_000 + versionParts[2]

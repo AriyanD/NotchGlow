@@ -20,10 +20,10 @@ class InAppRingPreview(private val activity: Activity) {
     private var view: RingView? = null
 
     /** Show the preview, or refresh it if it is already showing. */
-    fun show(color: Int) {
+    fun show(color: Int, forPackage: String? = null) {
         val settings = RingSettings(activity)
         view?.let {
-            configure(it, settings, color)
+            configure(it, settings, color, forPackage)
             return
         }
         val created = RingView(activity).apply {
@@ -32,7 +32,7 @@ class InAppRingPreview(private val activity: Activity) {
             // Same as the live preview: ring only, Pixel Art is never part of the preview.
             pixelArtEnabled = false
             showRingEffect = true
-            configure(this, settings, color)
+            configure(this, settings, color, forPackage)
         }
         activity.addContentView(
             created,
@@ -54,13 +54,14 @@ class InAppRingPreview(private val activity: Activity) {
         view?.animationPaused = paused
     }
 
-    private fun configure(target: RingView, settings: RingSettings, color: Int) {
+    private fun configure(target: RingView, settings: RingSettings, color: Int, forPackage: String? = null) {
         val dm = activity.resources.displayMetrics
-        val pkg = activity.packageName
+        // NotchGlow's own package means "global settings"; another package imitates that app's rules.
+        val pkg = forPackage ?: activity.packageName
         target.ringColor = color or (0xFF shl 24)
         target.motionStyle = settings.resolveMotionStyle(pkg, null)
         target.visualStyle = settings.resolveVisualStyle(pkg, null)
-        target.thicknessPx = settings.thicknessDp * dm.density
+        target.thicknessPx = settings.resolveThicknessDp(pkg) * dm.density
         target.gapPx = settings.gapDp * dm.density
         configureRingAppearance(target, settings, pkg, null, color, emptyList())
         target.showIcon = settings.showAppIcon
@@ -68,12 +69,12 @@ class InAppRingPreview(private val activity: Activity) {
             target.appIcon = null
         } else if (target.appIcon == null) {
             target.appIcon = runCatching {
-                activity.packageManager.getApplicationIcon(pkg).toBitmap(96, 96)
+                activity.packageManager.getApplicationIcon(activity.packageName).toBitmap(96, 96)
             }.getOrNull()
         }
         target.manualCenterX = dm.widthPixels * settings.manualXFraction
         target.manualCenterY = settings.manualYDp * dm.density
-        target.manualRadiusPx = settings.manualRadiusDp * dm.density
+        target.manualRadiusPx = settings.resolveRadiusDp(pkg) * dm.density
         target.requestApplyInsets()
         target.invalidate()
     }

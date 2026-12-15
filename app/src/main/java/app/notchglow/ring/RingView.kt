@@ -189,6 +189,7 @@ class RingView(context: Context) : View(context) {
         blinkAnimator?.cancel()
         blinkAnimator = null
         blinkAlpha = 1f
+        // cycleMs is the ON time; the OFF time is the same length (see blinkOnOffAlpha).
         blinkCycleMs = if (cycleMs > 0L) cycleMs.coerceAtLeast(500L) else 0L
         blinkStartMs = SystemClock.uptimeMillis()
         invalidate()
@@ -199,13 +200,14 @@ class RingView(context: Context) : View(context) {
         pixelArtBlinkAnimator = null
         pixelArtBlinkAlpha = 1f
         if (cycleMs > 0L) {
-            pixelArtBlinkAnimator = ValueAnimator.ofFloat(1f, 0f).apply {
-                duration = (cycleMs / 2L).coerceAtLeast(250L)
-                repeatMode = ValueAnimator.REVERSE
+            val onMs = cycleMs.coerceAtLeast(250L)
+            pixelArtBlinkAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+                duration = onMs * 2L
+                repeatMode = ValueAnimator.RESTART
                 repeatCount = ValueAnimator.INFINITE
                 interpolator = LinearInterpolator()
                 addUpdateListener {
-                    pixelArtBlinkAlpha = it.animatedValue as Float
+                    pixelArtBlinkAlpha = blinkOnOffAlpha((it.animatedFraction * onMs * 2L).toLong(), onMs)
                     invalidate()
                 }
                 start()
@@ -260,6 +262,19 @@ class RingView(context: Context) : View(context) {
         return (0.16f + peak(0.16f, 0.075f, 0.84f) + peak(0.34f, 0.055f, 0.38f)).coerceIn(0.16f, 1f)
     }
 
+    /** 1 during the ON half, 0 during the OFF half (equal lengths), with a soft fade at each edge. */
+    private fun blinkOnOffAlpha(elapsedMs: Long, onMs: Long): Float {
+        val pos = (elapsedMs % (onMs * 2L)).toFloat()
+        if (pos >= onMs) return 0f
+        // Fade both edges so the ring dims down before going dark and comes back from a low glow
+        // instead of snapping between fully on and fully off. Kept short so blinking still feels quick.
+        val fade = (onMs * 0.30f).coerceIn(200f, 450f).coerceAtMost(onMs / 2f)
+        val up = (pos / fade).coerceIn(0f, 1f)
+        val down = ((onMs - pos) / fade).coerceIn(0f, 1f)
+        val k = min(up, down)
+        return k * k * (3f - 2f * k)
+    }
+
     private fun keepAnimating() {
         if (!(previewMode && animationPaused)) postInvalidateOnAnimation()
     }
@@ -267,10 +282,8 @@ class RingView(context: Context) : View(context) {
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         if (persistentMode && blinkCycleMs > 0L) {
-            val phase = ((SystemClock.uptimeMillis() - blinkStartMs) % blinkCycleMs).toFloat() / blinkCycleMs
-            val triangle = if (phase < 0.5f) 1f - phase * 2f else (phase - 0.5f) * 2f
-            // Never fade to fully transparent: the ring must stay on screen while it blinks.
-            blinkAlpha = BLINK_MIN_ALPHA + (1f - BLINK_MIN_ALPHA) * triangle
+            // On for blinkCycleMs, then fully off for the same time.
+            blinkAlpha = blinkOnOffAlpha(SystemClock.uptimeMillis() - blinkStartMs, blinkCycleMs)
             postInvalidateOnAnimation()
         }
         if (r <= 0f && !pixelArtEnabled) return
@@ -342,7 +355,8 @@ class RingView(context: Context) : View(context) {
             cx, cy, unit, ringColor, customColor,
             nestedColors.size.coerceIn(1, 4), nestedColors,
             if (segmentCount > 1) segmentColors.take(segmentCount) else emptyList(),
-            segmentCount.coerceIn(1, 8), blendSegments, spread
+            segmentCount.coerceIn(1, 8), blendSegments, spread,
+            motionStyle == RingStyle.SWEEP
         )
         val renderer = rendererFor(visualStyle)
         val reach = renderer.extent(params) * unit
@@ -582,6 +596,11 @@ class RingView(context: Context) : View(context) {
             canvas.drawLine(cx + start + length * 0.14f, cy - width * 0.12f,
                 cx + start + length * 0.78f, cy + width * 0.12f, paint)
             canvas.restore()
+        }
+        if (motionStyle == RingStyle.SWEEP) {
+            // A bright plasma arc travels around the cutout, lighting the shards as it passes.
+            drawSweepTrail(canvas, r + gapPx + thicknessPx * 0.55f,
+                colorAtAngle(-90f + t * 360f, ringColor), alpha)
         }
         paint.style = Paint.Style.STROKE
         paint.strokeCap = Paint.Cap.ROUND
@@ -1017,8 +1036,14 @@ class RingView(context: Context) : View(context) {
         // Neighbouring rings turn in opposite directions so they never look locked together.
         val direction = if (ringIndex % 2 == 0) 1f else -1f
         val flow = flowPhase(if (motionStyle == RingStyle.SWEEP) 4_500L else 9_000L) * direction
-        // The multi-color gradient only applies to a single ring; nested rings keep their own colors.
-        val palette = if (ringCount == 1) paletteShader() else null
+        // Multi-color sections flow around every ring; each ring starts at a different angle so
+        // nested rings never look like copies of one another.
+        val palette = paletteShader()
+        if (palette != null) {
+            val phaseOffset = ringIndex * (360f / ringCount.coerceAtLeast(1))
+            shaderMatrix.setRotate(flow * 360f + phaseOffset - 90f, cx, cy)
+            palette.setLocalMatrix(shaderMatrix)
+        }
 
         // Soft bloom, then the milky body of the glass.
         for (i in FROST_BLOOM_WIDTH.indices) {
@@ -1073,7 +1098,7 @@ class RingView(context: Context) : View(context) {
         paint.style = Paint.Style.STROKE
         if (motionStyle == RingStyle.SWEEP) {
             val head = -90f + t * 360f * direction
-            drawSweepTrail(canvas, radius, if (ringCount == 1) colorAtAngle(head, base) else base, alpha)
+            drawSweepTrail(canvas, radius, colorAtAngle(head, base), alpha)
         }
     }
 
