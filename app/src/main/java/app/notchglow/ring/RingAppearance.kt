@@ -2,6 +2,24 @@ package app.notchglow.ring
 
 import app.notchglow.data.RingSettings
 
+/** Unsaved contact edits passed to the settings preview while a contact is being configured. */
+data class ContactPreviewDraft(
+    val customized: Boolean,
+    val color: Int,
+    val motionStyle: RingStyle,
+    val visualStyle: RingStyle,
+    val multiColorEnabled: Boolean,
+    val segmentCount: Int,
+    val blendSegments: Boolean,
+    val segmentColors: List<Int>,
+    val nestedRingsEnabled: Boolean,
+    val nestedRingCount: Int,
+    val nestedColors: List<Int>,
+    val sizeEnabled: Boolean,
+    val thicknessDp: Float,
+    val radiusDp: Float
+)
+
 /** Contact options > app options > global options. */
 fun configureRingAppearance(
     view: RingView,
@@ -9,14 +27,20 @@ fun configureRingAppearance(
     sourcePackage: String?,
     senderName: String?,
     notificationColor: Int,
-    notificationColors: List<Int>
+    notificationColors: List<Int>,
+    contactDraft: ContactPreviewDraft? = null
 ) {
     val pkg = sourcePackage
     val hasSender = pkg != null && !senderName.isNullOrBlank()
-    val contactCustomized = hasSender && settings.isContactCustomized(pkg!!, senderName!!)
-    val contactColor = if (hasSender) settings.contactColor(pkg!!, senderName!!) else null
-    val contactMultiColor = contactCustomized && settings.isContactMultiColorEnabled(pkg!!, senderName!!)
-    val contactNestedRings = contactCustomized && settings.isContactNestedRingsEnabled(pkg!!, senderName!!)
+    val draft = contactDraft
+    val contactCustomized = if (draft != null) draft.customized
+        else hasSender && settings.isContactCustomized(pkg!!, senderName!!)
+    val contactColor = if (draft != null) draft.color
+        else if (hasSender) settings.contactColor(pkg!!, senderName!!) else null
+    val contactMultiColor = if (draft != null) draft.customized && draft.multiColorEnabled
+        else contactCustomized && settings.isContactMultiColorEnabled(pkg!!, senderName!!)
+    val contactNestedRings = if (draft != null) draft.customized && draft.nestedRingsEnabled
+        else contactCustomized && settings.isContactNestedRingsEnabled(pkg!!, senderName!!)
     val appColor = pkg?.let(settings::appColor)
     val appMultiColor = pkg?.let(settings::isAppMultiColorEnabled) == true
     val appNestedRings = pkg?.let(settings::isAppNestedRingsEnabled) == true
@@ -30,12 +54,14 @@ fun configureRingAppearance(
 
     when {
         contactMultiColor && hasSender -> {
-            val count = settings.contactSegmentCount(pkg!!, senderName!!)
+            val count = if (draft != null) draft.segmentCount else settings.contactSegmentCount(pkg!!, senderName!!)
             view.segmentCount = count
             view.segmentColors = if (count > 1) (0 until count).map {
-                settings.contactSegmentColor(pkg, senderName!!, it)
+                if (draft != null) draft.segmentColors.getOrElse(it) { 0 }
+                else settings.contactSegmentColor(pkg, senderName!!, it)
             } else emptyList()
-            view.blendSegments = count > 1 && settings.contactBlendSegments(pkg, senderName!!)
+            view.blendSegments = count > 1 &&
+                (if (draft != null) draft.blendSegments else settings.contactBlendSegments(pkg, senderName!!))
         }
         contactColor != null -> {
             view.segmentCount = 1
@@ -65,7 +91,9 @@ fun configureRingAppearance(
         }
     }
 
-    val effectiveStyle = settings.resolveVisualStyle(pkg, senderName)
+    val effectiveStyle = if (draft != null) {
+        if (draft.customized) draft.visualStyle else pkg?.let { settings.effectiveAppVisualStyle(it) } ?: settings.visualStyle
+    } else settings.resolveVisualStyle(pkg, senderName)
     if (!effectiveStyle.supportsMultiColor) {
         view.segmentCount = 1
         view.segmentColors = emptyList()
@@ -75,7 +103,8 @@ fun configureRingAppearance(
         view.motionStyle = RingStyle.SOLID
     }
     val nestedCount = when {
-        contactNestedRings && hasSender -> settings.contactNestedRingCount(pkg!!, senderName!!)
+        contactNestedRings && hasSender -> if (draft != null) draft.nestedRingCount
+            else settings.contactNestedRingCount(pkg!!, senderName!!)
         appNestedRings && pkg != null -> settings.appNestedRingCount(pkg)
         else -> settings.nestedRingCount
     }
@@ -83,7 +112,8 @@ fun configureRingAppearance(
     view.nestedColors = if (supportedNestedCount > 1) {
         when {
             contactNestedRings && hasSender -> (0 until supportedNestedCount).map {
-                settings.contactNestedColor(pkg!!, senderName!!, it)
+                if (draft != null) draft.nestedColors.getOrElse(it) { contactColor ?: 0 }
+                else settings.contactNestedColor(pkg!!, senderName!!, it)
             }
             contactColor != null -> List(supportedNestedCount) { contactColor }
             appNestedRings && pkg != null -> (0 until supportedNestedCount).map { settings.appNestedColor(pkg, it) }

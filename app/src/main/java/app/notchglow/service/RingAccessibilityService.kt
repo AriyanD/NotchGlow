@@ -23,6 +23,7 @@ import android.view.accessibility.AccessibilityEvent
 import androidx.core.graphics.drawable.toBitmap
 import app.notchglow.data.RingSettings
 import app.notchglow.data.PixelArtMode
+import app.notchglow.ring.ContactPreviewDraft
 import app.notchglow.ring.RingView
 import app.notchglow.ring.configureRingAppearance
 
@@ -275,33 +276,57 @@ class RingAccessibilityService : AccessibilityService() {
 
     /** App whose appearance the settings preview imitates (NotchGlow itself = global settings). */
     private var previewPackage: String? = null
+    /** Contact (sender name) whose settings the preview imitates, or null for app/global mode. */
+    private var previewSender: String? = null
+    private var previewContactDraft: ContactPreviewDraft? = null
 
-    fun showPreviewRing(color: Int, forPackage: String? = null) {
+    fun showPreviewRing(
+        color: Int,
+        forPackage: String? = null,
+        forSender: String? = null,
+        contactDraft: ContactPreviewDraft? = null
+    ) {
         previewRequested = true
         previewColor = color
         previewPackage = forPackage ?: packageName
+        previewSender = forSender
+        previewContactDraft = contactDraft
         showOverlay(color, previewPackage, preview = true)
     }
 
-    fun refreshPreviewRing(color: Int, forPackage: String? = null) {
+    fun refreshPreviewRing(
+        color: Int,
+        forPackage: String? = null,
+        forSender: String? = null,
+        contactDraft: ContactPreviewDraft? = null
+    ) {
         previewColor = color
         val targetPackage = forPackage ?: packageName
         handler.post {
+            previewSender = forSender
+            previewContactDraft = contactDraft
             val view = ringView
             if (!previewActive || view == null) {
-                showPreviewRing(color, targetPackage)
+                showPreviewRing(color, targetPackage, forSender, contactDraft)
                 return@post
             }
             previewPackage = targetPackage
             currentSourcePackage = targetPackage
+            currentSenderName = forSender
             val settings = RingSettings(this)
+            val draft = contactDraft
             currentBaseColor = color
             view.ringColor = color or (0xFF shl 24)
-            view.motionStyle = settings.resolveMotionStyle(currentSourcePackage, currentSenderName)
-            view.visualStyle = settings.resolveVisualStyle(currentSourcePackage, currentSenderName)
-            view.thicknessPx = settings.resolveThicknessDp(currentSourcePackage, currentSenderName) * resources.displayMetrics.density
+            view.motionStyle = if (draft != null) {
+                if (draft.customized) draft.motionStyle else settings.resolveMotionStyle(targetPackage, null)
+            } else settings.resolveMotionStyle(currentSourcePackage, forSender)
+            view.visualStyle = if (draft != null) {
+                if (draft.customized) draft.visualStyle else settings.effectiveAppVisualStyle(targetPackage)
+            } else settings.resolveVisualStyle(currentSourcePackage, forSender)
+            view.thicknessPx = (if (draft != null && draft.customized && draft.sizeEnabled) draft.thicknessDp
+                else settings.resolveThicknessDp(currentSourcePackage, null)) * resources.displayMetrics.density
             view.gapPx = settings.gapDp * resources.displayMetrics.density
-            configureAppearance(view, settings, currentSourcePackage, currentSenderName, color, currentNotificationColors)
+            configureAppearance(view, settings, currentSourcePackage, currentSenderName, color, currentNotificationColors, draft)
             view.showIcon = settings.showAppIcon
             if (!settings.showAppIcon) {
                 view.appIcon = null
@@ -313,7 +338,8 @@ class RingAccessibilityService : AccessibilityService() {
             val dm = resources.displayMetrics
             view.manualCenterX = dm.widthPixels * settings.manualXFraction
             view.manualCenterY = settings.manualYDp * dm.density
-            view.manualRadiusPx = settings.resolveRadiusDp(currentSourcePackage, currentSenderName) * dm.density
+            view.manualRadiusPx = (if (draft != null && draft.customized && draft.sizeEnabled) draft.radiusDp
+                else settings.resolveRadiusDp(currentSourcePackage, null)) * dm.density
             view.requestApplyInsets()
             view.invalidate()
         }
@@ -361,8 +387,9 @@ class RingAccessibilityService : AccessibilityService() {
         sourcePackage: String?,
         senderName: String?,
         notificationColor: Int,
-        notificationColors: List<Int>
-    ) = configureRingAppearance(view, settings, sourcePackage, senderName, notificationColor, notificationColors)
+        notificationColors: List<Int>,
+        contactDraft: ContactPreviewDraft? = null
+    ) = configureRingAppearance(view, settings, sourcePackage, senderName, notificationColor, notificationColors, contactDraft)
 
     private fun showOverlay(
         color: Int,
@@ -406,14 +433,16 @@ class RingAccessibilityService : AccessibilityService() {
 
             // A settings preview is only shown while the app is visible.
             if (preview && screenWasOff) return@postGuarded
+            val effectiveSender = if (preview) previewSender else senderName
+            val draft = if (preview) previewContactDraft else null
             val pixelArtEnabledForSource =
                 (sourcePackage == null || settings.isAppPixelArtEnabled(sourcePackage)) &&
-                (sourcePackage == null || senderName.isNullOrBlank() ||
-                    settings.isContactPixelArtEnabled(sourcePackage, senderName))
+                (sourcePackage == null || effectiveSender.isNullOrBlank() ||
+                    settings.isContactPixelArtEnabled(sourcePackage, effectiveSender))
             val pixelArtActive = !preview && settings.pixelArtMode != PixelArtMode.OFF &&
                 pixelArtEnabledForSource
             val pixelArtDesign = if (pixelArtActive)
-                settings.resolvePixelArtDesign(sourcePackage, senderName) else null
+                settings.resolvePixelArtDesign(sourcePackage, effectiveSender) else null
             val ringActive = preview || (settings.enabled && settings.pixelArtMode != PixelArtMode.ALONE &&
                 (sourcePackage == null || settings.isAppEnabled(sourcePackage)))
             if (!preview && !ringActive && !pixelArtActive) return@postGuarded
@@ -428,7 +457,7 @@ class RingAccessibilityService : AccessibilityService() {
             removeOverlay(clearBlackSession = true)
             previewActive = preview
             currentSourcePackage = sourcePackage
-            currentSenderName = senderName
+            currentSenderName = effectiveSender
             currentBaseColor = color
             currentNotificationColors = notificationColors
             persistentUntilUnlock = !preview && ringActive && keepUntilUnlock && keyguardLocked
@@ -453,16 +482,22 @@ class RingAccessibilityService : AccessibilityService() {
             val view = RingView(this).apply {
                 setBackgroundColor(if (!preview && keyguardLocked) Color.BLACK else Color.TRANSPARENT)
                 ringColor = color or (0xFF shl 24)
-                motionStyle = settings.resolveMotionStyle(sourcePackage, senderName)
-                visualStyle = settings.resolveVisualStyle(sourcePackage, senderName)
-                thicknessPx = settings.resolveThicknessDp(sourcePackage, senderName) * dm.density
+                motionStyle = if (draft != null) {
+                    if (draft.customized) draft.motionStyle else settings.resolveMotionStyle(sourcePackage, null)
+                } else settings.resolveMotionStyle(sourcePackage, effectiveSender)
+                visualStyle = if (draft != null) {
+                    if (draft.customized) draft.visualStyle else settings.effectiveAppVisualStyle(sourcePackage ?: packageName)
+                } else settings.resolveVisualStyle(sourcePackage, effectiveSender)
+                thicknessPx = (if (draft != null && draft.customized && draft.sizeEnabled) draft.thicknessDp
+                    else settings.resolveThicknessDp(sourcePackage, effectiveSender)) * dm.density
                 gapPx = settings.gapDp * dm.density
-                configureAppearance(this, settings, sourcePackage, senderName, color, notificationColors)
+                configureAppearance(this, settings, sourcePackage, effectiveSender, color, notificationColors, draft)
                 showIcon = settings.showAppIcon
                 appIcon = icon
                 manualCenterX = dm.widthPixels * settings.manualXFraction
                 manualCenterY = settings.manualYDp * dm.density
-                manualRadiusPx = settings.resolveRadiusDp(sourcePackage, senderName) * dm.density
+                manualRadiusPx = (if (draft != null && draft.customized && draft.sizeEnabled) draft.radiusDp
+                    else settings.resolveRadiusDp(sourcePackage, effectiveSender)) * dm.density
                 // The settings preview is intentionally ring-only. Pixel Art is
                 // rendered only by real notification overlays and in its own tab.
                 pixelArtEnabled = pixelArtActive
@@ -596,7 +631,7 @@ class RingAccessibilityService : AccessibilityService() {
         view.showRingEffect = false
         view.showIcon = false
         if (!view.pixelArtEnabled && !keepBlackUntilScreenOff) {
-            if (previewRequested) showPreviewRing(previewColor, previewPackage) else hideRing()
+            if (previewRequested) showPreviewRing(previewColor, previewPackage, previewSender, previewContactDraft) else hideRing()
         } else if (!persistentUntilUnlock && !pixelArtPersistentUntilUnlock) {
             releaseWake()
             scheduleBlackBackingTimeout()

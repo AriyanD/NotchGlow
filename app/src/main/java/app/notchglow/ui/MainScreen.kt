@@ -115,6 +115,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import app.notchglow.data.RingSettings
 import app.notchglow.data.PixelArtMode
 import app.notchglow.data.PresetPixelArt
+import app.notchglow.ring.ContactPreviewDraft
 import app.notchglow.ring.InAppRingPreview
 import app.notchglow.ring.RingStyle
 import app.notchglow.service.RingAccessibilityService
@@ -287,6 +288,9 @@ fun MainScreen(settings: RingSettings) {
     var blendSegments by remember { mutableStateOf(settings.blendSegments) }
     var rulesVersion by remember { mutableIntStateOf(0) }
     var dialogApp by remember { mutableStateOf<AppInfo?>(null) }
+    // Contact being edited in the per-app dialog, so the ring preview can imitate its settings.
+    var previewContact by remember { mutableStateOf<String?>(null) }
+    var previewContactDraft by remember { mutableStateOf<ContactPreviewDraft?>(null) }
     var appSearchQuery by remember { mutableStateOf("") }
     val notchListState = rememberLazyListState()
     val density = LocalDensity.current
@@ -326,14 +330,14 @@ fun MainScreen(settings: RingSettings) {
             listOf<Any?>(
                 defaultColor, showIcon, segmentCount, nestedCount, thickness, motionStyle,
                 visualStyle, manualX, manualY, manualRadius, blendSegments, colorRefresh,
-                previewTick, dialogApp?.pkg
+                previewTick, dialogApp?.pkg, previewContact, previewContactDraft
             )
         }.collectLatest {
             delay(24)
             repeat(12) {
                 val service = RingAccessibilityService.instance
                 if (service != null) {
-                    service.refreshPreviewRing(defaultColor, dialogApp?.pkg)
+                    service.refreshPreviewRing(defaultColor, dialogApp?.pkg, previewContact, previewContactDraft)
                     return@collectLatest
                 }
                 delay(250)
@@ -353,11 +357,11 @@ fun MainScreen(settings: RingSettings) {
             listOf<Any?>(
                 defaultColor, showIcon, segmentCount, nestedCount, thickness, motionStyle,
                 visualStyle, manualX, manualY, manualRadius, blendSegments, colorRefresh,
-                previewTick, dialogApp?.pkg
+                previewTick, dialogApp?.pkg, previewContact, previewContactDraft
             )
         }.collectLatest {
             delay(24)
-            preview.show(defaultColor, dialogApp?.pkg)
+            preview.show(defaultColor, dialogApp?.pkg, previewContact, previewContactDraft)
         }
     }
     // Perf: the live preview ring is a full-screen animated overlay drawn on this same main
@@ -738,8 +742,8 @@ fun MainScreen(settings: RingSettings) {
                             rulesVersion++
                         }
                         Text(
-                            if (allAppsDefaultEnabled) "All apps are enabled by default except Phone and Clock. Changing this mode resets individual app on/off overrides."
-                            else "All apps are OFF by default. Enable each app separately below. Changing this mode resets individual app on/off overrides; Phone and Clock stay OFF by default.",
+                            if (allAppsDefaultEnabled) "All apps are enabled by default except Phone and Clock. Each mode remembers its own per-app choices, so switching this off and back on restores them."
+                            else "All apps are OFF by default. Enable each app separately below. Each mode remembers its own per-app choices, so switching this on and back off restores them; Phone and Clock stay OFF by default.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -921,6 +925,30 @@ fun MainScreen(settings: RingSettings) {
         val effectiveContactVisual = if (contactCustomized) contactVisual else effectiveVisual
         val contactMultiColorSupported = effectiveContactVisual.supportsMultiColor
         val contactNestedRingsSupported = effectiveContactVisual.supportsNestedRings
+        // Publish the unsaved contact draft so the live preview shows this contact while editing.
+        LaunchedEffect(app.pkg, contactName, contactColor, contactCustomized, contactMotion, contactVisual,
+            contactMultiColorEnabled, contactSegmentCount, contactBlendSegments, contactSegmentColors,
+            contactNestedRingsEnabled, contactNestedRingCount, contactNestedColors, contactSizeEnabled,
+            contactThickness, contactRadius) {
+            val trimmed = contactName.trim()
+            previewContact = trimmed.ifBlank { null }
+            previewContactDraft = if (trimmed.isBlank()) null else ContactPreviewDraft(
+                customized = contactCustomized,
+                color = contactColor,
+                motionStyle = contactMotion,
+                visualStyle = contactVisual,
+                multiColorEnabled = contactMultiColorEnabled,
+                segmentCount = contactSegmentCount,
+                blendSegments = contactBlendSegments,
+                segmentColors = contactSegmentColors,
+                nestedRingsEnabled = contactNestedRingsEnabled,
+                nestedRingCount = contactNestedRingCount,
+                nestedColors = contactNestedColors,
+                sizeEnabled = contactSizeEnabled,
+                thicknessDp = contactThickness,
+                radiusDp = contactRadius
+            )
+        }
         LaunchedEffect(app.pkg, effectiveContactVisual, contactCustomized) {
             if (contactCustomized) {
                 if (!contactMultiColorSupported && contactMultiColorEnabled) contactMultiColorEnabled = false
@@ -930,7 +958,12 @@ fun MainScreen(settings: RingSettings) {
                 }
             }
         }
-        fun closeDialog() { dialogApp = null; rulesVersion++ }
+        fun closeDialog() {
+            dialogApp = null
+            previewContact = null
+            previewContactDraft = null
+            rulesVersion++
+        }
         fun resetContactDraft() {
             editingContact = null
             contactName = ""
@@ -1010,6 +1043,7 @@ fun MainScreen(settings: RingSettings) {
             }
             resetContactDraft()
             rulesVersion++
+            previewTick++
         }
         // Done / outside tap / back: never silently drop a contact the user was typing or editing.
         fun requestClose() {
@@ -1529,6 +1563,7 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
     val context = LocalContext.current
     var mode by remember { mutableStateOf(settings.pixelArtMode) }
     var defaultDesignId by remember { mutableStateOf(settings.pixelArtDefaultDesignId) }
+    var allPixelArtDefaultEnabled by remember { mutableStateOf(settings.allAppsPixelArtDefaultEnabled) }
     val density = LocalDensity.current.density
     val canvasCache = remember { PixelArtCanvasCache() }
     fun setMode(next: PixelArtMode) {
@@ -2049,6 +2084,19 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
             Column(Modifier.padding(14.dp).bringIntoViewRequester(appSearchRequester),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SectionHeading("Apps and contact assignments")
+                SettingGroup {
+                    SwitchRow("Default: enable Pixel Art for all apps", allPixelArtDefaultEnabled) {
+                        allPixelArtDefaultEnabled = it
+                        settings.allAppsPixelArtDefaultEnabled = it
+                        assignmentRefresh++
+                    }
+                    Text(
+                        if (allPixelArtDefaultEnabled) "All apps show Pixel Art by default except Phone and Clock. Each mode remembers its own per-app choices, so switching this off and back on restores them."
+                        else "Pixel Art is OFF for all apps by default. Enable each app separately below. Each mode remembers its own per-app choices, so switching this on and back off restores them; Phone and Clock stay OFF by default.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
                 Text("Choose an app to configure its Pixel Art design and contact-specific overrides.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 OutlinedTextField(
@@ -2377,18 +2425,25 @@ private fun AboutAppScreen(modifier: Modifier = Modifier) {
                 HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.75f))
                 Text("NotchGlow is free and built in spare time. If it is useful to you and you would like to support further development, you can use one of the options below.",
                     style = MaterialTheme.typography.bodyMedium)
-                Text("USDT · TRC-20", style = MaterialTheme.typography.titleSmall)
-                Text("TRON network", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("TA1Sy5jxd1EM6tMiuAV186ginYpVCdE6TP", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-                    TextButton(onClick = { copyAddress("USDT TRC-20", "TA1Sy5jxd1EM6tMiuAV186ginYpVCdE6TP") }) { Text("Copy") }
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("USDT · TRC-20", style = MaterialTheme.typography.titleSmall)
+                    Text("TRON network", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("TA1Sy5jxd1EM6tMiuAV186ginYpVCdE6TP", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                        TextButton(onClick = { copyAddress("USDT TRC-20", "TA1Sy5jxd1EM6tMiuAV186ginYpVCdE6TP") }) { Text("Copy") }
+                    }
                 }
-                Spacer(Modifier.fillMaxWidth().height(1.dp).background(MaterialTheme.colorScheme.outlineVariant))
-                Text("BNB · BEP-20", style = MaterialTheme.typography.titleSmall)
-                Text("BNB Smart Chain", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("0x8417CBbeafDB90Cd92105DEA44eEEb2434901b39", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-                    TextButton(onClick = { copyAddress("BNB BEP-20", "0x8417CBbeafDB90Cd92105DEA44eEEb2434901b39") }) { Text("Copy") }
+                HorizontalDivider(
+                    modifier = Modifier.padding(vertical = 6.dp),
+                    color = MaterialTheme.colorScheme.outlineVariant
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("BNB · BEP-20", style = MaterialTheme.typography.titleSmall)
+                    Text("BNB Smart Chain", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("0x8417CBbeafDB90Cd92105DEA44eEEb2434901b39", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                        TextButton(onClick = { copyAddress("BNB BEP-20", "0x8417CBbeafDB90Cd92105DEA44eEEb2434901b39") }) { Text("Copy") }
+                    }
                 }
                 Text("⚠️ Always choose the matching network in your wallet; a transfer on the wrong network can be lost.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)

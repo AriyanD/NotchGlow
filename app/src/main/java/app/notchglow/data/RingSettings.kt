@@ -70,6 +70,32 @@ class RingSettings(context: Context) {
             prefs.edit().putString("pixel_art_default_design",
                 prefs.getString("pixel_art_selected_design", null).orEmpty()).apply()
         }
+        // Per-app on/off choices are now stored separately for the all-on and all-off modes so
+        // switching the global default no longer wipes the individual choices. Move the old
+        // single-mode overrides into the mode that is active right now.
+        val legacyRingOverrides = prefs.all.keys.filter { it.startsWith("app_enabled_") }
+        if (legacyRingOverrides.isNotEmpty()) {
+            val editor = prefs.edit()
+            val prefix = if (prefs.getBoolean("all_apps_default_enabled", true)) "app_override_on_" else "app_override_off_"
+            legacyRingOverrides.forEach { key ->
+                val pkg = key.removePrefix("app_enabled_")
+                if (!prefs.contains(prefix + pkg)) editor.putBoolean(prefix + pkg, prefs.getBoolean(key, false))
+                editor.remove(key)
+            }
+            editor.apply()
+        }
+        val legacyPixelOverrides = prefs.all.keys.filter { it.startsWith("pixel_app_enabled_") }
+        if (legacyPixelOverrides.isNotEmpty()) {
+            val editor = prefs.edit()
+            legacyPixelOverrides.forEach { key ->
+                val pkg = key.removePrefix("pixel_app_enabled_")
+                if (!prefs.contains("pixel_app_override_on_$pkg")) {
+                    editor.putBoolean("pixel_app_override_on_$pkg", prefs.getBoolean(key, false))
+                }
+                editor.remove(key)
+            }
+            editor.apply()
+        }
     }
 
     var skipAlarmsAndCalls: Boolean
@@ -239,9 +265,22 @@ class RingSettings(context: Context) {
     fun setAppPixelArtDesign(pkg: String, id: String?) {
         prefs.edit().apply { if (id == null) remove("pixel_app_design_$pkg") else putString("pixel_app_design_$pkg", id) }.apply()
     }
-    fun isAppPixelArtEnabled(pkg: String): Boolean = prefs.getBoolean("pixel_app_enabled_$pkg", !isSensitivePackage(pkg))
+    var allAppsPixelArtDefaultEnabled: Boolean
+        get() = prefs.getBoolean("all_apps_pixel_art_default_enabled", true)
+        set(value) { prefs.edit().putBoolean("all_apps_pixel_art_default_enabled", value).apply() }
+
+    fun isAppPixelArtEnabled(pkg: String): Boolean {
+        val mode = allAppsPixelArtDefaultEnabled
+        val key = if (mode) "pixel_app_override_on_$pkg" else "pixel_app_override_off_$pkg"
+        if (prefs.contains(key)) return prefs.getBoolean(key, mode)
+        val legacyKey = "pixel_app_enabled_$pkg"
+        if (prefs.contains(legacyKey)) return prefs.getBoolean(legacyKey, mode && !isSensitivePackage(pkg))
+        return mode && !isSensitivePackage(pkg)
+    }
     fun setAppPixelArtEnabled(pkg: String, enabled: Boolean) {
-        prefs.edit().putBoolean("pixel_app_enabled_$pkg", enabled).apply()
+        val mode = allAppsPixelArtDefaultEnabled
+        val key = if (mode) "pixel_app_override_on_$pkg" else "pixel_app_override_off_$pkg"
+        prefs.edit().putBoolean(key, enabled).apply()
     }
     private fun pixelContactEnabledKey(pkg: String, sender: String) =
         "pixel_contact_enabled_${pkg}_${encodeText(normalizeContact(sender))}"
@@ -450,15 +489,21 @@ class RingSettings(context: Context) {
     }
     var allAppsDefaultEnabled: Boolean
         get() = prefs.getBoolean("all_apps_default_enabled", true)
-        set(value) {
-            val editor = prefs.edit().putBoolean("all_apps_default_enabled", value)
-            prefs.all.keys.filter { it.startsWith("app_enabled_") }.forEach { editor.remove(it) }
-            editor.apply()
-        }
+        set(value) { prefs.edit().putBoolean("all_apps_default_enabled", value).apply() }
 
-    fun isAppEnabled(pkg: String): Boolean =
-        prefs.getBoolean("app_enabled_$pkg", allAppsDefaultEnabled && !isSensitivePackage(pkg))
-    fun setAppEnabled(pkg: String, enabled: Boolean) { prefs.edit().putBoolean("app_enabled_$pkg", enabled).apply() }
+    fun isAppEnabled(pkg: String): Boolean {
+        val mode = allAppsDefaultEnabled
+        val key = if (mode) "app_override_on_$pkg" else "app_override_off_$pkg"
+        if (prefs.contains(key)) return prefs.getBoolean(key, mode)
+        val legacyKey = "app_enabled_$pkg"
+        if (prefs.contains(legacyKey)) return prefs.getBoolean(legacyKey, mode && !isSensitivePackage(pkg))
+        return mode && !isSensitivePackage(pkg)
+    }
+    fun setAppEnabled(pkg: String, enabled: Boolean) {
+        val mode = allAppsDefaultEnabled
+        val key = if (mode) "app_override_on_$pkg" else "app_override_off_$pkg"
+        prefs.edit().putBoolean(key, enabled).apply()
+    }
 
     private fun appMotionKey(pkg: String) = "app_motion_style_$pkg"
     private fun appVisualKey(pkg: String) = "app_visual_style_$pkg"
