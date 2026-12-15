@@ -64,6 +64,12 @@ class RingSettings(context: Context) {
                 putBoolean("pixel_art_default_ratio_migrated_v2", true)
             }.apply()
         }
+        // General Pixel Art mode used to follow whatever design was selected on the canvas.
+        // Keep that choice once as the initial default, then the settings dropdown owns it.
+        if (!prefs.contains("pixel_art_default_design")) {
+            prefs.edit().putString("pixel_art_default_design",
+                prefs.getString("pixel_art_selected_design", null).orEmpty()).apply()
+        }
     }
 
     var skipAlarmsAndCalls: Boolean
@@ -96,11 +102,11 @@ class RingSettings(context: Context) {
             ?.let { runCatching { PixelArtMode.valueOf(it) }.getOrNull() } ?: PixelArtMode.OFF
         set(v) { prefs.edit().putString("pixel_art_mode", v.name).apply() }
     var pixelArtRows: Int
-        get() = prefs.getInt("pixel_art_rows", 16).coerceIn(3, 60)
-        set(v) { prefs.edit().putInt("pixel_art_rows", v.coerceIn(3, 60)).apply() }
+        get() = prefs.getInt("pixel_art_rows", 16).coerceIn(3, 100)
+        set(v) { prefs.edit().putInt("pixel_art_rows", v.coerceIn(3, 100)).apply() }
     var pixelArtColumns: Int
-        get() = prefs.getInt("pixel_art_columns", 9).coerceIn(3, 60)
-        set(v) { prefs.edit().putInt("pixel_art_columns", v.coerceIn(3, 60)).apply() }
+        get() = prefs.getInt("pixel_art_columns", 9).coerceIn(3, 100)
+        set(v) { prefs.edit().putInt("pixel_art_columns", v.coerceIn(3, 100)).apply() }
     var pixelArtSelectedColor: Int
         get() = prefs.getInt("pixel_art_selected_color", Color.CYAN)
         set(v) { prefs.edit().putInt("pixel_art_selected_color", v).apply() }
@@ -125,8 +131,8 @@ class RingSettings(context: Context) {
         val oldRows = pixelArtRows
         val oldColumns = pixelArtColumns
         val oldColors = pixelArtColors()
-        val newRows = rows.coerceIn(3, 60)
-        val newColumns = columns.coerceIn(3, 60)
+        val newRows = rows.coerceIn(3, 100)
+        val newColumns = columns.coerceIn(3, 100)
         val resized = MutableList(newRows * newColumns) { 0 }
         for (row in 0 until minOf(oldRows, newRows)) {
             for (column in 0 until minOf(oldColumns, newColumns)) {
@@ -135,6 +141,15 @@ class RingSettings(context: Context) {
         }
         prefs.edit().putInt("pixel_art_rows", newRows).putInt("pixel_art_columns", newColumns)
             .putString("pixel_art_colors", resized.joinToString(",")).apply()
+    }
+
+    /** Replaces the grid size and its pixels in a single preference write (used while resizing). */
+    fun setPixelArtGrid(rows: Int, columns: Int, colors: List<Int>) {
+        val safeRows = rows.coerceIn(3, 100)
+        val safeColumns = columns.coerceIn(3, 100)
+        val normalized = List(safeRows * safeColumns) { colors.getOrElse(it) { 0 } }
+        prefs.edit().putInt("pixel_art_rows", safeRows).putInt("pixel_art_columns", safeColumns)
+            .putString("pixel_art_colors", normalized.joinToString(",")).apply()
     }
 
     var pixelArtDurationMs: Int
@@ -159,6 +174,11 @@ class RingSettings(context: Context) {
         get() = prefs.getString("pixel_art_selected_design", null)
         set(v) { prefs.edit().putString("pixel_art_selected_design", v).apply() }
 
+    /** Design used by the general Pixel Art mode, chosen by name in the Pixel Art settings. */
+    var pixelArtDefaultDesignId: String?
+        get() = prefs.getString("pixel_art_default_design", "").orEmpty().ifEmpty { null }
+        set(v) { prefs.edit().putString("pixel_art_default_design", v.orEmpty()).apply() }
+
     private fun encodeText(value: String): String =
         Base64.encodeToString(value.toByteArray(Charsets.UTF_8), Base64.NO_WRAP or Base64.URL_SAFE)
     private fun decodeText(value: String): String =
@@ -168,8 +188,8 @@ class RingSettings(context: Context) {
         prefs.getString("pixel_art_designs", "").orEmpty().split(';').mapNotNull { item ->
             val parts = item.split('~', limit = 5)
             if (parts.size != 5) return@mapNotNull null
-            val rows = parts[2].toIntOrNull()?.coerceIn(3, 60) ?: return@mapNotNull null
-            val columns = parts[3].toIntOrNull()?.coerceIn(3, 60) ?: return@mapNotNull null
+            val rows = parts[2].toIntOrNull()?.coerceIn(3, 100) ?: return@mapNotNull null
+            val columns = parts[3].toIntOrNull()?.coerceIn(3, 100) ?: return@mapNotNull null
             val colors = parts[4].split(',').mapNotNull { it.toIntOrNull() }
             PixelArtDesign(parts[0], decodeText(parts[1]), rows, columns,
                 List(rows * columns) { colors.getOrElse(it) { 0 } })
@@ -188,8 +208,8 @@ class RingSettings(context: Context) {
         // record in place so every assignment continues following the edited artwork.
         // Built-in presets are read-only: an attempt to "update" one always creates a new entry.
         val id = existingId?.takeUnless { PresetPixelArt.isPreset(it) } ?: System.currentTimeMillis().toString()
-        val safeRows = rows.coerceIn(3, 60)
-        val safeColumns = columns.coerceIn(3, 60)
+        val safeRows = rows.coerceIn(3, 100)
+        val safeColumns = columns.coerceIn(3, 100)
         val design = PixelArtDesign(id, name.trim().ifBlank { "Design" }, safeRows, safeColumns,
             List(safeRows * safeColumns) { colors.getOrElse(it) { 0 } })
         val all = pixelArtDesigns().toMutableList()
@@ -204,6 +224,7 @@ class RingSettings(context: Context) {
         if (PresetPixelArt.isPreset(id)) return // the 16 built-in designs can never be deleted
         persistPixelArtDesigns(pixelArtDesigns().filterNot { it.id == id })
         if (selectedPixelArtDesignId == id) selectedPixelArtDesignId = null
+        if (pixelArtDefaultDesignId == id) pixelArtDefaultDesignId = null
         prefs.all.keys.filter { it.startsWith("pixel_app_design_") || it.startsWith("pixel_contact_design_") }
             .forEach { key -> if (prefs.getString(key, null) == id) prefs.edit().remove(key).apply() }
     }
@@ -249,7 +270,7 @@ class RingSettings(context: Context) {
             if (contactId != null) return pixelArtDesign(contactId)
         }
         val appId = pkg?.let(::appPixelArtDesign)
-        return pixelArtDesign(appId ?: selectedPixelArtDesignId)
+        return pixelArtDesign(appId ?: pixelArtDefaultDesignId)
     }
 
     /** Export all preferences, including app/contact rules and the complete Pixel Art gallery. */

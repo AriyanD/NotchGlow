@@ -24,6 +24,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -1433,13 +1435,13 @@ The file "pixel-art.json" must contain exactly this JSON format:
 
 Rules:
 1. The default grid is 20 x 20: "columns": 20 and "rows": 20. Every string in "pixels" must have exactly "columns" characters and there must be exactly "rows" strings.
-2. "columns" and "rows" must stay between 3 and 60. Use 20 x 20 unless the human filled in the Length or Width line in the user note below; if only one of them is filled, keep the other one at 20; if a value is outside 3 to 60, ignore it and use 20.
+2. "columns" and "rows" must stay between 3 and 100. Use 20 x 20 unless the human filled in the Length or Width line in the user note below; if only one of them is filled, keep the other one at 20; if a value is outside 3 to 100, ignore it and use 20.
 3. Each character in "pixels" is a key of "palette". Use "." for an empty (transparent) cell. Use 2 to 8 colors, each written as a 6-digit hex color like "#FF1744".
 4. Use single characters as palette keys (letters or digits) and keep the drawing simple, centered and readable on a small grid.
 5. The file "pixel-art.json" must contain only the JSON object: no markdown, no code fences, no comments and no extra text.
 
 === NOTE FOR THE HUMAN USER - NOT PART OF THE DESIGN REQUEST. THE AI MUST NOT DRAW OR DESCRIBE THIS BLOCK; IT ONLY READS THE LENGTH AND WIDTH VALUES BELOW. ===
-The default matrix is 20 x 20. If you want the default size, leave Length and Width empty. If you want a different size, write the numbers after Length (rows) and Width (columns), between 3 and 60.
+The default matrix is 20 x 20. If you want the default size, leave Length and Width empty. If you want a different size, write the numbers after Length (rows) and Width (columns), between 3 and 100.
 Length (rows):
 Width (columns):
 === END OF NOTE FOR THE HUMAN USER ===
@@ -1493,7 +1495,7 @@ private fun parseAiPixelArt(raw: String): ImportedPixelArt? {
         rows = g.length()
         columns = (0 until g.length()).maxOfOrNull { g.optString(it).length } ?: 0
     }
-    if (rows !in 3..60 || columns !in 3..60) return null
+    if (rows !in 3..100 || columns !in 3..100) return null
 
     val colors = MutableList(rows * columns) { 0 }
     if (g != null) {
@@ -1526,6 +1528,9 @@ private fun parseAiPixelArt(raw: String): ImportedPixelArt? {
 private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     var mode by remember { mutableStateOf(settings.pixelArtMode) }
+    var defaultDesignId by remember { mutableStateOf(settings.pixelArtDefaultDesignId) }
+    val density = LocalDensity.current.density
+    val canvasCache = remember { PixelArtCanvasCache() }
     fun setMode(next: PixelArtMode) {
         mode = next
         settings.pixelArtMode = next
@@ -1568,6 +1573,17 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
     var importScrollTick by remember { mutableIntStateOf(0) }
     val appSearchRequester = remember { BringIntoViewRequester() }
     val canvasRequester = remember { BringIntoViewRequester() }
+    // Persisting the whole grid as a text preference on every touch event is slow for large
+    // designs, so writes are coalesced and flushed when leaving the tab.
+    var persistTick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(persistTick) {
+        if (persistTick == 0) return@LaunchedEffect
+        delay(200)
+        settings.setPixelArtColors(cells)
+    }
+    DisposableEffect(Unit) {
+        onDispose { settings.setPixelArtColors(cells) }
+    }
 
     LaunchedEffect(pixelAppSearch) {
         if (pixelAppSearch.isNotBlank()) {
@@ -1589,7 +1605,7 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
     fun paintCell(index: Int, color: Int) {
         if (locked || index !in cells.indices || cells[index] == color) return
         cells = cells.toMutableList().also { it[index] = color }
-        settings.setPixelArtColors(cells)
+        persistTick++
     }
     fun undo() {
         val previous = undoStack.lastOrNull() ?: return
@@ -1599,10 +1615,16 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
     }
     fun resizeGrid(nextRows: Int, nextColumns: Int) {
         if (locked || (nextRows == rows && nextColumns == columns)) return
-        settings.resizePixelArtGrid(nextRows, nextColumns)
+        val resized = MutableList(nextRows * nextColumns) { 0 }
+        for (row in 0 until minOf(rows, nextRows)) {
+            for (column in 0 until minOf(columns, nextColumns)) {
+                resized[row * nextColumns + column] = cells.getOrElse(row * columns + column) { 0 }
+            }
+        }
         rows = nextRows
         columns = nextColumns
-        cells = settings.pixelArtColors()
+        cells = resized
+        settings.setPixelArtGrid(nextRows, nextColumns, resized)
         undoStack = emptyList()
     }
     fun saveDesign() {
@@ -1721,9 +1743,11 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
         modifier.fillMaxSize().verticalScroll(rememberScrollState()).imePadding().padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text("Pixel Art", style = MaterialTheme.typography.headlineMedium)
-        Text("Designs are saved in your gallery. After saving, a design is protected from accidental edits; tap the pencil to change it.",
-            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Column {
+            Text("Pixel Art", style = MaterialTheme.typography.headlineMedium)
+            Text("Designs are saved in your gallery. After saving, a design is protected from accidental edits; tap the pencil to change it.",
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
 
         Card(
                     modifier = Modifier.fillMaxWidth()
@@ -1739,6 +1763,12 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
                     PixelArtMode.ALONE -> "Only Pixel Art is shown; the camera ring remains independent and hidden for this mode."
                     PixelArtMode.OFF -> "Pixel Art is disabled. The camera ring works normally."
                 }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                PixelArtDefaultDesignDropdown(allDesigns, defaultDesignId) { id ->
+                    defaultDesignId = id
+                    settings.pixelArtDefaultDesignId = id
+                }
+                Text("Used whenever an app or contact has no design of its own.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text("Display duration: ${"%.1f".format(pixelDuration)} s")
                 Slider(pixelDuration, {
                     pixelDuration = it
@@ -1769,10 +1799,16 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
                 Row(
                     Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(28.dp, Alignment.CenterHorizontally)
+                    horizontalArrangement = Arrangement.spacedBy(ChipGap)
                 ) {
-                    FilterChip(selected = !compact, onClick = { compact = false; settings.pixelArtCompact = false }, label = { Text("Full screen") })
-                    FilterChip(selected = compact, onClick = { compact = true; settings.pixelArtCompact = true }, label = { Text("Compact") })
+                    OptionChip("Full screen", selected = !compact, modifier = Modifier.weight(1f)) {
+                        compact = false
+                        settings.pixelArtCompact = false
+                    }
+                    OptionChip("Compact", selected = compact, modifier = Modifier.weight(1f)) {
+                        compact = true
+                        settings.pixelArtCompact = true
+                    }
                 }
                 Text("The Pixel Art timer, blink and keep-until-unlock options do not change the ring's settings.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1786,7 +1822,7 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
                     colors = CardDefaults.cardColors(containerColor = Color.Transparent)
                 ) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                SectionHeading("Preset gallery · ${PresetPixelArt.designs.size}")
+                SectionHeading("Preset gallery")
                 Text("Built-in 20 × 20 designs. They cannot be deleted or changed. Tap one to select it, or tap ✎ to edit a copy on the canvas; the copy must be saved under a new name and appears in the Saved gallery below.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 ScrollableGalleryRow {
@@ -1841,9 +1877,9 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
                     SectionHeading("Drawing")
                     Text("LED matrix · $columns × $rows", style = MaterialTheme.typography.titleSmall)
                     Text("Rows: $rows")
-                    Slider(rows.toFloat(), { resizeGrid(it.roundToInt().coerceIn(3, 60), columns) }, enabled = !locked, valueRange = 3f..60f, steps = 56)
+                    Slider(rows.toFloat(), { resizeGrid(it.roundToInt().coerceIn(3, 100), columns) }, enabled = !locked, valueRange = 3f..100f, steps = 96)
                     Text("Columns: $columns")
-                    Slider(columns.toFloat(), { resizeGrid(rows, it.roundToInt().coerceIn(3, 60)) }, enabled = !locked, valueRange = 3f..60f, steps = 56)
+                    Slider(columns.toFloat(), { resizeGrid(rows, it.roundToInt().coerceIn(3, 100)) }, enabled = !locked, valueRange = 3f..100f, steps = 96)
                     fun gcd(a: Int, b: Int): Int = if (b == 0) a else gcd(b, a % b)
                     val divisor = gcd(columns, rows).coerceAtLeast(1)
                     Text("Canvas ratio: ${columns / divisor}:${rows / divisor}. The drawing surface follows the selected row and column counts. New installations start at 9:16.",
@@ -1886,43 +1922,24 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
                             )
                         }
                 ) {
-                    val cellWidth = size.width / columns
-                    val cellHeight = size.height / rows
-                    val gap = minOf(3.dp.toPx(), minOf(cellWidth, cellHeight) * 0.12f)
-                    val corner = CornerRadius(minOf(4.dp.toPx(), cellWidth * 0.18f))
-                    for (row in 0 until rows) for (column in 0 until columns) {
-                        val index = row * columns + column
-                        val left = column * cellWidth + gap
-                        val top = row * cellHeight + gap
-                        val w = cellWidth - gap * 2f
-                        val h = cellHeight - gap * 2f
-                        val color = cells.getOrElse(index) { 0 }
-                        if (color == 0) {
-                            drawRoundRect(Color(0xFF252629), Offset(left, top), androidx.compose.ui.geometry.Size(w, h), corner)
-                            drawRoundRect(Color(0xFF45474A), Offset(left, top), androidx.compose.ui.geometry.Size(w, h), corner, style = Stroke(width = 0.8.dp.toPx()))
-                        } else {
-                            val light = Color(color)
-                            drawRoundRect(light.copy(alpha = 0.16f), Offset(left - gap * 0.35f, top - gap * 0.35f),
-                                androidx.compose.ui.geometry.Size(w + gap * 0.7f, h + gap * 0.7f), corner)
-                            drawRoundRect(Brush.radialGradient(
-                                colors = listOf(Color.White.copy(alpha = 0.78f), light.copy(alpha = 0.88f), light.copy(alpha = 0.68f)),
-                                center = Offset(left + w * 0.46f, top + h * 0.42f), radius = maxOf(w, h) * 0.82f
-                            ), Offset(left, top), androidx.compose.ui.geometry.Size(w, h), corner)
-                            drawRoundRect(Color.White.copy(alpha = 0.22f), Offset(left + gap, top + gap),
-                                androidx.compose.ui.geometry.Size(w - gap * 2f, h - gap * 2f), corner, style = Stroke(width = 0.7.dp.toPx()))
-                        }
-                    }
+                    val bitmap = canvasCache.image(size.width.toInt(), size.height.toInt(), rows, columns, cells, density)
+                    if (bitmap != null) drawImage(bitmap)
                 }
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(ChipGap)) {
+                    Row(
+                        Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(ChipGap)
+                    ) {
                         OutlinedTextField(
                             value = designName,
                             onValueChange = { if (!locked) designName = it },
                             label = { Text("Design name") },
                             singleLine = true,
                             enabled = !locked,
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.weight(1f).fillMaxHeight()
                         )
-                        OptionChip(if (locked) "✎" else "Save", selected = true, modifier = Modifier.width(buttonWidth).padding(top = 2.dp), height = 56.dp) {
+                        OptionChip(if (locked) "✎" else "Save", selected = true,
+                            modifier = Modifier.width(buttonWidth).fillMaxHeight(), height = Dp.Unspecified) {
                             if (locked) unlockForEditing() else saveDesign()
                         }
                     }
@@ -2177,6 +2194,7 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
             confirmButton = { TextButton(onClick = {
                 settings.deletePixelArtDesign(id)
                 designs = settings.pixelArtDesigns()
+                defaultDesignId = settings.pixelArtDefaultDesignId
                 if (editingId == id) { editingId = null; locked = false; designName = "" }
                 deleteDesign = null
                 assignmentRefresh++
@@ -2185,6 +2203,9 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
         )
     }
 }
+
+/** Shared width of the Pixel Art settings dropdowns so both menus line up. */
+private val PixelArtDropdownWidth = 188.dp
 
 @Composable
 private fun PixelArtModeDropdown(selected: PixelArtMode, onSelect: (PixelArtMode) -> Unit) {
@@ -2197,13 +2218,59 @@ private fun PixelArtModeDropdown(selected: PixelArtMode, onSelect: (PixelArtMode
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text("Display mode", Modifier.weight(1f))
         Box {
-            OutlinedButton(onClick = { expanded = true }) { Text("${label(selected)}  ▾", maxLines = 1) }
-            androidx.compose.material3.DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            OutlinedButton(onClick = { expanded = true }, modifier = Modifier.width(PixelArtDropdownWidth)) {
+                Text("${label(selected)}  ▾", maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            androidx.compose.material3.DropdownMenu(
+                expanded = expanded,
+                onDismissRequest = { expanded = false },
+                modifier = Modifier.width(PixelArtDropdownWidth)
+            ) {
                 PixelArtMode.values().forEach { mode ->
-                    androidx.compose.material3.DropdownMenuItem(text = { Text(label(mode)) }, onClick = {
-                        onSelect(mode)
+                    androidx.compose.material3.DropdownMenuItem(
+                        text = { Text(label(mode), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        onClick = {
+                            onSelect(mode)
+                            expanded = false
+                        })
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PixelArtDefaultDesignDropdown(
+    designs: List<app.notchglow.data.PixelArtDesign>,
+    selectedId: String?,
+    onSelect: (String?) -> Unit
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val selectedName = designs.firstOrNull { it.id == selectedId }?.name ?: "Canvas drawing"
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("Default design", Modifier.weight(1f))
+        Box {
+            OutlinedButton(onClick = { expanded = true }, modifier = Modifier.width(PixelArtDropdownWidth)) {
+                Text("$selectedName  ▾", maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            androidx.compose.material3.DropdownMenu(
+                expanded = expanded,
+                onDismissRequest = { expanded = false },
+                modifier = Modifier.width(PixelArtDropdownWidth)
+            ) {
+                androidx.compose.material3.DropdownMenuItem(
+                    text = { Text("Canvas drawing", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    onClick = {
+                        onSelect(null)
                         expanded = false
                     })
+                designs.forEach { design ->
+                    androidx.compose.material3.DropdownMenuItem(
+                        text = { Text(design.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        onClick = {
+                            onSelect(design.id)
+                            expanded = false
+                        })
                 }
             }
         }
@@ -2518,7 +2585,8 @@ private fun OptionChip(label: String, selected: Boolean, modifier: Modifier = Mo
     CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
         FilterChip(
             selected = selected, onClick = onClick,
-            modifier = modifier.height(height).alpha(if (enabled) 1f else 0.38f),
+            modifier = (if (height == Dp.Unspecified) modifier else modifier.height(height))
+                .alpha(if (enabled) 1f else 0.38f),
             enabled = enabled,
             label = {
                 Text(label, Modifier.fillMaxWidth(), textAlign = TextAlign.Center, maxLines = 1,
