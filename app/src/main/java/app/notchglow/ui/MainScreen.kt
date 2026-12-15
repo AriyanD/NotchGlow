@@ -1404,28 +1404,47 @@ Reply with ONE JSON object only. No markdown, no code fences, no explanation.
 Use exactly this format:
 {
   "name": "short title, max 24 characters",
-  "columns": 16,
+  "columns": 20,
   "rows": 20,
   "palette": { "K": "#1A1A1A", "R": "#FF1744", "W": "#FFFFFF" },
   "pixels": [
-    "KKKKKKKKKKKKKKKK",
-    "K..............K",
-    "K....RRRRRR....K",
-    "K....RWWWWR....K",
-    "K....RRRRRR....K",
-    "K..............K",
-    "KKKKKKKKKKKKKKKK"
+    "KKKKKKKKKKKKKKKKKKKK",
+    "K..................K",
+    "K..................K",
+    "K....RR......RR....K",
+    "K....RR......RR....K",
+    "K..................K",
+    "K..................K",
+    "K..................K",
+    "K...R..........R...K",
+    "K....RR......RR....K",
+    "K.....RRRRRRRR.....K",
+    "K..................K",
+    "K..................K",
+    "K..................K",
+    "K..................K",
+    "K..................K",
+    "K..................K",
+    "K..................K",
+    "K..................K",
+    "KKKKKKKKKKKKKKKKKKKK"
   ]
 }
 
 Rules:
-1. "columns" and "rows" are whole numbers between 3 and 60. Prefer a portrait grid such as 16 x 20. Every string in "pixels" must have exactly "columns" characters and there must be exactly "rows" strings.
-2. Each character in "pixels" is a key of "palette". Use "." for an empty (transparent) cell. Use 2 to 8 colors, each written as a 6-digit hex color like "#FF1744".
-3. Use single characters as palette keys (letters or digits) and keep the drawing simple, centered and readable on a small grid.
-4. Do not write anything before or after the JSON object.
+1. The default grid is 20 x 20: "columns": 20 and "rows": 20. Every string in "pixels" must have exactly "columns" characters and there must be exactly "rows" strings.
+2. "columns" and "rows" must stay between 3 and 60. Use 20 x 20 unless the human filled in the Length or Width line in the user note below; if only one of them is filled, keep the other one at 20; if a value is outside 3 to 60, ignore it and use 20.
+3. Each character in "pixels" is a key of "palette". Use "." for an empty (transparent) cell. Use 2 to 8 colors, each written as a 6-digit hex color like "#FF1744".
+4. Use single characters as palette keys (letters or digits) and keep the drawing simple, centered and readable on a small grid.
+5. Do not write anything before or after the JSON object.
 
-Design request:
-"""
+=== NOTE FOR THE HUMAN USER - NOT PART OF THE DESIGN REQUEST. THE AI MUST NOT DRAW OR DESCRIBE THIS BLOCK; IT ONLY READS THE LENGTH AND WIDTH VALUES BELOW. ===
+The default matrix is 20 x 20. If you want the default size, leave Length and Width empty. If you want a different size, write the numbers after Length (rows) and Width (columns), between 3 and 60.
+Length (rows):
+Width (columns):
+=== END OF NOTE FOR THE HUMAN USER ===
+
+Design request: [Describe what you want to draw here.]"""
 
 private fun parsePixelColor(value: String?): Int? {
     val text = value?.trim().orEmpty()
@@ -1923,13 +1942,13 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
                 ) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SectionHeading("AI-assisted design")
-                Text("Copy the prompt below, paste it into any AI chat and add a description of what you want to draw at the end of the prompt. The AI answers with a JSON file; tap Import pixel art to load that file onto the drawing canvas, then tap Save to keep it in the Saved gallery.",
+                Text("Copy the prompt below, paste it into any AI chat and add a description of what you want to draw at the end of the prompt. The default matrix is 20 × 20; to draw at another size, fill in the Length and Width lines in the note before Design request. The AI answers with a JSON file; tap Import pixel art to load it onto the drawing canvas, then tap Save to keep it in the Saved gallery.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ChipGap)) {
                     OptionChip("Copy prompt", selected = false, modifier = Modifier.weight(1f)) {
                         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                         clipboard.setPrimaryClip(ClipData.newPlainText("Pixel Art AI prompt", AI_PIXEL_ART_PROMPT))
-                        Toast.makeText(context, "Prompt copied. Paste it into an AI chat and add your idea at the end.", Toast.LENGTH_LONG).show()
+                        Toast.makeText(context, "Prompt copied. Fill in Length, Width (optional) and Design request, then paste it into an AI chat.", Toast.LENGTH_LONG).show()
                     }
                     OptionChip("Import pixel art", selected = false, modifier = Modifier.weight(1f)) {
                         importPixelArtLauncher.launch(arrayOf("application/json", "text/plain", "text/*", "*/*"))
