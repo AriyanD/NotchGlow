@@ -24,7 +24,7 @@ class MainActivity : ComponentActivity() {
         val settings = RingSettings(this)
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(
-                primary = androidx.compose.ui.graphics.Color(0xFF6F9B84),
+                primary = androidx.compose.ui.graphics.Color(0xFF7E802C),
                 onPrimary = androidx.compose.ui.graphics.Color(0xFF08110C),
                 secondary = androidx.compose.ui.graphics.Color(0xFF425951),
                 onSecondary = androidx.compose.ui.graphics.Color(0xFFF2F5F3),

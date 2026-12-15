@@ -137,9 +137,11 @@ class RingNotificationListener : NotificationListenerService() {
             }
             if (isCallBlockActive()) return
         }
-        // Per-app switches are honoured for the ring and for Pixel Art independently.
-        val ringWanted = settings.enabled && settings.isAppEnabled(pkg)
-        val pixelWanted = settings.pixelArtMode != PixelArtMode.OFF && settings.isAppPixelArtEnabled(pkg)
+        // Pixel Art follows the ring's per-app enablement. If an app is not selected here,
+        // NotchGlow stays completely out of the way and lets the phone show its normal screen.
+        val appEnabled = settings.isAppEnabled(pkg)
+        val ringWanted = settings.enabled && appEnabled
+        val pixelWanted = settings.pixelArtMode != PixelArtMode.OFF && appEnabled
         if (!ringWanted && !pixelWanted) return
         val keyguard = getSystemService(KEYGUARD_SERVICE) as KeyguardManager
         if (!keyguard.isKeyguardLocked) return
@@ -169,8 +171,6 @@ class RingNotificationListener : NotificationListenerService() {
             RingRequest(
                 color = color,
                 sourcePackage = pkg,
-                keepUntilUnlock = settings.keepUntilUnlock,
-                blinkCycleMs = if (settings.blinkWhileLocked) settings.blinkCycleSeconds * 1000L else 0L,
                 notificationColors = notificationColors,
                 senderName = sender,
                 screenOffAtPost = screenOffAtPost,

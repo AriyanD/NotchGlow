@@ -13,6 +13,11 @@ import java.util.Locale
 
 enum class PixelArtMode { WITH_RING, ALONE, OFF }
 
+/** How long the screen stays on (and how it repeats) for each notification. */
+enum class RingDisplayMode { LIMITED, PERIODIC, ALWAYS_ON }
+
+data class RingBlinkConfig(val enabled: Boolean, val onMs: Long, val offMs: Long)
+
 data class PixelArtDesign(val id: String, val name: String, val rows: Int, val columns: Int, val colors: List<Int>)
 
 class RingSettings(context: Context) {
@@ -69,6 +74,17 @@ class RingSettings(context: Context) {
         if (!prefs.contains("pixel_art_default_design")) {
             prefs.edit().putString("pixel_art_default_design",
                 prefs.getString("pixel_art_selected_design", null).orEmpty()).apply()
+        }
+        // Battery-friendly display mode. Existing installs that kept the ring until unlock
+        // migrate to Always on (with no timeout), the previous behaviour. Installs that used
+        // the fixed display duration migrate to Limited time.
+        if (!prefs.contains("ring_display_mode")) {
+            val legacyMode = if (prefs.getBoolean("keep_until_unlock", true)) {
+                RingDisplayMode.ALWAYS_ON
+            } else {
+                RingDisplayMode.LIMITED
+            }
+            prefs.edit().putString("ring_display_mode", legacyMode.name).apply()
         }
         // Per-app on/off choices are now stored separately for the all-on and all-off modes so
         // switching the global default no longer wipes the individual choices. Move the old
@@ -269,14 +285,11 @@ class RingSettings(context: Context) {
         get() = prefs.getBoolean("all_apps_pixel_art_default_enabled", true)
         set(value) { prefs.edit().putBoolean("all_apps_pixel_art_default_enabled", value).apply() }
 
-    fun isAppPixelArtEnabled(pkg: String): Boolean {
-        val mode = allAppsPixelArtDefaultEnabled
-        val key = if (mode) "pixel_app_override_on_$pkg" else "pixel_app_override_off_$pkg"
-        if (prefs.contains(key)) return prefs.getBoolean(key, mode)
-        val legacyKey = "pixel_app_enabled_$pkg"
-        if (prefs.contains(legacyKey)) return prefs.getBoolean(legacyKey, mode && !isSensitivePackage(pkg))
-        return mode && !isSensitivePackage(pkg)
-    }
+    /**
+     * Pixel Art follows the ring's per-app enablement. It has no separate app switches, so an
+     * app that is not selected for the ring never receives a black Pixel Art overlay either.
+     */
+    fun isAppPixelArtEnabled(pkg: String): Boolean = isAppEnabled(pkg)
     fun setAppPixelArtEnabled(pkg: String, enabled: Boolean) {
         val mode = allAppsPixelArtDefaultEnabled
         val key = if (mode) "pixel_app_override_on_$pkg" else "pixel_app_override_off_$pkg"
@@ -302,9 +315,8 @@ class RingSettings(context: Context) {
         rememberContactName(pkg, displayName)
     }
     fun resolvePixelArtDesign(pkg: String?, sender: String?): PixelArtDesign? {
-        if (pkg != null && !isAppPixelArtEnabled(pkg)) return null
+        if (pkg != null && !isAppEnabled(pkg)) return null
         if (pkg != null && !sender.isNullOrBlank()) {
-            if (!isContactPixelArtEnabled(pkg, sender)) return null
             val contactId = contactPixelArtDesign(pkg, sender)
             if (contactId != null) return pixelArtDesign(contactId)
         }
@@ -377,6 +389,71 @@ class RingSettings(context: Context) {
     var alwaysOnBrightnessPercent: Int
         get() = prefs.getInt("always_on_brightness_percent", 5).coerceIn(0, 100)
         set(v) { prefs.edit().putInt("always_on_brightness_percent", v.coerceIn(0, 100)).apply() }
+
+    // ----- Battery-friendly screen-on modes -----
+    var ringDisplayMode: RingDisplayMode
+        get() = prefs.getString("ring_display_mode", null)
+            ?.let { runCatching { RingDisplayMode.valueOf(it) }.getOrNull() }
+            ?: if (prefs.getBoolean("keep_until_unlock", true)) RingDisplayMode.ALWAYS_ON else RingDisplayMode.LIMITED
+        set(v) { prefs.edit().putString("ring_display_mode", v.name).apply() }
+
+    /** Mode 1: how long the screen stays on after a notification. */
+    var limitedDurationMs: Int
+        get() = prefs.getInt("limited_duration_ms", prefs.getInt("duration_ms", 3000)).coerceIn(1000, 60_000)
+        set(v) { prefs.edit().putInt("limited_duration_ms", v.coerceIn(1000, 60_000)).apply() }
+    var limitedBlinkEnabled: Boolean
+        get() = prefs.getBoolean("limited_blink_enabled", false)
+        set(v) { prefs.edit().putBoolean("limited_blink_enabled", v).apply() }
+    var limitedBlinkOnMs: Int
+        get() = prefs.getInt("limited_blink_on_ms", 1000).coerceIn(250, 10_000)
+        set(v) { prefs.edit().putInt("limited_blink_on_ms", v.coerceIn(250, 10_000)).apply() }
+    var limitedBlinkOffMs: Int
+        get() = prefs.getInt("limited_blink_off_ms", 1000).coerceIn(250, 10_000)
+        set(v) { prefs.edit().putInt("limited_blink_off_ms", v.coerceIn(250, 10_000)).apply() }
+
+    /** Mode 2: one visible window, followed by a sleep interval, repeated. */
+    var periodicOnMs: Int
+        get() = prefs.getInt("periodic_on_ms", 10_000).coerceIn(1000, 60_000)
+        set(v) { prefs.edit().putInt("periodic_on_ms", v.coerceIn(1000, 60_000)).apply() }
+    var periodicIntervalMs: Int
+        get() = prefs.getInt("periodic_interval_ms", 120_000).coerceIn(60_000, 3_600_000)
+        set(v) { prefs.edit().putInt("periodic_interval_ms", v.coerceIn(60_000, 3_600_000)).apply() }
+    var periodicBlinkEnabled: Boolean
+        get() = prefs.getBoolean("periodic_blink_enabled", false)
+        set(v) { prefs.edit().putBoolean("periodic_blink_enabled", v).apply() }
+    var periodicBlinkOnMs: Int
+        get() = prefs.getInt("periodic_blink_on_ms", 1000).coerceIn(250, 10_000)
+        set(v) { prefs.edit().putInt("periodic_blink_on_ms", v.coerceIn(250, 10_000)).apply() }
+    var periodicBlinkOffMs: Int
+        get() = prefs.getInt("periodic_blink_off_ms", 1000).coerceIn(250, 10_000)
+        set(v) { prefs.edit().putInt("periodic_blink_off_ms", v.coerceIn(250, 10_000)).apply() }
+    /** 0 means unlimited (until the user turns the screen on). */
+    var periodicRepeatCount: Int
+        get() = prefs.getInt("periodic_repeat_count", 0).coerceIn(0, 999)
+        set(v) { prefs.edit().putInt("periodic_repeat_count", v.coerceIn(0, 999)).apply() }
+
+    /** Mode 3: how long Always on keeps the screen on. 0 means unlimited (until unlock). */
+    var alwaysOnTimeoutMinutes: Int
+        get() = prefs.getInt("always_on_timeout_minutes", 0).coerceIn(0, 1440)
+        set(v) { prefs.edit().putInt("always_on_timeout_minutes", v.coerceIn(0, 1440)).apply() }
+    var alwaysBlinkEnabled: Boolean
+        get() = prefs.getBoolean("always_blink_enabled", prefs.getBoolean("blink_while_locked", true))
+        set(v) { prefs.edit().putBoolean("always_blink_enabled", v).apply() }
+    var alwaysBlinkOnMs: Int
+        get() = prefs.getInt("always_blink_on_ms",
+            prefs.getInt("blink_cycle_seconds", 2).coerceIn(1, 10) * 1000).coerceIn(250, 10_000)
+        set(v) { prefs.edit().putInt("always_blink_on_ms", v.coerceIn(250, 10_000)).apply() }
+    var alwaysBlinkOffMs: Int
+        get() = prefs.getInt("always_blink_off_ms",
+            prefs.getInt("blink_cycle_seconds", 2).coerceIn(1, 10) * 1000).coerceIn(250, 10_000)
+        set(v) { prefs.edit().putInt("always_blink_off_ms", v.coerceIn(250, 10_000)).apply() }
+
+    /** Blink settings for the active display mode, shared by the ring and Pixel Art. */
+    fun blinkConfigFor(mode: RingDisplayMode = ringDisplayMode): RingBlinkConfig = when (mode) {
+        RingDisplayMode.LIMITED -> RingBlinkConfig(limitedBlinkEnabled, limitedBlinkOnMs.toLong(), limitedBlinkOffMs.toLong())
+        RingDisplayMode.PERIODIC -> RingBlinkConfig(periodicBlinkEnabled, periodicBlinkOnMs.toLong(), periodicBlinkOffMs.toLong())
+        RingDisplayMode.ALWAYS_ON -> RingBlinkConfig(alwaysBlinkEnabled, alwaysBlinkOnMs.toLong(), alwaysBlinkOffMs.toLong())
+    }
     var thicknessDp: Float
         get() = prefs.getFloat("thickness_dp", 3f)
         set(v) { prefs.edit().putFloat("thickness_dp", v).apply() }

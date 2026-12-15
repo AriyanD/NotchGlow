@@ -14,6 +14,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -34,6 +35,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredHeight
+import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -71,6 +74,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -82,6 +86,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.core.RepeatMode
@@ -94,6 +99,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -101,6 +107,7 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -114,6 +121,7 @@ import androidx.core.graphics.drawable.toBitmap
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import app.notchglow.data.RingSettings
 import app.notchglow.data.PixelArtMode
+import app.notchglow.data.RingDisplayMode
 import app.notchglow.data.PresetPixelArt
 import app.notchglow.ring.ContactPreviewDraft
 import app.notchglow.ring.InAppRingPreview
@@ -193,6 +201,7 @@ private fun compareReleaseVersions(current: String, latest: String): Int? {
     return 0
 }
 private enum class MainTab { NOTCH_GLOW, PIXEL_ART, ABOUT_APP }
+private enum class CanvasTool { PAINT, PAN }
 private val palette = listOf(
     "#FF1744", "#FF9100", "#FFEA00", "#00E676", "#00E5FF", "#2979FF",
     "#651FFF", "#D500F9", "#F50057", "#FFFFFF", "#25D366", "#0088CC",
@@ -267,12 +276,23 @@ fun MainScreen(settings: RingSettings) {
     }
 
     var enabled by remember { mutableStateOf(settings.enabled) }
-    var durationSec by remember { mutableStateOf(settings.durationMs / 1000f) }
-    var keepUntilUnlock by remember { mutableStateOf(settings.keepUntilUnlock) }
     var doubleTapReveal by remember { mutableStateOf(settings.doubleTapReveal) }
-    var blinkWhileLocked by remember { mutableStateOf(settings.blinkWhileLocked) }
-    var blinkCycleSeconds by remember { mutableIntStateOf(settings.blinkCycleSeconds) }
     var alwaysOnBrightnessPercent by remember { mutableIntStateOf(settings.alwaysOnBrightnessPercent) }
+    var displayMode by remember { mutableStateOf(settings.ringDisplayMode) }
+    var limitedDurationSec by remember { mutableIntStateOf(settings.limitedDurationMs / 1000) }
+    var limitedBlinkEnabled by remember { mutableStateOf(settings.limitedBlinkEnabled) }
+    var limitedBlinkOnSec by remember { mutableFloatStateOf(settings.limitedBlinkOnMs / 1000f) }
+    var limitedBlinkOffSec by remember { mutableFloatStateOf(settings.limitedBlinkOffMs / 1000f) }
+    var periodicOnSec by remember { mutableIntStateOf(settings.periodicOnMs / 1000) }
+    var periodicIntervalMin by remember { mutableIntStateOf(settings.periodicIntervalMs / 60_000) }
+    var periodicBlinkEnabled by remember { mutableStateOf(settings.periodicBlinkEnabled) }
+    var periodicBlinkOnSec by remember { mutableFloatStateOf(settings.periodicBlinkOnMs / 1000f) }
+    var periodicBlinkOffSec by remember { mutableFloatStateOf(settings.periodicBlinkOffMs / 1000f) }
+    var periodicRepeatCount by remember { mutableIntStateOf(settings.periodicRepeatCount) }
+    var alwaysTimeoutMinutes by remember { mutableIntStateOf(settings.alwaysOnTimeoutMinutes) }
+    var alwaysBlinkEnabled by remember { mutableStateOf(settings.alwaysBlinkEnabled) }
+    var alwaysBlinkOnSec by remember { mutableFloatStateOf(settings.alwaysBlinkOnMs / 1000f) }
+    var alwaysBlinkOffSec by remember { mutableFloatStateOf(settings.alwaysBlinkOffMs / 1000f) }
     var thickness by remember { mutableStateOf(settings.thicknessDp) }
     var motionStyle by remember { mutableStateOf(settings.motionStyle) }
     var visualStyle by remember { mutableStateOf(settings.visualStyle) }
@@ -560,50 +580,17 @@ fun MainScreen(settings: RingSettings) {
                         }
                     }
                     SettingGroup {
-                        Text("Display duration: ${"%.1f".format(durationSec)} s")
-                        Slider(durationSec, { durationSec = it; settings.durationMs = (it * 1000).roundToInt() }, valueRange = 1f..10f)
-                    }
-                    SettingGroup {
-                        SwitchRow("Keep ring visible until the phone is unlocked", keepUntilUnlock) {
-                            keepUntilUnlock = it
-                            settings.keepUntilUnlock = it
-                        }
-                        if (keepUntilUnlock) {
-                            Text("This applies when the notification arrives while the screen is locked. If the phone is already unlocked, the normal display duration is used.", style = MaterialTheme.typography.bodySmall)
-                        }
-                    }
-                    if (keepUntilUnlock) {
-                        SettingGroup {
-                            SwitchRow("Blink while waiting for unlock", blinkWhileLocked) {
-                                blinkWhileLocked = it
-                                settings.blinkWhileLocked = it
-                            }
-                            if (blinkWhileLocked) {
-                                Text("Blink time: $blinkCycleSeconds s on, then $blinkCycleSeconds s off")
-                                Slider(
-                                    blinkCycleSeconds.toFloat(),
-                                    {
-                                        blinkCycleSeconds = it.roundToInt().coerceIn(1, 10)
-                                        settings.blinkCycleSeconds = blinkCycleSeconds
-                                    },
-                                    valueRange = 1f..10f,
-                                    steps = 8
-                                )
-                            }
-                        }
-                        SettingGroup {
-                            Text("Always-on screen brightness: $alwaysOnBrightnessPercent%")
-                            Slider(
-                                alwaysOnBrightnessPercent.toFloat(),
-                                {
-                                    alwaysOnBrightnessPercent = it.roundToInt().coerceIn(0, 100)
-                                    settings.alwaysOnBrightnessPercent = alwaysOnBrightnessPercent
-                                },
-                                valueRange = 0f..100f,
-                                steps = 99
-                            )
-                            Text("Controls the phone display brightness while the black screen is kept on until unlock. This is an AOD-like fallback, not hardware Always-On Display, and it can use more battery.", style = MaterialTheme.typography.bodySmall)
-                        }
+                        Text("Screen brightness (all modes): $alwaysOnBrightnessPercent%")
+                        Slider(
+                            alwaysOnBrightnessPercent.toFloat(),
+                            {
+                                alwaysOnBrightnessPercent = it.roundToInt().coerceIn(0, 100)
+                                settings.alwaysOnBrightnessPercent = alwaysOnBrightnessPercent
+                            },
+                            valueRange = 0f..100f,
+                            steps = 99
+                        )
+                        Text("Controls the phone display brightness whenever a notification ring or Pixel Art is shown. It applies to every display mode. This is an AOD-like fallback, not hardware Always-On Display, and it can use more battery.", style = MaterialTheme.typography.bodySmall)
                     }
                     SettingGroup {
                         SwitchRow("Split ring colors for simultaneous app notifications", splitNotificationColors) {
@@ -621,6 +608,125 @@ fun MainScreen(settings: RingSettings) {
                         }
                         Text("While the ring is showing, double-tap the upper part of the screen to remove the black overlay and see the normal lock screen. The bottom part is left untouched for fingerprint and swipe-up gestures.",
                             style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+
+            item {
+                SectionCard("Notification display mode") {
+                    Text("Choose one battery mode. Turning on a mode turns the other two off automatically, and only the enabled mode's settings are shown below it. The screen brightness option above applies to all modes.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    DisplayModeOption(
+                        title = "1. Limited time",
+                        description = "After each notification, the screen stays on for a set time and then turns off.",
+                        active = displayMode == RingDisplayMode.LIMITED,
+                        onEnable = { displayMode = RingDisplayMode.LIMITED; settings.ringDisplayMode = RingDisplayMode.LIMITED }
+                    ) {
+                        Text("Keep screen on for: $limitedDurationSec s")
+                        Slider(limitedDurationSec.toFloat(), {
+                            limitedDurationSec = it.roundToInt().coerceIn(1, 60)
+                            settings.limitedDurationMs = limitedDurationSec * 1000
+                        }, valueRange = 1f..60f, steps = 58)
+                        SwitchRow("Blink during display", limitedBlinkEnabled) {
+                            limitedBlinkEnabled = it
+                            settings.limitedBlinkEnabled = it
+                        }
+                        if (limitedBlinkEnabled) {
+                            BlinkTimingControls(
+                                onSec = limitedBlinkOnSec,
+                                offSec = limitedBlinkOffSec,
+                                onOnChange = {
+                                    limitedBlinkOnSec = it
+                                    settings.limitedBlinkOnMs = (it * 1000).roundToInt()
+                                },
+                                onOffChange = {
+                                    limitedBlinkOffSec = it
+                                    settings.limitedBlinkOffMs = (it * 1000).roundToInt()
+                                }
+                            )
+                        }
+                    }
+                    DisplayModeOption(
+                        title = "2. Periodic",
+                        description = "Shows the ring for a set time, turns the screen off, then wakes it again at the chosen interval.",
+                        active = displayMode == RingDisplayMode.PERIODIC,
+                        onEnable = { displayMode = RingDisplayMode.PERIODIC; settings.ringDisplayMode = RingDisplayMode.PERIODIC }
+                    ) {
+                        Text("Keep screen on for: $periodicOnSec s")
+                        Slider(periodicOnSec.toFloat(), {
+                            periodicOnSec = it.roundToInt().coerceIn(1, 60)
+                            settings.periodicOnMs = periodicOnSec * 1000
+                        }, valueRange = 1f..60f, steps = 58)
+                        Text("Repeat every: $periodicIntervalMin min")
+                        Slider(periodicIntervalMin.toFloat(), {
+                            periodicIntervalMin = it.roundToInt().coerceIn(1, 60)
+                            settings.periodicIntervalMs = periodicIntervalMin * 60_000
+                        }, valueRange = 1f..60f, steps = 58)
+                        Text("Number of repeats", style = MaterialTheme.typography.titleSmall)
+                        OptionGrid(listOf(1, 2, 3, 5, 10, 0), 3,
+                            isSelected = { periodicRepeatCount == it },
+                            label = { if (it == 0) "∞" else it.toString() },
+                            onSelect = {
+                                periodicRepeatCount = it
+                                settings.periodicRepeatCount = it
+                            })
+                        Text(if (periodicRepeatCount == 0) "Unlimited: repeats until you turn the screen on."
+                            else "Repeats $periodicRepeatCount time${if (periodicRepeatCount == 1) "" else "s"}.",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        SwitchRow("Blink while visible", periodicBlinkEnabled) {
+                            periodicBlinkEnabled = it
+                            settings.periodicBlinkEnabled = it
+                        }
+                        if (periodicBlinkEnabled) {
+                            BlinkTimingControls(
+                                onSec = periodicBlinkOnSec,
+                                offSec = periodicBlinkOffSec,
+                                onOnChange = {
+                                    periodicBlinkOnSec = it
+                                    settings.periodicBlinkOnMs = (it * 1000).roundToInt()
+                                },
+                                onOffChange = {
+                                    periodicBlinkOffSec = it
+                                    settings.periodicBlinkOffMs = (it * 1000).roundToInt()
+                                }
+                            )
+                        }
+                    }
+                    DisplayModeOption(
+                        title = "3. Always on",
+                        description = "Keeps the screen on with the ring until you unlock the phone, or for the selected time limit.",
+                        active = displayMode == RingDisplayMode.ALWAYS_ON,
+                        onEnable = { displayMode = RingDisplayMode.ALWAYS_ON; settings.ringDisplayMode = RingDisplayMode.ALWAYS_ON }
+                    ) {
+                        Text("Stay on for", style = MaterialTheme.typography.titleSmall)
+                        OptionGrid(listOf(2, 5, 10, 15, 0), 3,
+                            isSelected = { alwaysTimeoutMinutes == it },
+                            label = { if (it == 0) "∞" else "$it min" },
+                            onSelect = {
+                                alwaysTimeoutMinutes = it
+                                settings.alwaysOnTimeoutMinutes = it
+                            })
+                        Text(if (alwaysTimeoutMinutes == 0) "Unlimited: stays on until you unlock the phone."
+                            else "Turns the screen off after $alwaysTimeoutMinutes minutes if the phone is still locked.",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        SwitchRow("Blink while waiting for unlock", alwaysBlinkEnabled) {
+                            alwaysBlinkEnabled = it
+                            settings.alwaysBlinkEnabled = it
+                        }
+                        if (alwaysBlinkEnabled) {
+                            BlinkTimingControls(
+                                onSec = alwaysBlinkOnSec,
+                                offSec = alwaysBlinkOffSec,
+                                onOnChange = {
+                                    alwaysBlinkOnSec = it
+                                    settings.alwaysBlinkOnMs = (it * 1000).roundToInt()
+                                },
+                                onOffChange = {
+                                    alwaysBlinkOffSec = it
+                                    settings.alwaysBlinkOffMs = (it * 1000).roundToInt()
+                                }
+                            )
+                        }
                     }
                 }
             }
@@ -1563,8 +1669,8 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
     val context = LocalContext.current
     var mode by remember { mutableStateOf(settings.pixelArtMode) }
     var defaultDesignId by remember { mutableStateOf(settings.pixelArtDefaultDesignId) }
-    var allPixelArtDefaultEnabled by remember { mutableStateOf(settings.allAppsPixelArtDefaultEnabled) }
-    val density = LocalDensity.current.density
+    val densityScope = LocalDensity.current
+    val density = densityScope.density
     val canvasCache = remember { PixelArtCanvasCache() }
     fun setMode(next: PixelArtMode) {
         mode = next
@@ -1595,12 +1701,9 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
     // Presets first, then the user's own designs: used by every "choose a design by name" menu.
     val allDesigns = PresetPixelArt.designs + designs
     var deleteDesign by remember { mutableStateOf<String?>(null) }
-    var pixelDuration by remember { mutableStateOf(settings.pixelArtDurationMs / 1000f) }
-    var keepPixelUntilUnlock by remember { mutableStateOf(settings.pixelArtKeepUntilUnlock) }
-    var blinkPixel by remember { mutableStateOf(settings.pixelArtBlink) }
-    var blinkCycle by remember { mutableIntStateOf(settings.pixelArtBlinkCycleSeconds) }
-    var pixelBrightness by remember { mutableIntStateOf(settings.pixelArtAlwaysOnBrightnessPercent) }
-    var compact by remember { mutableStateOf(settings.pixelArtCompact) }
+    var zoom by remember { mutableFloatStateOf(1f) }
+    var panX by remember { mutableFloatStateOf(0f) }
+    var canvasTool by remember { mutableStateOf(CanvasTool.PAINT) }
     var pixelAppSearch by remember { mutableStateOf("") }
     var dialogPixelApp by remember { mutableStateOf<AppInfo?>(null) }
     var assignmentRefresh by remember { mutableIntStateOf(0) }
@@ -1661,6 +1764,7 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
         cells = resized
         settings.setPixelArtGrid(nextRows, nextColumns, resized)
         undoStack = emptyList()
+        panX = 0f
     }
     fun saveDesign() {
         val name = designName.trim()
@@ -1702,6 +1806,9 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
         presetViewId = null
         copiedFromPreset = null
         locked = false
+        zoom = 1f
+        panX = 0f
+        canvasTool = CanvasTool.PAINT
     }
     // Tap on a preset: show it read-only and make it the selected design. The preset itself is
     // never written to; settings only receives a scratch copy of its pixels.
@@ -1715,6 +1822,9 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
         settings.selectedPixelArtDesignId = design.id
         undoStack = emptyList()
         editingId = null
+        zoom = 1f
+        panX = 0f
+        canvasTool = CanvasTool.PAINT
         if (edit) {
             presetViewId = null
             copiedFromPreset = design.name
@@ -1729,7 +1839,12 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
     }
     fun unlockForEditing() {
         val preset = presetViewId?.let { PresetPixelArt.byId(it) }
-        if (preset != null) loadPreset(preset, edit = true) else locked = false
+        if (preset != null) {
+            loadPreset(preset, edit = true)
+        } else {
+            locked = false
+            canvasTool = CanvasTool.PAINT
+        }
     }
     fun clearCanvas() {
         snapshot()
@@ -1746,6 +1861,9 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
         settings.selectedPixelArtDesignId = null
         designName = ""
         locked = false
+        zoom = 1f
+        panX = 0f
+        canvasTool = CanvasTool.PAINT
     }
     val importPixelArtLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
@@ -1768,6 +1886,9 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
                 settings.selectedPixelArtDesignId = null
                 undoStack = emptyList()
                 locked = false
+                zoom = 1f
+                panX = 0f
+                canvasTool = CanvasTool.PAINT
                 importScrollTick++
                 Toast.makeText(context, "Pixel Art imported. Tap Save to add it to the Saved gallery.", Toast.LENGTH_LONG).show()
             }
@@ -1794,8 +1915,8 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
                 SectionHeading("Settings")
                 PixelArtModeDropdown(mode, onSelect = { setMode(it) })
                 Text(when (mode) {
-                    PixelArtMode.WITH_RING -> "Pixel Art and the camera ring work together, with independent display timing."
-                    PixelArtMode.ALONE -> "Only Pixel Art is shown; the camera ring remains independent and hidden for this mode."
+                    PixelArtMode.WITH_RING -> "Pixel Art and the camera ring work together, using the same timing, blinking and brightness as the ring."
+                    PixelArtMode.ALONE -> "Only Pixel Art is shown; the camera ring stays hidden. Timing, blinking and brightness follow the ring settings."
                     PixelArtMode.OFF -> "Pixel Art is disabled. The camera ring works normally."
                 }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 PixelArtDefaultDesignDropdown(allDesigns, defaultDesignId) { id ->
@@ -1804,48 +1925,7 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
                 }
                 Text("Used whenever an app or contact has no design of its own.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text("Display duration: ${"%.1f".format(pixelDuration)} s")
-                Slider(pixelDuration, {
-                    pixelDuration = it
-                    settings.pixelArtDurationMs = (it * 1000).roundToInt()
-                }, valueRange = 1f..30f)
-                SwitchRow("Keep Pixel Art visible until unlock", keepPixelUntilUnlock) {
-                    keepPixelUntilUnlock = it
-                    settings.pixelArtKeepUntilUnlock = it
-                }
-                if (keepPixelUntilUnlock) {
-                    Text("Pixel Art always-on brightness: $pixelBrightness%")
-                    Slider(pixelBrightness.toFloat(), {
-                        pixelBrightness = it.roundToInt().coerceIn(0, 100)
-                        settings.pixelArtAlwaysOnBrightnessPercent = pixelBrightness
-                    }, valueRange = 0f..100f, steps = 99)
-                }
-                SwitchRow("Blink Pixel Art independently", blinkPixel) {
-                    blinkPixel = it
-                    settings.pixelArtBlink = it
-                }
-                if (blinkPixel) {
-                    Text("Blink time: $blinkCycle s on, then $blinkCycle s off")
-                    Slider(blinkCycle.toFloat(), {
-                        blinkCycle = it.roundToInt().coerceIn(1, 10)
-                        settings.pixelArtBlinkCycleSeconds = blinkCycle
-                    }, valueRange = 1f..10f, steps = 8)
-                }
-                Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(ChipGap)
-                ) {
-                    OptionChip("Full screen", selected = !compact, modifier = Modifier.weight(1f)) {
-                        compact = false
-                        settings.pixelArtCompact = false
-                    }
-                    OptionChip("Compact", selected = compact, modifier = Modifier.weight(1f)) {
-                        compact = true
-                        settings.pixelArtCompact = true
-                    }
-                }
-                Text("The Pixel Art timer, blink and keep-until-unlock options do not change the ring's settings.",
+                Text("Pixel Art follows the ring's Notification display mode, screen brightness and per-app selection. It has no separate timer, blink or brightness settings.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
@@ -1928,40 +2008,97 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
                             style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f))
                         OptionChip("↶ Undo", selected = false, modifier = Modifier.width(buttonWidth), enabled = undoStack.isNotEmpty() && !locked) { undo() }
                     }
-                Canvas(
-                    Modifier.fillMaxWidth(0.78f).align(Alignment.CenterHorizontally)
-                        .bringIntoViewRequester(canvasRequester)
-                        .aspectRatio(columns.toFloat() / rows.toFloat())
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(Color(0xFF18191B))
-                        .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(10.dp))
-                        .pointerInput(rows, columns, selectedColor, locked) {
-                            fun paintAt(point: Offset) {
-                                if (locked) return
-                                val column = (point.x / size.width * columns).toInt().coerceIn(0, columns - 1)
-                                val row = (point.y / size.height * rows).toInt().coerceIn(0, rows - 1)
-                                paintCell(row * columns + column, selectedColor)
-                            }
-                            detectTapGestures { point -> if (!locked) { snapshot(); paintAt(point) } }
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(ChipGap)) {
+                        OptionChip("✎ Draw", selected = canvasTool == CanvasTool.PAINT, enabled = !locked, modifier = Modifier.weight(1f)) {
+                            canvasTool = CanvasTool.PAINT
                         }
-                        .pointerInput(rows, columns, selectedColor, locked) {
-                            fun paintAt(point: Offset) {
-                                if (locked) return
-                                val column = (point.x / size.width * columns).toInt().coerceIn(0, columns - 1)
-                                val row = (point.y / size.height * rows).toInt().coerceIn(0, rows - 1)
-                                paintCell(row * columns + column, selectedColor)
-                            }
-                            detectDragGestures(
-                                onDragStart = { if (!locked) { snapshot(); paintAt(it) } },
-                                onDrag = { change, _ -> paintAt(change.position); change.consume() }
-                            )
+                        OptionChip("↔ Pan", selected = canvasTool == CanvasTool.PAN, modifier = Modifier.weight(1f)) {
+                            canvasTool = CanvasTool.PAN
                         }
-                ) {
-                    val bitmap = canvasCache.image(size.width.toInt(), size.height.toInt(), rows, columns, cells, density)
-                    if (bitmap != null) drawImage(bitmap)
-                }
+                        OptionChip("−", selected = false, enabled = zoom > 1f, modifier = Modifier.width(48.dp)) {
+                            zoom = (zoom - 0.5f).coerceAtLeast(1f)
+                        }
+                        OptionChip("+", selected = false, enabled = zoom < 6f, modifier = Modifier.width(48.dp)) {
+                            zoom = (zoom + 0.5f).coerceAtMost(6f)
+                        }
+                    }
+                    Text(
+                        "Zoom: ${(zoom * 100).roundToInt()}%" +
+                            if (zoom > 1f) " · Pan mode drags left and right without painting." else "",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    BoxWithConstraints(Modifier.fillMaxWidth().clipToBounds()) {
+                        val baseWidth = maxWidth * 0.78f
+                        val baseHeight = baseWidth * rows.toFloat() / columns.toFloat()
+                        val canvasWidth = baseWidth * zoom
+                        val canvasHeight = baseHeight * zoom
+                        val panLimitPx = with(densityScope) {
+                            (((canvasWidth - maxWidth) / 2f).coerceAtLeast(0.dp)).toPx()
+                        }
+                        LaunchedEffect(zoom, rows, columns, maxWidth) {
+                            panX = panX.coerceIn(-panLimitPx, panLimitPx)
+                        }
+                        Box(
+                            Modifier.fillMaxWidth().height(canvasHeight)
+                                .bringIntoViewRequester(canvasRequester)
+                                .clipToBounds()
+                                .then(
+                                    if (canvasTool == CanvasTool.PAN) Modifier.pointerInput(zoom, panLimitPx) {
+                                        detectHorizontalDragGestures { change, dragAmount ->
+                                            panX = (panX + dragAmount).coerceIn(-panLimitPx, panLimitPx)
+                                            change.consume()
+                                        }
+                                    } else Modifier
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Box(
+                                Modifier.requiredWidth(canvasWidth).requiredHeight(canvasHeight)
+                                    .offset { IntOffset(panX.roundToInt(), 0) }
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(Color(0xFF18191B))
+                                    .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(10.dp))
+                                    .then(
+                                        if (canvasTool == CanvasTool.PAINT) Modifier.pointerInput(rows, columns, selectedColor, locked) {
+                                            fun paintAt(point: Offset) {
+                                                if (locked) return
+                                                val column = (point.x / size.width * columns).toInt().coerceIn(0, columns - 1)
+                                                val row = (point.y / size.height * rows).toInt().coerceIn(0, rows - 1)
+                                                paintCell(row * columns + column, selectedColor)
+                                            }
+                                            detectTapGestures { point -> if (!locked) { snapshot(); paintAt(point) } }
+                                        }.pointerInput(rows, columns, selectedColor, locked) {
+                                            fun paintAt(point: Offset) {
+                                                if (locked) return
+                                                val column = (point.x / size.width * columns).toInt().coerceIn(0, columns - 1)
+                                                val row = (point.y / size.height * rows).toInt().coerceIn(0, rows - 1)
+                                                paintCell(row * columns + column, selectedColor)
+                                            }
+                                            detectDragGestures(
+                                                onDragStart = { if (!locked) { snapshot(); paintAt(it) } },
+                                                onDrag = { change, _ -> paintAt(change.position); change.consume() }
+                                            )
+                                        } else Modifier
+                                    ),
+                                contentAlignment = Alignment.TopStart
+                            ) {
+                                Canvas(
+                                    Modifier.width(baseWidth).height(baseHeight)
+                                        .graphicsLayer {
+                                            scaleX = zoom
+                                            scaleY = zoom
+                                            transformOrigin = TransformOrigin(0f, 0f)
+                                        }
+                                ) {
+                                    val bitmap = canvasCache.image(size.width.toInt(), size.height.toInt(), rows, columns, cells, density)
+                                    if (bitmap != null) drawImage(bitmap)
+                                }
+                            }
+                        }
+                    }
                     Row(
-                        Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                        Modifier.fillMaxWidth().height(56.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(ChipGap)
                     ) {
@@ -2084,19 +2221,10 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
             Column(Modifier.padding(14.dp).bringIntoViewRequester(appSearchRequester),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SectionHeading("Apps and contact assignments")
-                SettingGroup {
-                    SwitchRow("Default: enable Pixel Art for all apps", allPixelArtDefaultEnabled) {
-                        allPixelArtDefaultEnabled = it
-                        settings.allAppsPixelArtDefaultEnabled = it
-                        assignmentRefresh++
-                    }
-                    Text(
-                        if (allPixelArtDefaultEnabled) "All apps show Pixel Art by default except Phone and Clock. Each mode remembers its own per-app choices, so switching this off and back on restores them."
-                        else "Pixel Art is OFF for all apps by default. Enable each app separately below. Each mode remembers its own per-app choices, so switching this on and back off restores them; Phone and Clock stay OFF by default.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
+                Text("Pixel Art follows the ring's per-app selection. To turn Pixel Art on or off for an app, use Apps and contact assignments in the Notch Glow tab. Apps that are not selected for the ring never receive a Pixel Art overlay, so the phone's normal notification screen stays visible.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
                 Text("Choose an app to configure its Pixel Art design and contact-specific overrides.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 OutlinedTextField(
@@ -2118,7 +2246,7 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
                 ) {
                     items(matchingApps, key = { it.pkg }) { app ->
                         val refresh = assignmentRefresh
-                        val pixelOn = remember(app.pkg, refresh) { settings.isAppPixelArtEnabled(app.pkg) }
+                        val pixelOn = remember(app.pkg, refresh) { settings.isAppEnabled(app.pkg) }
                         AppRow(app, null, pixelOn, compact = true) {
                             dialogPixelApp = app
                         }
@@ -2137,9 +2265,6 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
     }
 
     dialogPixelApp?.let { app ->
-        var appEnabled by remember(app.pkg, assignmentRefresh) {
-            mutableStateOf(settings.isAppPixelArtEnabled(app.pkg))
-        }
         var appDesignId by remember(app.pkg, assignmentRefresh) {
             mutableStateOf(settings.appPixelArtDesign(app.pkg))
         }
@@ -2157,10 +2282,12 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
                     Modifier.widthIn(min = 300.dp, max = 480.dp).fillMaxWidth().heightIn(max = 600.dp).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    SwitchRow("Show Pixel Art for this app", appEnabled) {
-                        appEnabled = it
-                        settings.setAppPixelArtEnabled(app.pkg, it)
-                    }
+                    Text(
+                        if (settings.isAppEnabled(app.pkg)) "Pixel Art is active for this app because it is selected for the ring."
+                        else "Pixel Art is off for this app because it is not selected for the ring. Enable it in the Notch Glow tab first.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (settings.isAppEnabled(app.pkg)) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                     PixelArtDesignDropdown("Design for this app", allDesigns, appDesignId) {
                         appDesignId = it
                         settings.setAppPixelArtDesign(app.pkg, it)
@@ -2169,21 +2296,12 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
                     Text("A contact design overrides the app's selected design.",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     contactNames.forEach { contact ->
-                        var contactEnabled by remember(app.pkg, contact, assignmentRefresh) {
-                            mutableStateOf(settings.isContactPixelArtEnabled(app.pkg, contact))
-                        }
                         var contactDesignId by remember(app.pkg, contact, assignmentRefresh) {
                             mutableStateOf(settings.contactPixelArtDesign(app.pkg, contact))
                         }
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            SwitchRow("Show Pixel Art for $contact", contactEnabled) {
-                                contactEnabled = it
-                                settings.setContactPixelArtEnabled(app.pkg, contact, it)
-                            }
-                            PixelArtDesignDropdown(contact, allDesigns, contactDesignId) {
-                                contactDesignId = it
-                                settings.setContactPixelArtDesign(app.pkg, contact, it)
-                            }
+                        PixelArtDesignDropdown(contact, allDesigns, contactDesignId) {
+                            contactDesignId = it
+                            settings.setContactPixelArtDesign(app.pkg, contact, it)
                         }
                     }
                     OutlinedTextField(
@@ -2200,7 +2318,6 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
                         onClick = {
                             if (contactName.isNotBlank()) {
                                 settings.setContactPixelArtDesign(app.pkg, contactName, newContactDesignId)
-                                settings.setContactPixelArtEnabled(app.pkg, contactName, true)
                                 contactName = ""
                                 assignmentRefresh++
                             }
@@ -2617,6 +2734,57 @@ private fun SectionCard(title: String, content: @Composable ColumnScope.() -> Un
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(GroupGap), content = content)
         }
     }
+}
+
+@Composable
+private fun DisplayModeOption(
+    title: String,
+    description: String,
+    active: Boolean,
+    onEnable: () -> Unit,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+            .background(if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.10f) else Color(0xFF262626))
+            .border(1.dp, if (active) MaterialTheme.colorScheme.primary else Color(0xFF3A3A3A), RoundedCornerShape(12.dp))
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(title, style = MaterialTheme.typography.titleMedium,
+                    color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+                Text(description, style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Spacer(Modifier.width(8.dp))
+            OptionChip(if (active) "Enabled" else "Enable", selected = active,
+                modifier = Modifier.width(92.dp)) {
+                if (!active) onEnable()
+            }
+        }
+        if (active) {
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
+        }
+    }
+}
+
+@Composable
+private fun BlinkTimingControls(
+    onSec: Float,
+    offSec: Float,
+    onOnChange: (Float) -> Unit,
+    onOffChange: (Float) -> Unit
+) {
+    fun snap(value: Float): Float = ((value * 2f).roundToInt() / 2f).coerceIn(0.5f, 10f)
+    Text("Blink timing: ${"%.1f".format(onSec)} s on, ${"%.1f".format(offSec)} s off",
+        style = MaterialTheme.typography.bodySmall)
+    Text("On time: ${"%.1f".format(onSec)} s", style = MaterialTheme.typography.labelMedium)
+    Slider(onSec, { onOnChange(snap(it)) }, valueRange = 0.5f..10f)
+    Text("Off time: ${"%.1f".format(offSec)} s", style = MaterialTheme.typography.labelMedium)
+    Slider(offSec, { onOffChange(snap(it)) }, valueRange = 0.5f..10f)
 }
 
 /** Controls that belong together (a label, its slider and its hint) sit close to each other. */
