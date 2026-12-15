@@ -1,6 +1,7 @@
 package app.notchglow.util
 
 import android.accessibilityservice.AccessibilityServiceInfo
+import android.app.AlarmManager
 import android.content.ComponentName
 import android.content.Context
 import android.view.accessibility.AccessibilityManager
@@ -58,6 +59,22 @@ object Permissions {
             })
         }
         start(ctx, intent)
+    }
+
+    /** Android 12+ requires this permission before an app may schedule exact alarms. */
+    fun canScheduleExactAlarms(ctx: Context): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+            (ctx.getSystemService(Context.ALARM_SERVICE) as AlarmManager).canScheduleExactAlarms()
+
+    fun openExactAlarmSettings(ctx: Context) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val intent = Intent(
+                Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                Uri.parse("package:${ctx.packageName}")
+            )
+            if (start(ctx, intent)) return
+        }
+        openAppDetails(ctx)
     }
 
     fun isIgnoringBatteryOptimizations(ctx: Context): Boolean =
@@ -125,3 +142,4 @@ object Permissions {
         false
     }
 }
+

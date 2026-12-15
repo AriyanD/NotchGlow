@@ -8,6 +8,7 @@ import android.graphics.Color
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.RadialGradient
 import android.graphics.Shader
@@ -26,6 +27,9 @@ import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
+
+/** Visual styles whose artwork stays inside the ring bounds, so a partial invalidate is safe. */
+private val SIMPLE_RING_STYLES = setOf(RingStyle.LED, RingStyle.NEON, RingStyle.SOFT, RingStyle.TUNGSTEN)
 
 class RingView(context: Context) : View(context) {
     var ringColor: Int = Color.CYAN
@@ -86,6 +90,16 @@ class RingView(context: Context) : View(context) {
     private var blinkOffMs = 0L
     private var blinkStartMs = 0L
     private var persistentMode = false
+    // Blink drawing budget: 0 means "every frame" (smooth), a positive value throttles redraws to
+    // that interval, and [blinkFade] = false snaps between on and off with two redraws per cycle.
+    private var blinkFrameMs = 0L
+    private var blinkFade = true
+    private var blinkTickScheduled = false
+    private val blinkTick = Runnable {
+        blinkTickScheduled = false
+        invalidateForBlink()
+    }
+    private val ringBounds = Rect()
     private val oval = RectF()
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
     private val iconPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
@@ -98,6 +112,7 @@ class RingView(context: Context) : View(context) {
     }
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
+        cancelBlinkTick()
         pixelArtBitmap?.recycle()
         pixelArtBitmap = null
         pixelArtCacheKey = null
@@ -130,11 +145,17 @@ class RingView(context: Context) : View(context) {
         }
     }
 
-    fun start(durationMs: Long, blinkOnMs: Long = 0L, blinkOffMs: Long = 0L) {
+    fun start(
+        durationMs: Long,
+        blinkOnMs: Long = 0L,
+        blinkOffMs: Long = 0L,
+        frameMs: Long = 0L,
+        fade: Boolean = true
+    ) {
         animator?.cancel()
         previewMode = false
         persistentMode = false
-        configureBlink(blinkOnMs, blinkOffMs)
+        configureBlink(blinkOnMs, blinkOffMs, frameMs, fade)
         t = 0f
         invalidate()
         animator = ValueAnimator.ofFloat(0f, 1f).apply {
@@ -165,12 +186,17 @@ class RingView(context: Context) : View(context) {
         invalidate()
     }
 
-    fun startPersistentMotion(blinkOnMs: Long = 0L, blinkOffMs: Long = 0L) {
+    fun startPersistentMotion(
+        blinkOnMs: Long = 0L,
+        blinkOffMs: Long = 0L,
+        frameMs: Long = 0L,
+        fade: Boolean = true
+    ) {
         animator?.cancel()
         animator = null
         previewMode = false
         persistentMode = true
-        configureBlink(blinkOnMs, blinkOffMs)
+        configureBlink(blinkOnMs, blinkOffMs, frameMs, fade)
         t = 0.5f
         when (motionStyle) {
             RingStyle.PULSE -> {
@@ -198,21 +224,32 @@ class RingView(context: Context) : View(context) {
         invalidate()
     }
 
-    private fun configureBlink(onMs: Long, offMs: Long) {
+    private fun configureBlink(onMs: Long, offMs: Long, frameMs: Long = 0L, fade: Boolean = true) {
+        cancelBlinkTick()
         val enabled = onMs > 0L && offMs > 0L
         blinkOnMs = if (enabled) onMs.coerceAtLeast(250L) else 0L
         blinkOffMs = if (enabled) offMs.coerceAtLeast(250L) else 0L
+        blinkFrameMs = if (enabled) frameMs.coerceAtLeast(0L) else 0L
+        blinkFade = fade
         blinkAlpha = 1f
         blinkStartMs = SystemClock.uptimeMillis()
+    }
+
+    private fun cancelBlinkTick() {
+        removeCallbacks(blinkTick)
+        blinkTickScheduled = false
     }
 
     fun stop() {
         animator?.cancel()
         animator = null
+        cancelBlinkTick()
         blinkAlpha = 1f
         blinkOnMs = 0L
         blinkOffMs = 0L
         blinkStartMs = 0L
+        blinkFrameMs = 0L
+        blinkFade = true
         persistentMode = false
     }
 
@@ -247,6 +284,7 @@ class RingView(context: Context) : View(context) {
         if (cycle <= 0L) return 1f
         val pos = (elapsedMs % cycle).toFloat()
         if (pos >= onMs) return 0f
+        if (!blinkFade) return 1f
         // Fade both edges so the ring dims down before going dark and comes back from a low glow
         // instead of snapping between fully on and fully off. Kept short so blinking still feels quick.
         val fade = (min(onMs, offMs) * 0.30f).coerceIn(150f, 450f).coerceAtMost(onMs / 2f)
@@ -260,11 +298,52 @@ class RingView(context: Context) : View(context) {
         if (!(previewMode && animationPaused)) postInvalidateOnAnimation()
     }
 
+    /**
+     * Schedules the next blink redraw. Smooth draws on every frame; Balanced throttles to a fixed
+     * interval; Battery saver only redraws at the on/off boundary (two draws per blink cycle).
+     */
+    private fun scheduleNextBlinkFrame(elapsedMs: Long) {
+        if (previewMode && animationPaused) return
+        if (blinkTickScheduled) return
+        val cycle = blinkOnMs + blinkOffMs
+        when {
+            !blinkFade -> {
+                val pos = elapsedMs % cycle
+                val toBoundary = if (pos < blinkOnMs) blinkOnMs - pos else cycle - pos
+                blinkTickScheduled = true
+                postDelayed(blinkTick, toBoundary.coerceAtLeast(16L))
+            }
+            blinkFrameMs > 0L -> {
+                blinkTickScheduled = true
+                postDelayed(blinkTick, blinkFrameMs)
+            }
+            else -> postInvalidateOnAnimation()
+        }
+    }
+
+    private fun invalidateForBlink() {
+        if (pixelArtEnabled || visualStyle !in SIMPLE_RING_STYLES) {
+            invalidate()
+            return
+        }
+        val count = nestedColors.size.coerceIn(1, 4)
+        val outer = r + gapPx + thicknessPx / 2f + (count - 1) * (thicknessPx + gapPx * 0.85f)
+        val pad = thicknessPx * 6f + 12f
+        ringBounds.set(
+            (cx - outer - pad).toInt().coerceAtLeast(0),
+            (cy - outer - pad).toInt().coerceAtLeast(0),
+            (cx + outer + pad).toInt().coerceAtMost(width),
+            (cy + outer + pad).toInt().coerceAtMost(height)
+        )
+        if (ringBounds.isEmpty) invalidate() else invalidate(ringBounds)
+    }
+
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         if (blinkOnMs > 0L && blinkOffMs > 0L) {
-            blinkAlpha = blinkOnOffAlpha(SystemClock.uptimeMillis() - blinkStartMs, blinkOnMs, blinkOffMs)
-            postInvalidateOnAnimation()
+            val elapsed = SystemClock.uptimeMillis() - blinkStartMs
+            blinkAlpha = blinkOnOffAlpha(elapsed, blinkOnMs, blinkOffMs)
+            scheduleNextBlinkFrame(elapsed)
         }
         if (r <= 0f && !pixelArtEnabled) return
         val env = envelope(t) * blinkAlpha
@@ -1338,3 +1417,4 @@ class RingView(context: Context) : View(context) {
         paint.style = Paint.Style.STROKE
     }
 }
+

@@ -18,6 +18,12 @@ enum class RingDisplayMode { LIMITED, PERIODIC, ALWAYS_ON }
 
 data class RingBlinkConfig(val enabled: Boolean, val onMs: Long, val offMs: Long)
 
+/** How often the blink effect redraws the screen. Fewer frames means less CPU/GPU work. */
+enum class BlinkRenderQuality { SMOOTH, BALANCED, BATTERY_SAVER }
+
+/** How several notifications arriving at the same moment share one screen wake. */
+enum class NotificationMergeStyle { OFF, AUTO, SEQUENTIAL }
+
 data class PixelArtDesign(val id: String, val name: String, val rows: Int, val columns: Int, val colors: List<Int>)
 
 class RingSettings(context: Context) {
@@ -75,11 +81,13 @@ class RingSettings(context: Context) {
             prefs.edit().putString("pixel_art_default_design",
                 prefs.getString("pixel_art_selected_design", null).orEmpty()).apply()
         }
-        // Battery-friendly display mode. Existing installs that kept the ring until unlock
-        // migrate to Always on (with no timeout), the previous behaviour. Installs that used
-        // the fixed display duration migrate to Limited time.
+        // Battery-friendly display mode. Fresh installs start with Limited time (the lowest
+        // battery use). Installs that explicitly kept the ring until unlock migrate to Always on,
+        // the behaviour they were using before this setting existed.
         if (!prefs.contains("ring_display_mode")) {
-            val legacyMode = if (prefs.getBoolean("keep_until_unlock", true)) {
+            val legacyMode = if (prefs.contains("keep_until_unlock") &&
+                prefs.getBoolean("keep_until_unlock", false)
+            ) {
                 RingDisplayMode.ALWAYS_ON
             } else {
                 RingDisplayMode.LIMITED
@@ -394,7 +402,11 @@ class RingSettings(context: Context) {
     var ringDisplayMode: RingDisplayMode
         get() = prefs.getString("ring_display_mode", null)
             ?.let { runCatching { RingDisplayMode.valueOf(it) }.getOrNull() }
-            ?: if (prefs.getBoolean("keep_until_unlock", true)) RingDisplayMode.ALWAYS_ON else RingDisplayMode.LIMITED
+            ?: if (prefs.contains("keep_until_unlock") && prefs.getBoolean("keep_until_unlock", false)) {
+                RingDisplayMode.ALWAYS_ON
+            } else {
+                RingDisplayMode.LIMITED
+            }
         set(v) { prefs.edit().putString("ring_display_mode", v.name).apply() }
 
     /** Mode 1: how long the screen stays on after a notification. */
@@ -447,6 +459,38 @@ class RingSettings(context: Context) {
         get() = prefs.getInt("always_blink_off_ms",
             prefs.getInt("blink_cycle_seconds", 2).coerceIn(1, 10) * 1000).coerceIn(250, 10_000)
         set(v) { prefs.edit().putInt("always_blink_off_ms", v.coerceIn(250, 10_000)).apply() }
+
+    /** Blink drawing rate, shared by every display mode and by Pixel Art. */
+    var blinkRenderQuality: BlinkRenderQuality
+        get() = prefs.getString("blink_render_quality", null)
+            ?.let { runCatching { BlinkRenderQuality.valueOf(it) }.getOrNull() }
+            ?: BlinkRenderQuality.SMOOTH
+        set(v) { prefs.edit().putString("blink_render_quality", v.name).apply() }
+
+    /** Minimum gap between two ring windows for the same app. 0 disables the limit. */
+    var notificationCooldownSec: Int
+        get() = prefs.getInt("notification_cooldown_sec", 30).coerceIn(0, 300)
+        set(v) { prefs.edit().putInt("notification_cooldown_sec", v.coerceIn(0, 300)).apply() }
+
+    /** How notifications that arrive together are combined into one screen wake. */
+    var mergeSimultaneousStyle: NotificationMergeStyle
+        get() = prefs.getString("merge_simultaneous_style", null)
+            ?.let { runCatching { NotificationMergeStyle.valueOf(it) }.getOrNull() }
+            ?: NotificationMergeStyle.AUTO
+        set(v) { prefs.edit().putString("merge_simultaneous_style", v.name).apply() }
+
+    /**
+     * Skip waking the screen while the proximity sensor reports the phone is covered (in a
+     * pocket). The deferred ring is shown when the phone is taken out, if it happens in time.
+     */
+    var proximityGuardEnabled: Boolean
+        get() = prefs.getBoolean("proximity_guard_enabled", false)
+        set(v) { prefs.edit().putBoolean("proximity_guard_enabled", v).apply() }
+
+    /** Keep the ongoing "NotchGlow is active" foreground notification. */
+    var keepAliveNotificationEnabled: Boolean
+        get() = prefs.getBoolean("keep_alive_notification_enabled", true)
+        set(v) { prefs.edit().putBoolean("keep_alive_notification_enabled", v).apply() }
 
     /** Blink settings for the active display mode, shared by the ring and Pixel Art. */
     fun blinkConfigFor(mode: RingDisplayMode = ringDisplayMode): RingBlinkConfig = when (mode) {
@@ -972,3 +1016,4 @@ class RingSettings(context: Context) {
         )
     }
 }
+

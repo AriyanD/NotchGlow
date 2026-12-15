@@ -1,19 +1,26 @@
 package app.notchglow.service
 
 import android.accessibilityservice.AccessibilityService
+import android.app.AlarmManager
 import android.app.KeyguardManager
+import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.Color
 import android.graphics.PixelFormat
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
 import android.media.AudioManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
+import android.util.DisplayMetrics
 import android.util.Log
 import android.view.GestureDetector
 import android.view.Gravity
@@ -22,12 +29,23 @@ import android.view.View
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import androidx.core.graphics.drawable.toBitmap
+import app.notchglow.data.BlinkRenderQuality
+import app.notchglow.data.NotificationMergeStyle
+import app.notchglow.data.PixelArtDesign
 import app.notchglow.data.RingDisplayMode
 import app.notchglow.data.RingSettings
 import app.notchglow.data.PixelArtMode
 import app.notchglow.ring.ContactPreviewDraft
 import app.notchglow.ring.RingView
 import app.notchglow.ring.configureRingAppearance
+
+/** One ring appearance to show; a sequence of them is shown inside a single screen wake. */
+private data class OverlaySpec(
+    val color: Int,
+    val pkg: String?,
+    val colors: List<Int> = emptyList(),
+    val sender: String? = null,
+)
 
 /** A notification ring queued briefly while Android reconnects the overlay service. */
 data class RingRequest(
@@ -70,12 +88,15 @@ class RingAccessibilityService : AccessibilityService() {
     @Volatile private var ignoreScreenOnUntil = 0L
     @Volatile private var userWakePending = false
 
-    // Mode 2 (Periodic): one visible window followed by a sleep interval, repeated.
+    // Mode 2 (Periodic): one visible window followed by a sleep interval, repeated. The next
+    // pulse is scheduled with AlarmManager so it still fires while the CPU is in deep sleep.
     private var periodicActive = false
     /** 0 = unlimited (until the user turns the screen on). */
     private var periodicTotal = 0
     private var periodicShown = 0
     private var periodicPulseStartedAt = 0L
+    /** Specs of the notification session Periodic repeats; survives the screen going off between pulses. */
+    private var periodicSpecs: List<OverlaySpec> = emptyList()
 
     // Runs shortly after the last notification behind the ring disappeared.
     private val ringNotificationsClearedRunnable = Runnable {
@@ -94,7 +115,37 @@ class RingAccessibilityService : AccessibilityService() {
     }
     private val displayEndRunnable = Runnable { onDisplayWindowEnded() }
     private val alwaysOnTimeoutRunnable = Runnable { onAlwaysOnTimeout() }
-    private val periodicNextRunnable = Runnable { startNextPeriodicPulse() }
+
+    // Notifications arriving together are collected for a short moment, then shown in one wake.
+    private val pendingRequests = mutableListOf<RingRequest>()
+    private var flushScheduled = false
+    private val flushRunnable = Runnable { flushPending() }
+
+    // Limited time: after a window ends, the same app is kept quiet for a while. Notifications that
+    // arrive during that gap are collected and shown once when it ends.
+    private val cooldownUntil = HashMap<String, Long>()
+    private val suppressed = HashMap<String, RingRequest>()
+    private val digestRunnables = HashMap<String, Runnable>()
+
+    // Sequence of appearances currently on screen (one spec, or several shown one after another).
+    private var currentSpecs: List<OverlaySpec> = emptyList()
+    private var currentSpecIndex = 0
+    private var sequenceSlotMs = 0L
+
+    // Proximity guard: keep the screen dark while the phone is in a pocket.
+    private var proximityListening = false
+    private var proximityDeferred: List<OverlaySpec> = emptyList()
+    private val proximityTimeoutRunnable = Runnable { resolveProximity(far = true) }
+    private val proximityGiveUpRunnable = Runnable { resolveProximity(far = false) }
+    private val proximityListener = object : SensorEventListener {
+        override fun onSensorChanged(event: SensorEvent) {
+            if (event.sensor.type != Sensor.TYPE_PROXIMITY) return
+            val max = event.sensor.maximumRange.coerceAtLeast(0.1f)
+            val near = (event.values.firstOrNull() ?: max) < max
+            resolveProximity(far = !near)
+        }
+        override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+    }
 
     private val screenOffReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -131,6 +182,10 @@ class RingAccessibilityService : AccessibilityService() {
                 }
                 Intent.ACTION_USER_PRESENT -> handler.post {
                     cancelPeriodicSchedule()
+                    cooldownUntil.clear()
+                    suppressed.clear()
+                    digestRunnables.values.forEach { handler.removeCallbacks(it) }
+                    digestRunnables.clear()
                     if (ringView != null || previewActive) hideRing()
                 }
             }
@@ -155,7 +210,14 @@ class RingAccessibilityService : AccessibilityService() {
         }
         screenOffReceiverRegistered = true
         takePending()?.let {
-            showRing(it.color, it.sourcePackage, it.notificationColors, it.senderName, it.screenOffStillValid())
+            enqueueRequest(RingRequest(
+                color = it.color,
+                sourcePackage = it.sourcePackage,
+                notificationColors = it.notificationColors,
+                senderName = it.senderName,
+                screenOffAtPost = it.screenOffStillValid(),
+                createdAt = it.createdAt
+            ))
         }
     }
 
@@ -241,27 +303,202 @@ class RingAccessibilityService : AccessibilityService() {
             runCatching { unregisterReceiver(screenOffReceiver) }
             screenOffReceiverRegistered = false
         }
+        stopProximity()
         cancelPeriodicSchedule()
+        digestRunnables.values.forEach { handler.removeCallbacks(it) }
+        digestRunnables.clear()
+        suppressed.clear()
         hideRing()
         if (instance === this) instance = null
         super.onDestroy()
     }
 
-    fun showRing(
-        color: Int,
-        sourcePackage: String? = null,
-        notificationColors: List<Int> = emptyList(),
-        senderName: String? = null,
-        screenOffAtPost: Boolean = true,
-    ) {
-        showOverlay(
-            color = color,
-            sourcePackage = sourcePackage,
-            preview = false,
-            notificationColors = notificationColors,
-            senderName = senderName,
-            screenOffAtPost = screenOffAtPost
-        )
+    /**
+     * Queues a real notification ring. A short batch window lets notifications that arrive
+     * together share a single screen wake instead of waking the panel once per app.
+     */
+    private fun enqueueRequest(request: RingRequest) {
+        handler.post {
+            val settings = RingSettings(this)
+            pendingRequests.add(request)
+            while (pendingRequests.size > MAX_PENDING_REQUESTS) pendingRequests.removeAt(0)
+            if (settings.mergeSimultaneousStyle == NotificationMergeStyle.OFF) {
+                flushPending()
+            } else if (!flushScheduled) {
+                flushScheduled = true
+                handler.postDelayed(flushRunnable, MERGE_WINDOW_MS)
+            }
+        }
+    }
+
+    private fun flushPending() {
+        flushScheduled = false
+        handler.removeCallbacks(flushRunnable)
+        if (pendingRequests.isEmpty()) return
+        val requests = pendingRequests.toList()
+        pendingRequests.clear()
+        if (previewActive) return
+        val settings = RingSettings(this)
+        val style = settings.mergeSimultaneousStyle
+        val mode = settings.ringDisplayMode
+
+        // Cooldown: only Limited time ends on its own, so only it can suppress a follow-up ring.
+        val allowed = ArrayList<RingRequest>()
+        val now = SystemClock.elapsedRealtime()
+        for (request in requests) {
+            val pkg = request.sourcePackage
+            // A ring for this app is already on screen: refresh it in place. No new wake, no
+            // rebuilt overlay and no extra screen-on time; the running timer still ends on time.
+            if (pkg != null && refreshVisibleRing(request.toSpec())) continue
+            val until = if (pkg != null && mode == RingDisplayMode.LIMITED) cooldownUntil[pkg] ?: 0L else 0L
+            if (pkg != null && until > now) suppressForCooldown(request, until) else allowed.add(request)
+        }
+        if (allowed.isEmpty()) return
+
+        val specs = when {
+            allowed.size == 1 -> listOf(allowed[0].toSpec())
+            style == NotificationMergeStyle.AUTO && canMergeVisually(allowed, settings) ->
+                listOf(mergeSpecs(allowed))
+            else -> allowed.map { it.toSpec() }
+        }
+        val visible = specs.filter { it.pkg == null || settings.isAppEnabled(it.pkg) }
+        if (visible.isEmpty()) return
+
+        // Screen state captured when the notification was posted; a stale capture is not trusted.
+        val screenOffAtPost = allowed.first().screenOffStillValid()
+        if (proximityGuard(visible)) return
+        showOverlay(visible, screenOffAtPost = screenOffAtPost)
+    }
+
+    private fun RingRequest.toSpec() = OverlaySpec(color, sourcePackage, notificationColors, senderName)
+
+    /** Updates the ring that is already showing for the same app without waking or rebuilding it. */
+    private fun refreshVisibleRing(spec: OverlaySpec): Boolean {
+        val view = ringView ?: return false
+        if (previewActive || userWakePending || !keepBlackUntilScreenOff) return false
+        if (activeMode != RingDisplayMode.LIMITED) return false
+        if (currentSpecs.size != 1 || currentSpecs[0].pkg != spec.pkg) return false
+        val settings = RingSettings(this)
+        if (spec.pkg != null && !settings.isAppEnabled(spec.pkg)) return false
+        currentSpecs = listOf(spec)
+        currentBaseColor = spec.color
+        currentSenderName = spec.sender
+        currentNotificationColors = spec.colors
+        val pixelArtActive = settings.pixelArtMode != PixelArtMode.OFF
+        val pixelArtDesign = if (pixelArtActive) settings.resolvePixelArtDesign(spec.pkg, spec.sender) else null
+        val ringActive = settings.enabled && settings.pixelArtMode != PixelArtMode.ALONE
+        applySpecAppearance(view, settings, spec, null, resources.displayMetrics, spec.sender,
+            pixelArtActive, ringActive, pixelArtDesign)
+        view.invalidate()
+        return true
+    }
+
+    /** True when the ring can be drawn as one multi-color ring for every request in the batch. */
+    private fun canMergeVisually(requests: List<RingRequest>, settings: RingSettings): Boolean {
+        if (!settings.splitNotificationColors) return false
+        if (settings.pixelArtMode != PixelArtMode.OFF) {
+            val designs = requests.map { settings.resolvePixelArtDesign(it.sourcePackage, it.senderName)?.id }
+            if (designs.distinct().size > 1) return false
+        }
+        for (request in requests) {
+            val pkg = request.sourcePackage ?: return false
+            if (settings.hasAppAppearanceOverride(pkg)) return false
+            if (settings.appColor(pkg) != null) return false
+            if (settings.appPixelArtDesign(pkg) != null) return false
+            val sender = request.senderName
+            if (!sender.isNullOrBlank() && settings.isContactCustomized(pkg, sender)) return false
+        }
+        return requests.map { it.color }.distinct().size in 2..5
+    }
+
+    private fun mergeSpecs(requests: List<RingRequest>): OverlaySpec {
+        val primary = requests.last()
+        val colors = requests.map { it.color }.distinct().take(5)
+        return OverlaySpec(primary.color, primary.sourcePackage, colors, primary.senderName)
+    }
+
+    private fun suppressForCooldown(request: RingRequest, until: Long) {
+        val pkg = request.sourcePackage ?: return
+        suppressed[pkg] = request
+        digestRunnables.remove(pkg)?.let { handler.removeCallbacks(it) }
+        val delay = (until - SystemClock.elapsedRealtime()).coerceAtLeast(0L)
+        val runnable = Runnable {
+            digestRunnables.remove(pkg)
+            val pendingRequest = suppressed.remove(pkg) ?: return@Runnable
+            if (previewActive || userWakePending) return@Runnable
+            val settings = RingSettings(this)
+            if (settings.ringDisplayMode != RingDisplayMode.LIMITED) return@Runnable
+            if (RingNotificationListener.trackedRingKeyCount <= 0) return@Runnable
+            val powerManager = getSystemService(POWER_SERVICE) as PowerManager
+            if (powerManager.isInteractive) return@Runnable
+            if (!(getSystemService(KEYGUARD_SERVICE) as KeyguardManager).isKeyguardLocked) return@Runnable
+            if (settings.notificationCooldownSec <= 0) return@Runnable
+            cooldownUntil.remove(pkg)
+            showOverlay(listOf(pendingRequest.toSpec()), screenOffAtPost = true)
+        }
+        digestRunnables[pkg] = runnable
+        handler.postDelayed(runnable, delay)
+    }
+
+    // ----- Proximity guard -----
+
+    /** Returns true when the ring was deferred because the proximity sensor reports "covered". */
+    private fun proximityGuard(specs: List<OverlaySpec>): Boolean {
+        val settings = RingSettings(this)
+        if (!settings.proximityGuardEnabled) return false
+        val powerManager = getSystemService(POWER_SERVICE) as PowerManager
+        if (powerManager.isInteractive) return false
+        val sensorManager = getSystemService(SENSOR_SERVICE) as? SensorManager ?: return false
+        val sensor = sensorManager.getDefaultSensor(Sensor.TYPE_PROXIMITY) ?: return false
+        if (proximityListening) {
+            proximityDeferred = (proximityDeferred + specs).takeLast(MAX_PENDING_REQUESTS)
+            return true
+        }
+        proximityDeferred = specs
+        proximityListening = true
+        val registered = runCatching {
+            sensorManager.registerListener(proximityListener, sensor, SensorManager.SENSOR_DELAY_NORMAL)
+        }.getOrDefault(false)
+        if (!registered) {
+            proximityListening = false
+            proximityDeferred = emptyList()
+            return false
+        }
+        handler.removeCallbacks(proximityTimeoutRunnable)
+        handler.removeCallbacks(proximityGiveUpRunnable)
+        // No reading in time: assume the phone is not covered and show the ring normally.
+        handler.postDelayed(proximityTimeoutRunnable, PROXIMITY_READ_TIMEOUT_MS)
+        return true
+    }
+
+    private fun resolveProximity(far: Boolean) {
+        if (!proximityListening) return
+        if (!far) {
+            // Covered. Wait (bounded) for the phone to be taken out, then show the ring.
+            if (handler.hasCallbacks(proximityGiveUpRunnable)) return
+            handler.removeCallbacks(proximityTimeoutRunnable)
+            handler.postDelayed(proximityGiveUpRunnable, PROXIMITY_MAX_WAIT_MS)
+            return
+        }
+        stopProximity()
+        val specs = proximityDeferred
+        proximityDeferred = emptyList()
+        if (specs.isEmpty()) return
+        if (RingNotificationListener.trackedRingKeyCount <= 0) return
+        if (previewActive) return
+        val powerManager = getSystemService(POWER_SERVICE) as PowerManager
+        if (powerManager.isInteractive) return
+        showOverlay(specs, screenOffAtPost = true)
+    }
+
+    private fun stopProximity() {
+        handler.removeCallbacks(proximityTimeoutRunnable)
+        handler.removeCallbacks(proximityGiveUpRunnable)
+        if (!proximityListening) return
+        proximityListening = false
+        runCatching {
+            (getSystemService(SENSOR_SERVICE) as? SensorManager)?.unregisterListener(proximityListener)
+        }
     }
 
     private var previewActive = false
@@ -289,7 +526,7 @@ class RingAccessibilityService : AccessibilityService() {
         previewPackage = forPackage ?: packageName
         previewSender = forSender
         previewContactDraft = contactDraft
-        showOverlay(color, previewPackage, preview = true)
+        showOverlay(listOf(OverlaySpec(color, previewPackage)), preview = true, contactDraft = contactDraft)
     }
 
     fun refreshPreviewRing(
@@ -390,14 +627,13 @@ class RingAccessibilityService : AccessibilityService() {
     ) = configureRingAppearance(view, settings, sourcePackage, senderName, notificationColor, notificationColors, contactDraft)
 
     private fun showOverlay(
-        color: Int,
-        sourcePackage: String?,
-        preview: Boolean,
-        notificationColors: List<Int> = emptyList(),
-        senderName: String? = null,
+        specs: List<OverlaySpec>,
+        preview: Boolean = false,
         screenOffAtPost: Boolean = true,
         continuePeriodic: Boolean = false,
+        contactDraft: ContactPreviewDraft? = null,
     ) {
+        if (specs.isEmpty()) return
         postGuarded {
             if (!::wm.isInitialized) return@postGuarded
             val settings = RingSettings(this)
@@ -406,6 +642,8 @@ class RingAccessibilityService : AccessibilityService() {
             val screenWasOff = !powerManager.isInteractive
             val keyguardLocked = keyguardManager.isKeyguardLocked
             val now = SystemClock.elapsedRealtime()
+            val primarySpec = specs.first()
+            val sourcePackage = primarySpec.pkg
 
             // Re-check at display time so queued notifications never appear after unlock.
             if (!preview && !keyguardLocked) {
@@ -440,8 +678,8 @@ class RingAccessibilityService : AccessibilityService() {
 
             // A settings preview is only shown while the app is visible.
             if (preview && screenWasOff) return@postGuarded
-            val effectiveSender = if (preview) previewSender else senderName
-            val draft = if (preview) previewContactDraft else null
+            val effectiveSender = if (preview) previewSender else primarySpec.sender
+            val draft = if (preview) previewContactDraft else contactDraft
             // Pixel Art follows the ring's per-app enablement and has no separate schedule.
             val appSelectedForEffects = sourcePackage == null || settings.isAppEnabled(sourcePackage)
             val pixelArtActive = !preview && settings.pixelArtMode != PixelArtMode.OFF && appSelectedForEffects
@@ -470,10 +708,12 @@ class RingAccessibilityService : AccessibilityService() {
             removeOverlay(clearBlackSession = true)
             previewActive = preview
             activeMode = if (preview) null else mode
+            currentSpecs = specs
+            currentSpecIndex = 0
             currentSourcePackage = sourcePackage
             currentSenderName = effectiveSender
-            currentBaseColor = color
-            currentNotificationColors = notificationColors
+            currentBaseColor = primarySpec.color
+            currentNotificationColors = primarySpec.colors
             persistentUntilUnlock = !preview && mode == RingDisplayMode.ALWAYS_ON && keyguardLocked
             // A locked notification always gets an opaque black backing, even if
             // the display was already awake. Never expose the normal lock screen.
@@ -488,38 +728,11 @@ class RingAccessibilityService : AccessibilityService() {
             }
 
             val dm = resources.displayMetrics
-            val icon = if (settings.showAppIcon && !sourcePackage.isNullOrBlank()) {
-                runCatching { packageManager.getApplicationIcon(sourcePackage).toBitmap(96, 96) }.getOrNull()
-            } else null
             val view = RingView(this).apply {
                 setBackgroundColor(if (!preview && keyguardLocked) Color.BLACK else Color.TRANSPARENT)
-                ringColor = color or (0xFF shl 24)
-                motionStyle = if (draft != null) {
-                    if (draft.customized) draft.motionStyle else settings.resolveMotionStyle(sourcePackage, null)
-                } else settings.resolveMotionStyle(sourcePackage, effectiveSender)
-                visualStyle = if (draft != null) {
-                    if (draft.customized) draft.visualStyle else settings.effectiveAppVisualStyle(sourcePackage ?: packageName)
-                } else settings.resolveVisualStyle(sourcePackage, effectiveSender)
-                thicknessPx = (if (draft != null && draft.customized && draft.sizeEnabled) draft.thicknessDp
-                    else settings.resolveThicknessDp(sourcePackage, effectiveSender)) * dm.density
-                gapPx = settings.gapDp * dm.density
-                configureAppearance(this, settings, sourcePackage, effectiveSender, color, notificationColors, draft)
-                showIcon = settings.showAppIcon
-                appIcon = icon
-                manualCenterX = dm.widthPixels * settings.manualXFraction
-                manualCenterY = settings.manualYDp * dm.density
-                manualRadiusPx = (if (draft != null && draft.customized && draft.sizeEnabled) draft.radiusDp
-                    else settings.resolveRadiusDp(sourcePackage, effectiveSender)) * dm.density
-                // The settings preview is intentionally ring-only. Pixel Art is
-                // rendered only by real notification overlays and in its own tab.
-                pixelArtEnabled = pixelArtActive
-                showRingEffect = ringActive
-                val selectedArt = pixelArtDesign
-                pixelArtRows = selectedArt?.rows ?: settings.pixelArtRows
-                pixelArtColumns = selectedArt?.columns ?: settings.pixelArtColumns
-                pixelArtColors = selectedArt?.colors ?: settings.pixelArtColors()
-                // Pixel Art follows the ring display settings; its old compact layout is gone.
-                pixelArtCompact = false
+                applySpecAppearance(this, settings, primarySpec, draft, dm, effectiveSender,
+                    pixelArtActive, ringActive, pixelArtDesign)
+                pixelArtCompact = settings.pixelArtCompact
             }
 
             val layoutParams = WindowManager.LayoutParams(
@@ -561,34 +774,44 @@ class RingAccessibilityService : AccessibilityService() {
                     val blink = settings.blinkConfigFor(mode)
                     val blinkOn = if (blink.enabled) blink.onMs else 0L
                     val blinkOff = if (blink.enabled) blink.offMs else 0L
-                    when (mode) {
-                        RingDisplayMode.LIMITED -> {
-                            val duration = settings.limitedDurationMs.toLong()
-                            view.start(duration, blinkOn, blinkOff)
-                            handler.postDelayed(displayEndRunnable, duration)
+                    val quality = settings.blinkRenderQuality
+                    val frameMs = if (quality == BlinkRenderQuality.BALANCED) BALANCED_FRAME_MS else 0L
+                    val fade = quality != BlinkRenderQuality.BATTERY_SAVER
+                    if (mode == RingDisplayMode.PERIODIC) {
+                        if (!continuePeriodic) {
+                            periodicActive = true
+                            periodicTotal = settings.periodicRepeatCount
+                            periodicShown = 0
+                            periodicSpecs = specs
                         }
-                        RingDisplayMode.PERIODIC -> {
-                            if (!continuePeriodic) {
-                                periodicActive = true
-                                periodicTotal = settings.periodicRepeatCount
-                                periodicShown = 0
-                            }
-                            if (!periodicActive) {
-                                hideRing()
-                                return@postGuarded
-                            }
-                            periodicShown++
-                            periodicPulseStartedAt = now
-                            val duration = settings.periodicOnMs.toLong()
-                            view.start(duration, blinkOn, blinkOff)
-                            handler.postDelayed(displayEndRunnable, duration)
+                        if (!periodicActive) {
+                            hideRing()
+                            return@postGuarded
                         }
-                        RingDisplayMode.ALWAYS_ON -> {
-                            view.startPersistentMotion(blinkOn, blinkOff)
-                            val timeoutMinutes = settings.alwaysOnTimeoutMinutes
-                            if (timeoutMinutes > 0) {
-                                handler.postDelayed(alwaysOnTimeoutRunnable, timeoutMinutes * 60_000L)
-                            }
+                        periodicShown++
+                        periodicPulseStartedAt = now
+                    }
+                    val count = specs.size.coerceAtLeast(1)
+                    val windowMs = when (mode) {
+                        RingDisplayMode.LIMITED -> settings.limitedDurationMs.toLong()
+                        RingDisplayMode.PERIODIC -> settings.periodicOnMs.toLong()
+                        RingDisplayMode.ALWAYS_ON -> 0L
+                    }
+                    sequenceSlotMs = when {
+                        mode == RingDisplayMode.ALWAYS_ON -> ALWAYS_SEQUENCE_SLOT_MS
+                        count > 1 -> (windowMs / count).coerceAtLeast(600L)
+                        else -> windowMs
+                    }
+                    if (mode == RingDisplayMode.ALWAYS_ON && count == 1) {
+                        view.startPersistentMotion(blinkOn, blinkOff, frameMs, fade)
+                    } else {
+                        view.start(sequenceSlotMs, blinkOn, blinkOff, frameMs, fade)
+                        handler.postDelayed(displayEndRunnable, sequenceSlotMs)
+                    }
+                    if (mode == RingDisplayMode.ALWAYS_ON) {
+                        val timeoutMinutes = settings.alwaysOnTimeoutMinutes
+                        if (timeoutMinutes > 0) {
+                            handler.postDelayed(alwaysOnTimeoutRunnable, timeoutMinutes * 60_000L)
                         }
                     }
                 }
@@ -599,39 +822,110 @@ class RingAccessibilityService : AccessibilityService() {
         }
     }
 
-    private fun startNextPeriodicPulse() {
-        if (!periodicActive) return
-        val settings = RingSettings(this)
-        if (settings.ringDisplayMode != RingDisplayMode.PERIODIC) {
-            cancelPeriodicSchedule()
-            return
+    /** Applies one spec's colours, style, size, icon and Pixel Art to an existing view. */
+    private fun applySpecAppearance(
+        view: RingView,
+        settings: RingSettings,
+        spec: OverlaySpec,
+        draft: ContactPreviewDraft?,
+        dm: DisplayMetrics,
+        effectiveSender: String?,
+        pixelArtActive: Boolean,
+        ringActive: Boolean,
+        pixelArtDesign: PixelArtDesign?
+    ) {
+        val pkg = spec.pkg
+        val icon = if (settings.showAppIcon && !pkg.isNullOrBlank()) {
+            runCatching { packageManager.getApplicationIcon(pkg).toBitmap(96, 96) }.getOrNull()
+        } else null
+        view.ringColor = spec.color or (0xFF shl 24)
+        view.motionStyle = if (draft != null) {
+            if (draft.customized) draft.motionStyle else settings.resolveMotionStyle(pkg, null)
+        } else settings.resolveMotionStyle(pkg, effectiveSender)
+        view.visualStyle = if (draft != null) {
+            if (draft.customized) draft.visualStyle else settings.effectiveAppVisualStyle(pkg ?: packageName)
+        } else settings.resolveVisualStyle(pkg, effectiveSender)
+        view.thicknessPx = (if (draft != null && draft.customized && draft.sizeEnabled) draft.thicknessDp
+            else settings.resolveThicknessDp(pkg, effectiveSender)) * dm.density
+        view.gapPx = settings.gapDp * dm.density
+        configureAppearance(view, settings, pkg, effectiveSender, spec.color, spec.colors, draft)
+        view.showIcon = settings.showAppIcon
+        view.appIcon = icon
+        view.manualCenterX = dm.widthPixels * settings.manualXFraction
+        view.manualCenterY = settings.manualYDp * dm.density
+        view.manualRadiusPx = (if (draft != null && draft.customized && draft.sizeEnabled) draft.radiusDp
+            else settings.resolveRadiusDp(pkg, effectiveSender)) * dm.density
+        view.pixelArtEnabled = pixelArtActive
+        view.showRingEffect = ringActive
+        view.pixelArtRows = pixelArtDesign?.rows ?: settings.pixelArtRows
+        view.pixelArtColumns = pixelArtDesign?.columns ?: settings.pixelArtColumns
+        view.pixelArtColors = pixelArtDesign?.colors ?: settings.pixelArtColors()
+    }
+
+    /** Fires when the AlarmManager pulse alarm goes off (works while the CPU sleeps). */
+    fun onPeriodicAlarm() {
+        handler.post {
+            if (!periodicActive) return@post
+            val settings = RingSettings(this)
+            if (settings.ringDisplayMode != RingDisplayMode.PERIODIC) {
+                cancelPeriodicSchedule()
+                return@post
+            }
+            if (RingNotificationListener.trackedRingKeyCount <= 0) {
+                cancelPeriodicSchedule()
+                return@post
+            }
+            val keyguardLocked = (getSystemService(KEYGUARD_SERVICE) as KeyguardManager).isKeyguardLocked
+            if (!keyguardLocked) {
+                cancelPeriodicSchedule()
+                return@post
+            }
+            val interactive = (getSystemService(POWER_SERVICE) as PowerManager).isInteractive
+            if (interactive) {
+                // The user turned the screen on during the off interval: stop repeating and let
+                // the normal lock screen/phone UI stay visible.
+                cancelPeriodicSchedule()
+                hideRing()
+                return@post
+            }
+            val specs = periodicSpecs.ifEmpty { currentSpecs }
+            if (specs.isEmpty()) {
+                cancelPeriodicSchedule()
+                return@post
+            }
+            showOverlay(
+                specs = specs,
+                screenOffAtPost = false,
+                continuePeriodic = true,
+            )
         }
-        if (RingNotificationListener.trackedRingKeyCount <= 0) {
-            cancelPeriodicSchedule()
-            return
-        }
-        val keyguardLocked = (getSystemService(KEYGUARD_SERVICE) as KeyguardManager).isKeyguardLocked
-        if (!keyguardLocked) {
-            cancelPeriodicSchedule()
-            return
-        }
-        val interactive = (getSystemService(POWER_SERVICE) as PowerManager).isInteractive
-        if (interactive) {
-            // The user turned the screen on during the off interval: stop repeating and let
-            // the normal lock screen/phone UI stay visible.
-            cancelPeriodicSchedule()
-            hideRing()
-            return
-        }
-        showOverlay(
-            color = currentBaseColor,
-            sourcePackage = currentSourcePackage,
-            preview = false,
-            notificationColors = currentNotificationColors,
-            senderName = currentSenderName,
-            screenOffAtPost = false,
-            continuePeriodic = true,
+    }
+
+    private fun periodicPendingIntent(): PendingIntent? = runCatching {
+        val intent = Intent(this, PeriodicPulseReceiver::class.java).setAction(ACTION_PERIODIC_PULSE)
+        PendingIntent.getBroadcast(
+            this, PERIODIC_REQUEST_CODE, intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
+    }.getOrNull()
+
+    private fun schedulePeriodicAlarm(delayMs: Long) {
+        val alarmManager = getSystemService(ALARM_SERVICE) as? AlarmManager ?: return
+        val pendingIntent = periodicPendingIntent() ?: return
+        val triggerAt = System.currentTimeMillis() + delayMs.coerceAtLeast(1000L)
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !alarmManager.canScheduleExactAlarms()) {
+                // Without the exact-alarm permission Android still wakes us, but may drift.
+                alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pendingIntent)
+            } else {
+                alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pendingIntent)
+            }
+        }.onFailure { Log.w(TAG, "periodic alarm failed", it) }
+    }
+
+    private fun cancelPeriodicAlarm() {
+        val alarmManager = getSystemService(ALARM_SERVICE) as? AlarmManager ?: return
+        periodicPendingIntent()?.let { runCatching { alarmManager.cancel(it) } }
     }
 
     /** Called when the visible window of Limited time or one Periodic pulse reaches its end. */
@@ -639,6 +933,11 @@ class RingAccessibilityService : AccessibilityService() {
         if (previewActive) return
         val view = ringView ?: return
         val mode = activeMode ?: RingSettings(this).ringDisplayMode
+        // Several apps combined into one wake: move to the next ring in the same screen-on window.
+        if (currentSpecIndex < currentSpecs.lastIndex) {
+            advanceSpec(view, mode)
+            return
+        }
         if (mode == RingDisplayMode.PERIODIC && periodicActive) {
             if (periodicTotal != 0 && periodicShown >= periodicTotal) {
                 cancelPeriodicSchedule()
@@ -646,11 +945,40 @@ class RingAccessibilityService : AccessibilityService() {
                 val interval = RingSettings(this).periodicIntervalMs.toLong().coerceAtLeast(1000L)
                 val elapsed = SystemClock.elapsedRealtime() - periodicPulseStartedAt
                 val delay = (interval - elapsed).coerceAtLeast(1000L)
-                handler.removeCallbacks(periodicNextRunnable)
-                handler.postDelayed(periodicNextRunnable, delay)
+                schedulePeriodicAlarm(delay)
             }
         }
         finishEffectsAndSleep(view)
+    }
+
+    /** Shows the next ring of a combined wake without turning the screen off in between. */
+    private fun advanceSpec(view: RingView, mode: RingDisplayMode) {
+        val settings = RingSettings(this)
+        currentSpecIndex++
+        val spec = currentSpecs.getOrNull(currentSpecIndex) ?: return
+        currentSourcePackage = spec.pkg
+        currentSenderName = spec.sender
+        currentBaseColor = spec.color
+        currentNotificationColors = spec.colors
+        val appSelected = spec.pkg == null || settings.isAppEnabled(spec.pkg)
+        val pixelArtActive = settings.pixelArtMode != PixelArtMode.OFF && appSelected
+        val pixelArtDesign = if (pixelArtActive) settings.resolvePixelArtDesign(spec.pkg, spec.sender) else null
+        val ringActive = settings.enabled && settings.pixelArtMode != PixelArtMode.ALONE && appSelected
+        applySpecAppearance(view, settings, spec, null, resources.displayMetrics, spec.sender,
+            pixelArtActive, ringActive, pixelArtDesign)
+        view.pixelArtCompact = settings.pixelArtCompact
+        val blink = settings.blinkConfigFor(mode)
+        val blinkOn = if (blink.enabled) blink.onMs else 0L
+        val blinkOff = if (blink.enabled) blink.offMs else 0L
+        val quality = settings.blinkRenderQuality
+        val frameMs = if (quality == BlinkRenderQuality.BALANCED) BALANCED_FRAME_MS else 0L
+        val fade = quality != BlinkRenderQuality.BATTERY_SAVER
+        if (mode == RingDisplayMode.ALWAYS_ON && currentSpecIndex == currentSpecs.lastIndex) {
+            view.startPersistentMotion(blinkOn, blinkOff, frameMs, fade)
+        } else {
+            view.start(sequenceSlotMs, blinkOn, blinkOff, frameMs, fade)
+            handler.postDelayed(displayEndRunnable, sequenceSlotMs)
+        }
     }
 
     /** Always-on mode reached its optional time limit. */
@@ -664,6 +992,7 @@ class RingAccessibilityService : AccessibilityService() {
     private fun finishEffectsAndSleep(view: RingView) {
         handler.removeCallbacks(displayEndRunnable)
         handler.removeCallbacks(alwaysOnTimeoutRunnable)
+        recordCooldown()
         view.stop()
         view.finishAnimation()
         view.showRingEffect = false
@@ -671,6 +1000,15 @@ class RingAccessibilityService : AccessibilityService() {
         view.pixelArtEnabled = false
         view.invalidate()
         endSessionDisplay()
+    }
+
+    /** Starts the quiet period for the apps that were just shown (Limited time only). */
+    private fun recordCooldown() {
+        if (previewActive || activeMode != RingDisplayMode.LIMITED) return
+        val cooldown = RingSettings(this).notificationCooldownSec
+        if (cooldown <= 0) return
+        val until = SystemClock.elapsedRealtime() + cooldown * 1000L
+        currentSpecs.forEach { spec -> spec.pkg?.let { cooldownUntil[it] = until } }
     }
 
     /**
@@ -758,7 +1096,7 @@ class RingAccessibilityService : AccessibilityService() {
         periodicTotal = 0
         periodicShown = 0
         periodicPulseStartedAt = 0L
-        handler.removeCallbacks(periodicNextRunnable)
+        cancelPeriodicAlarm()
     }
 
     private fun hideRing() {
@@ -781,12 +1119,18 @@ class RingAccessibilityService : AccessibilityService() {
         removeRevealCatcher()
         releaseWake()
         if (clearBlackSession) {
-            keepBlackUntilScreenOff = false
-            persistentUntilUnlock = false
-            activeMode = null
-            userWakePending = false
-            ignoreNextScreenOn = false
+            keepBlackScreenSessionCleanup()
         }
+    }
+
+    private fun keepBlackScreenSessionCleanup() {
+        keepBlackUntilScreenOff = false
+        persistentUntilUnlock = false
+        activeMode = null
+        userWakePending = false
+        ignoreNextScreenOn = false
+        currentSpecs = emptyList()
+        currentSpecIndex = 0
     }
 
     @Suppress("DEPRECATION")
@@ -836,6 +1180,14 @@ class RingAccessibilityService : AccessibilityService() {
 
         private const val RING_CLEAR_DEBOUNCE_MS = 600L
         private const val SLEEP_FALLBACK_MS = 2_000L
+        private const val MERGE_WINDOW_MS = 400L
+        private const val MAX_PENDING_REQUESTS = 6
+        private const val BALANCED_FRAME_MS = 50L
+        private const val ALWAYS_SEQUENCE_SLOT_MS = 3_000L
+        private const val PROXIMITY_READ_TIMEOUT_MS = 300L
+        private const val PROXIMITY_MAX_WAIT_MS = 60_000L
+        private const val PERIODIC_REQUEST_CODE = 4102
+        private const val ACTION_PERIODIC_PULSE = "app.notchglow.action.PERIODIC_PULSE"
 
         /** An incoming call/alarm needs the real lock screen: drop queued and visible rings. */
         fun yieldToCall() {
@@ -849,8 +1201,7 @@ class RingAccessibilityService : AccessibilityService() {
         fun dispatch(request: RingRequest) {
             val service = instance
             if (service != null) {
-                service.showRing(request.color, request.sourcePackage,
-                    request.notificationColors, request.senderName, request.screenOffStillValid())
+                service.enqueueRequest(request)
             } else {
                 pending = request
                 Log.w(TAG, "Accessibility service not connected; ring queued")
@@ -864,3 +1215,4 @@ class RingAccessibilityService : AccessibilityService() {
         }
     }
 }
+
