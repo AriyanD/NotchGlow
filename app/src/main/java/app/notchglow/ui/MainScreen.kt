@@ -1922,7 +1922,7 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
                             enabled = !locked,
                             modifier = Modifier.weight(1f)
                         )
-                        OptionChip(if (locked) "✎" else "Save", selected = true, modifier = Modifier.width(buttonWidth), height = 56.dp) {
+                        OptionChip(if (locked) "✎" else "Save", selected = true, modifier = Modifier.width(buttonWidth).padding(top = 2.dp), height = 56.dp) {
                             if (locked) unlockForEditing() else saveDesign()
                         }
                     }
