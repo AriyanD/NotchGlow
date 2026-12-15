@@ -11,7 +11,7 @@ enum class RingStyle {
     GLASS, FROSTED_GLASS, PRISM;
 
     val supportsMultiColor: Boolean
-        get() = this in setOf(SOLID, PULSE, SWEEP, NEON, LED, SOFT, TUNGSTEN, ELECTRIC,
+        get() = this in setOf(SOLID, PULSE, SWEEP, NEON, LED, SOFT, TUNGSTEN, ELECTRIC, FROSTED,
             AQUARIUM, VINES, FIRE, JELLYFISH, LIGHTNING, SPIDER_WEB)
 
     /**
@@ -23,7 +23,15 @@ enum class RingStyle {
 
     val supportsNestedRings: Boolean
         get() = if (this in themedStyles) this == GALAXY || this == HEARTS
-            else this !in setOf(ELECTRIC, CRYSTAL, FROSTED, LIQUID)
+            else this !in setOf(ELECTRIC, CRYSTAL, LIQUID)
+
+    /**
+     * Whether the "Sweep" motion effect has a visible effect on this visual style. Styles that
+     * ignore it must disable the Sweep button instead of pretending to run it.
+     */
+    val supportsSweep: Boolean
+        get() = this in setOf(LED, NEON, SOFT, TUNGSTEN, ELECTRIC, CRYSTAL, FROSTED, LIQUID,
+            FIRE, LIGHTNING)
 
     companion object {
         /** Styles offered (and accepted from saved preferences) as the "visual effect". */

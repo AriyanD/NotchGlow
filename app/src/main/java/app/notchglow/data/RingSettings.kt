@@ -485,9 +485,165 @@ class RingSettings(context: Context) {
         prefs.edit().apply { if (style == null) remove(key) else putString(key, style.name) }.apply()
         rememberContactName(pkg, sender)
     }
-    // Contacts only carry their own color; they always use the app's motion and visual mode.
-    fun resolveMotionStyle(pkg: String?, sender: String?): RingStyle =
-        pkg?.let(::appMotionStyle) ?: motionStyle
+    // A contact can either inherit the app's appearance and only override its color,
+    // or be fully customized with the same options an app has.
+    private fun contactFieldKey(pkg: String, sender: String, field: String) =
+        "contact_${field}_${pkg}_${encodedContactName(normalizeContact(sender))}"
+
+    fun isContactCustomized(pkg: String, sender: String): Boolean {
+        if (sender.isBlank()) return false
+        val key = contactFieldKey(pkg, sender, "customized")
+        return prefs.getBoolean(key,
+            prefs.contains(contactModeKey(pkg, sender, "motion_style")) ||
+                prefs.contains(contactModeKey(pkg, sender, "visual_style")))
+    }
+    fun setContactCustomized(pkg: String, sender: String, customized: Boolean) {
+        if (sender.isBlank()) return
+        prefs.edit().putBoolean(contactFieldKey(pkg, sender, "customized"), customized).apply()
+        rememberContactName(pkg, sender)
+    }
+
+    /** Remove every per-contact override except the contact color itself. */
+    fun clearContactCustomization(pkg: String, sender: String) {
+        if (sender.isBlank()) return
+        val suffix = "_${pkg}_${encodedContactName(normalizeContact(sender))}"
+        val editor = prefs.edit()
+        prefs.all.keys.filter {
+            it.startsWith("contact_") && it.endsWith(suffix) && !it.startsWith("contact_color_")
+        }.forEach { editor.remove(it) }
+        editor.apply()
+    }
+
+    /** Remove a saved contact completely (color and every customization). */
+    fun deleteContact(pkg: String, sender: String) {
+        val displayName = sender.trim()
+        val normalized = normalizeContact(displayName)
+        if (normalized.isBlank()) return
+        val suffix = "_${pkg}_${encodedContactName(normalized)}"
+        val editor = prefs.edit()
+        prefs.all.keys.filter { it.startsWith("contact_") && it.endsWith(suffix) }.forEach { editor.remove(it) }
+        editor.apply()
+        val names = prefs.getStringSet(contactNamesKey(pkg), emptySet()).orEmpty()
+            .filterNot { normalizeContact(it) == normalized }.toSet()
+        prefs.edit().putStringSet(contactNamesKey(pkg), names).apply()
+    }
+
+    fun isContactMultiColorEnabled(pkg: String, sender: String): Boolean =
+        prefs.getBoolean(contactFieldKey(pkg, sender, "multi_color_enabled"), false)
+    fun setContactMultiColorEnabled(pkg: String, sender: String, enabled: Boolean) {
+        if (sender.isBlank()) return
+        prefs.edit().apply {
+            putBoolean(contactFieldKey(pkg, sender, "multi_color_enabled"), enabled)
+            if (enabled) {
+                val countKey = contactFieldKey(pkg, sender, "segment_count")
+                if (!prefs.contains(countKey)) putInt(countKey, appSegmentCount(pkg))
+                val blendKey = contactFieldKey(pkg, sender, "blend_segments")
+                if (!prefs.contains(blendKey)) putBoolean(blendKey, appBlendSegments(pkg))
+                for (index in 0 until 8) {
+                    val key = contactFieldKey(pkg, sender, "segment_color_$index")
+                    if (!prefs.contains(key)) putInt(key, appSegmentColor(pkg, index))
+                }
+            }
+        }.apply()
+        rememberContactName(pkg, sender)
+    }
+    fun contactSegmentCount(pkg: String, sender: String): Int =
+        prefs.getInt(contactFieldKey(pkg, sender, "segment_count"), appSegmentCount(pkg)).coerceIn(1, 8)
+    fun setContactSegmentCount(pkg: String, sender: String, count: Int) {
+        if (sender.isBlank()) return
+        prefs.edit().putInt(contactFieldKey(pkg, sender, "segment_count"), count.coerceIn(1, 8)).apply()
+        rememberContactName(pkg, sender)
+    }
+    fun contactSegmentColor(pkg: String, sender: String, index: Int): Int =
+        prefs.getInt(contactFieldKey(pkg, sender, "segment_color_$index"), appSegmentColor(pkg, index))
+    fun setContactSegmentColor(pkg: String, sender: String, index: Int, color: Int) {
+        if (sender.isBlank()) return
+        prefs.edit().putInt(contactFieldKey(pkg, sender, "segment_color_$index"), color).apply()
+        rememberContactName(pkg, sender)
+    }
+    fun resetContactSegmentColor(pkg: String, sender: String, index: Int) {
+        prefs.edit().remove(contactFieldKey(pkg, sender, "segment_color_$index")).apply()
+    }
+    fun contactBlendSegments(pkg: String, sender: String): Boolean =
+        prefs.getBoolean(contactFieldKey(pkg, sender, "blend_segments"), appBlendSegments(pkg))
+    fun setContactBlendSegments(pkg: String, sender: String, enabled: Boolean) {
+        if (sender.isBlank()) return
+        prefs.edit().putBoolean(contactFieldKey(pkg, sender, "blend_segments"), enabled).apply()
+        rememberContactName(pkg, sender)
+    }
+
+    fun isContactNestedRingsEnabled(pkg: String, sender: String): Boolean =
+        prefs.getBoolean(contactFieldKey(pkg, sender, "nested_rings_enabled"), false)
+    fun setContactNestedRingsEnabled(pkg: String, sender: String, enabled: Boolean) {
+        if (sender.isBlank()) return
+        prefs.edit().apply {
+            putBoolean(contactFieldKey(pkg, sender, "nested_rings_enabled"), enabled)
+            if (enabled) {
+                val countKey = contactFieldKey(pkg, sender, "nested_ring_count")
+                if (!prefs.contains(countKey)) putInt(countKey, appNestedRingCount(pkg))
+                for (index in 0 until 4) {
+                    val key = contactFieldKey(pkg, sender, "nested_color_$index")
+                    if (!prefs.contains(key)) putInt(key, appNestedColor(pkg, index))
+                }
+            }
+        }.apply()
+        rememberContactName(pkg, sender)
+    }
+    fun contactNestedRingCount(pkg: String, sender: String): Int =
+        prefs.getInt(contactFieldKey(pkg, sender, "nested_ring_count"), appNestedRingCount(pkg)).coerceIn(1, 4)
+    fun setContactNestedRingCount(pkg: String, sender: String, count: Int) {
+        if (sender.isBlank()) return
+        prefs.edit().putInt(contactFieldKey(pkg, sender, "nested_ring_count"), count.coerceIn(1, 4)).apply()
+        rememberContactName(pkg, sender)
+    }
+    fun contactNestedColor(pkg: String, sender: String, index: Int): Int =
+        prefs.getInt(contactFieldKey(pkg, sender, "nested_color_$index"), appNestedColor(pkg, index))
+    fun setContactNestedColor(pkg: String, sender: String, index: Int, color: Int) {
+        if (sender.isBlank()) return
+        prefs.edit().putInt(contactFieldKey(pkg, sender, "nested_color_$index"), color).apply()
+        rememberContactName(pkg, sender)
+    }
+    fun resetContactNestedColor(pkg: String, sender: String, index: Int) {
+        prefs.edit().remove(contactFieldKey(pkg, sender, "nested_color_$index")).apply()
+    }
+
+    fun isContactSizeEnabled(pkg: String, sender: String): Boolean =
+        prefs.getBoolean(contactFieldKey(pkg, sender, "size_enabled"), false)
+    fun setContactSizeEnabled(pkg: String, sender: String, enabled: Boolean) {
+        if (sender.isBlank()) return
+        prefs.edit().apply {
+            putBoolean(contactFieldKey(pkg, sender, "size_enabled"), enabled)
+            if (enabled) {
+                val thicknessKey = contactFieldKey(pkg, sender, "thickness_dp")
+                if (!prefs.contains(thicknessKey)) putFloat(thicknessKey, appThicknessDp(pkg))
+                val radiusKey = contactFieldKey(pkg, sender, "radius_dp")
+                if (!prefs.contains(radiusKey)) putFloat(radiusKey, appRadiusDp(pkg))
+            }
+        }.apply()
+        rememberContactName(pkg, sender)
+    }
+    fun contactThicknessDp(pkg: String, sender: String): Float =
+        prefs.getFloat(contactFieldKey(pkg, sender, "thickness_dp"), appThicknessDp(pkg))
+    fun setContactThicknessDp(pkg: String, sender: String, v: Float) {
+        if (sender.isBlank()) return
+        prefs.edit().putFloat(contactFieldKey(pkg, sender, "thickness_dp"), v).apply()
+        rememberContactName(pkg, sender)
+    }
+    fun contactRadiusDp(pkg: String, sender: String): Float =
+        prefs.getFloat(contactFieldKey(pkg, sender, "radius_dp"), appRadiusDp(pkg))
+    fun setContactRadiusDp(pkg: String, sender: String, v: Float) {
+        if (sender.isBlank()) return
+        prefs.edit().putFloat(contactFieldKey(pkg, sender, "radius_dp"), v).apply()
+        rememberContactName(pkg, sender)
+    }
+
+    fun resolveMotionStyle(pkg: String?, sender: String?): RingStyle {
+        if (pkg == null) return motionStyle
+        if (!sender.isNullOrBlank() && isContactCustomized(pkg, sender)) {
+            contactMotionStyle(pkg, sender)?.let { return it }
+        }
+        return appMotionStyle(pkg) ?: motionStyle
+    }
 
     /** Per-app "Customize" mode: the app may pick its own visual effect and ring size. */
     fun isAppCustomized(pkg: String): Boolean =
@@ -498,8 +654,13 @@ class RingSettings(context: Context) {
     /** Visual effect the app currently uses: its own one in Customize mode, otherwise the global one. */
     fun effectiveAppVisualStyle(pkg: String): RingStyle =
         if (isAppCustomized(pkg)) appVisualStyle(pkg) ?: visualStyle else visualStyle
-    fun resolveVisualStyle(pkg: String?, sender: String?): RingStyle =
-        pkg?.let(::effectiveAppVisualStyle) ?: visualStyle
+    fun resolveVisualStyle(pkg: String?, sender: String?): RingStyle {
+        if (pkg == null) return visualStyle
+        if (!sender.isNullOrBlank() && isContactCustomized(pkg, sender)) {
+            contactVisualStyle(pkg, sender)?.let { return it }
+        }
+        return effectiveAppVisualStyle(pkg)
+    }
 
     // App-specific ring size (thickness + cutout diameter); only honored in Customize mode.
     fun isAppSizeEnabled(pkg: String): Boolean = prefs.getBoolean("app_size_enabled_$pkg", false)
@@ -518,8 +679,18 @@ class RingSettings(context: Context) {
     fun setAppRadiusDp(pkg: String, v: Float) { prefs.edit().putFloat("app_radius_dp_$pkg", v).apply() }
     private fun appSizeActive(pkg: String?): Boolean =
         pkg != null && isAppCustomized(pkg) && isAppSizeEnabled(pkg)
-    fun resolveThicknessDp(pkg: String?): Float = if (appSizeActive(pkg)) appThicknessDp(pkg!!) else thicknessDp
-    fun resolveRadiusDp(pkg: String?): Float = if (appSizeActive(pkg)) appRadiusDp(pkg!!) else manualRadiusDp
+    fun resolveThicknessDp(pkg: String?, sender: String? = null): Float {
+        if (pkg != null && !sender.isNullOrBlank() && isContactCustomized(pkg, sender) && isContactSizeEnabled(pkg, sender)) {
+            return contactThicknessDp(pkg, sender)
+        }
+        return if (appSizeActive(pkg)) appThicknessDp(pkg!!) else thicknessDp
+    }
+    fun resolveRadiusDp(pkg: String?, sender: String? = null): Float {
+        if (pkg != null && !sender.isNullOrBlank() && isContactCustomized(pkg, sender) && isContactSizeEnabled(pkg, sender)) {
+            return contactRadiusDp(pkg, sender)
+        }
+        return if (appSizeActive(pkg)) appRadiusDp(pkg!!) else manualRadiusDp
+    }
 
     // Per-app appearance overrides are opt-in. When disabled, the app inherits
     // the corresponding global multi-color or nested-ring configuration.

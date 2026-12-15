@@ -93,7 +93,10 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.style.TextAlign
@@ -282,6 +285,9 @@ fun MainScreen(settings: RingSettings) {
     var dialogApp by remember { mutableStateOf<AppInfo?>(null) }
     var appSearchQuery by remember { mutableStateOf("") }
     val notchListState = rememberLazyListState()
+    val density = LocalDensity.current
+    var listRootY by remember { mutableStateOf(0f) }
+    var searchFieldRootY by remember { mutableStateOf(0f) }
     var splitNotificationColors by remember { mutableStateOf(settings.splitNotificationColors) }
     var allAppsDefaultEnabled by remember { mutableStateOf(settings.allAppsDefaultEnabled) }
     var sensitiveWarningExpanded by remember { mutableStateOf(true) }
@@ -363,6 +369,10 @@ fun MainScreen(settings: RingSettings) {
     LaunchedEffect(visualStyle) {
         if (!visualStyle.supportsMultiColor && segmentCount > 1) { segmentCount = 1; settings.segmentCount = 1 }
         if (!visualStyle.supportsNestedRings && nestedCount > 1) { nestedCount = 1; settings.nestedRingCount = 1 }
+        if (motionStyle == RingStyle.SWEEP && !visualStyle.supportsSweep) {
+            motionStyle = RingStyle.SOLID
+            settings.motionStyle = RingStyle.SOLID
+        }
     }
     DisposableEffect(Unit) {
         onDispose {
@@ -373,9 +383,22 @@ fun MainScreen(settings: RingSettings) {
 
     LaunchedEffect(appSearchQuery) {
         if (appSearchQuery.isNotBlank()) {
-            delay(100)
-            val lastIndex = notchListState.layoutInfo.totalItemsCount - 1
-            if (lastIndex >= 0) notchListState.animateScrollToItem(lastIndex)
+            delay(80)
+            // Bring only the search box to the top of the viewport so the matching app rows
+            // stay visible below it (the old code jumped to the bottom of the whole page).
+            val total = notchListState.layoutInfo.totalItemsCount
+            if (total >= 2) {
+                val appsItemIndex = total - 2
+                val visibleItem = notchListState.layoutInfo.visibleItemsInfo
+                    .firstOrNull { it.key == "ring_apps_assignments" }
+                val offsetInItem = if (visibleItem != null) {
+                    (searchFieldRootY - listRootY - visibleItem.offset).roundToInt().coerceAtLeast(0)
+                } else {
+                    with(density) { 140.dp.roundToPx() }
+                }
+                val topGap = with(density) { 12.dp.roundToPx() }
+                notchListState.scrollToItem(appsItemIndex, (offsetInItem - topGap).coerceAtLeast(0))
+            }
         }
     }
 
@@ -399,7 +422,8 @@ fun MainScreen(settings: RingSettings) {
             MainTab.NOTCH_GLOW -> LazyColumn(
                 state = notchListState,
                 contentPadding = padding,
-                modifier = Modifier.padding(horizontal = 16.dp).imePadding(),
+                modifier = Modifier.padding(horizontal = 16.dp).imePadding()
+                    .onGloballyPositioned { listRootY = it.positionInRoot().y },
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
             item {
@@ -611,12 +635,16 @@ fun MainScreen(settings: RingSettings) {
 
             item {
                 SectionCard("Light appearance") {
-                    MotionEffects(motionStyle) { motionStyle = it; settings.motionStyle = it }
+                    MotionEffects(motionStyle, visualStyle) { motionStyle = it; settings.motionStyle = it }
                     VisualEffects(visualStyle, footer = { VisualStyleNote(visualStyle) }) { option ->
                         visualStyle = option
                         settings.visualStyle = option
                         if (!option.supportsMultiColor) { segmentCount = 1; settings.segmentCount = 1 }
                         if (!option.supportsNestedRings) { nestedCount = 1; settings.nestedRingCount = 1 }
+                        if (motionStyle == RingStyle.SWEEP && !option.supportsSweep) {
+                            motionStyle = RingStyle.SOLID
+                            settings.motionStyle = RingStyle.SOLID
+                        }
                     }
                     val fixedPalette = visualStyle in RingStyle.fixedPaletteStyles
                     if (fixedPalette || (segmentCount == 1 && nestedCount == 1) ||
@@ -718,6 +746,7 @@ fun MainScreen(settings: RingSettings) {
                         placeholder = { Text("Search apps", color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.62f)) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
+                            .onGloballyPositioned { searchFieldRootY = it.positionInRoot().y }
                     )
                     val matchingApps = remember(apps, appSearchQuery) {
                         apps.filter {
@@ -728,7 +757,7 @@ fun MainScreen(settings: RingSettings) {
                     // Perf: lazy list, so only the ~10 visible rows are composed (previously all
                     // installed apps were composed at once inside a plain scrolling Column).
                     LazyColumn(
-                        Modifier.fillMaxWidth().heightIn(max = 360.dp),
+                        Modifier.fillMaxWidth().heightIn(max = 280.dp),
                         verticalArrangement = Arrangement.spacedBy(1.dp)
                     ) {
                         items(matchingApps, key = { it.pkg }) { app ->
@@ -851,6 +880,25 @@ fun MainScreen(settings: RingSettings) {
         // Contact draft lives here (not inside the dialog body) so "Done" can warn about unsaved input.
         var contactName by remember(app.pkg) { mutableStateOf("") }
         var contactColor by remember(app.pkg) { mutableIntStateOf(android.graphics.Color.CYAN) }
+        var contactCustomized by remember(app.pkg) { mutableStateOf(false) }
+        var contactMotion by remember(app.pkg) { mutableStateOf(settings.appMotionStyle(app.pkg) ?: motionStyle) }
+        var contactVisual by remember(app.pkg) { mutableStateOf(settings.effectiveAppVisualStyle(app.pkg)) }
+        var contactMultiColorEnabled by remember(app.pkg) { mutableStateOf(false) }
+        var contactSegmentCount by remember(app.pkg) { mutableIntStateOf(settings.appSegmentCount(app.pkg)) }
+        var contactBlendSegments by remember(app.pkg) { mutableStateOf(settings.appBlendSegments(app.pkg)) }
+        var contactSegmentColors by remember(app.pkg) {
+            mutableStateOf(List(8) { settings.appSegmentColor(app.pkg, it) })
+        }
+        var contactNestedRingsEnabled by remember(app.pkg) { mutableStateOf(false) }
+        var contactNestedRingCount by remember(app.pkg) { mutableIntStateOf(settings.appNestedRingCount(app.pkg)) }
+        var contactNestedColors by remember(app.pkg) {
+            mutableStateOf(List(4) { settings.appNestedColor(app.pkg, it) })
+        }
+        var contactSizeEnabled by remember(app.pkg) { mutableStateOf(false) }
+        var contactThickness by remember(app.pkg) { mutableStateOf(settings.appThicknessDp(app.pkg)) }
+        var contactRadius by remember(app.pkg) { mutableStateOf(settings.appRadiusDp(app.pkg)) }
+        var editingContact by remember(app.pkg) { mutableStateOf<String?>(null) }
+        var contactEdited by remember(app.pkg) { mutableStateOf(false) }
         var showUnsavedContact by remember(app.pkg) { mutableStateOf(false) }
         val contactRules = remember(app.pkg, rulesVersion) {
             settings.contactNames(app.pkg).map { it to settings.contactColor(app.pkg, it) }
@@ -861,18 +909,111 @@ fun MainScreen(settings: RingSettings) {
         LaunchedEffect(app.pkg, effectiveVisual) {
             if (!appMultiColorSupported && appMultiColorEnabled) { appMultiColorEnabled = false; settings.setAppMultiColorEnabled(app.pkg, false) }
             if (!appNestedRingsSupported && appNestedRingsEnabled) { appNestedRingsEnabled = false; settings.setAppNestedRingsEnabled(app.pkg, false) }
-        }
-        fun closeDialog() { dialogApp = null; rulesVersion++ }
-        fun saveContact() {
-            if (contactName.isNotBlank()) {
-                settings.setContactColor(app.pkg, contactName, contactColor)
-                contactName = ""
-                rulesVersion++
+            if (appMotion == RingStyle.SWEEP && !effectiveVisual.supportsSweep) {
+                appMotion = RingStyle.SOLID
+                settings.setAppMotionStyle(app.pkg, RingStyle.SOLID)
             }
         }
-        // Done / outside tap / back: never silently drop a contact the user was typing.
-        fun requestClose() { if (contactName.isNotBlank()) showUnsavedContact = true else closeDialog() }
+        val effectiveContactVisual = if (contactCustomized) contactVisual else effectiveVisual
+        val contactMultiColorSupported = effectiveContactVisual.supportsMultiColor
+        val contactNestedRingsSupported = effectiveContactVisual.supportsNestedRings
+        LaunchedEffect(app.pkg, effectiveContactVisual, contactCustomized) {
+            if (contactCustomized) {
+                if (!contactMultiColorSupported && contactMultiColorEnabled) contactMultiColorEnabled = false
+                if (!contactNestedRingsSupported && contactNestedRingsEnabled) contactNestedRingsEnabled = false
+                if (contactMotion == RingStyle.SWEEP && !effectiveContactVisual.supportsSweep) {
+                    contactMotion = RingStyle.SOLID
+                }
+            }
+        }
+        fun closeDialog() { dialogApp = null; rulesVersion++ }
+        fun resetContactDraft() {
+            editingContact = null
+            contactName = ""
+            contactColor = android.graphics.Color.CYAN
+            contactCustomized = false
+            contactMotion = settings.appMotionStyle(app.pkg) ?: motionStyle
+            contactVisual = settings.effectiveAppVisualStyle(app.pkg)
+            contactMultiColorEnabled = false
+            contactSegmentCount = settings.appSegmentCount(app.pkg)
+            contactBlendSegments = settings.appBlendSegments(app.pkg)
+            contactSegmentColors = List(8) { settings.appSegmentColor(app.pkg, it) }
+            contactNestedRingsEnabled = false
+            contactNestedRingCount = settings.appNestedRingCount(app.pkg)
+            contactNestedColors = List(4) { settings.appNestedColor(app.pkg, it) }
+            contactSizeEnabled = false
+            contactThickness = settings.appThicknessDp(app.pkg)
+            contactRadius = settings.appRadiusDp(app.pkg)
+            contactEdited = false
+        }
+        fun loadContactDraft(name: String) {
+            editingContact = name
+            contactName = name
+            contactColor = settings.contactColor(app.pkg, name) ?: android.graphics.Color.CYAN
+            contactCustomized = settings.isContactCustomized(app.pkg, name)
+            contactMotion = settings.contactMotionStyle(app.pkg, name)
+                ?: (settings.appMotionStyle(app.pkg) ?: motionStyle)
+            contactVisual = settings.contactVisualStyle(app.pkg, name)
+                ?: settings.effectiveAppVisualStyle(app.pkg)
+            contactMultiColorEnabled = settings.isContactMultiColorEnabled(app.pkg, name)
+            contactSegmentCount = settings.contactSegmentCount(app.pkg, name)
+            contactBlendSegments = settings.contactBlendSegments(app.pkg, name)
+            contactSegmentColors = List(8) { settings.contactSegmentColor(app.pkg, name, it) }
+            contactNestedRingsEnabled = settings.isContactNestedRingsEnabled(app.pkg, name)
+            contactNestedRingCount = settings.contactNestedRingCount(app.pkg, name)
+            contactNestedColors = List(4) { settings.contactNestedColor(app.pkg, name, it) }
+            contactSizeEnabled = settings.isContactSizeEnabled(app.pkg, name)
+            contactThickness = settings.contactThicknessDp(app.pkg, name)
+            contactRadius = settings.contactRadiusDp(app.pkg, name)
+            contactEdited = false
+        }
+        fun saveContact() {
+            val name = contactName.trim()
+            if (name.isBlank()) return
+            val original = editingContact
+            if (original != null && !original.trim().equals(name, ignoreCase = true)) {
+                settings.deleteContact(app.pkg, original)
+            }
+            settings.setContactColor(app.pkg, name, contactColor)
+            if (contactCustomized) {
+                settings.setContactCustomized(app.pkg, name, true)
+                settings.setContactMotionStyle(app.pkg, name, contactMotion)
+                settings.setContactVisualStyle(app.pkg, name, contactVisual)
+                settings.setContactMultiColorEnabled(app.pkg, name, contactMultiColorEnabled)
+                if (contactMultiColorEnabled) {
+                    settings.setContactSegmentCount(app.pkg, name, contactSegmentCount)
+                    settings.setContactBlendSegments(app.pkg, name, contactBlendSegments)
+                    for (index in 0 until contactSegmentCount) {
+                        settings.setContactSegmentColor(app.pkg, name, index,
+                            contactSegmentColors.getOrElse(index) { settings.appSegmentColor(app.pkg, index) })
+                    }
+                }
+                settings.setContactNestedRingsEnabled(app.pkg, name, contactNestedRingsEnabled)
+                if (contactNestedRingsEnabled) {
+                    settings.setContactNestedRingCount(app.pkg, name, contactNestedRingCount)
+                    for (index in 0 until contactNestedRingCount) {
+                        settings.setContactNestedColor(app.pkg, name, index,
+                            contactNestedColors.getOrElse(index) { settings.appNestedColor(app.pkg, index) })
+                    }
+                }
+                settings.setContactSizeEnabled(app.pkg, name, contactSizeEnabled)
+                if (contactSizeEnabled) {
+                    settings.setContactThicknessDp(app.pkg, name, contactThickness)
+                    settings.setContactRadiusDp(app.pkg, name, contactRadius)
+                }
+            } else {
+                settings.clearContactCustomization(app.pkg, name)
+            }
+            resetContactDraft()
+            rulesVersion++
+        }
+        // Done / outside tap / back: never silently drop a contact the user was typing or editing.
+        fun requestClose() {
+            val unsaved = contactName.isNotBlank() && (editingContact == null || contactEdited)
+            if (unsaved) showUnsavedContact = true else closeDialog()
+        }
         val fixedPalette = effectiveVisual in RingStyle.fixedPaletteStyles
+        val dialogScroll = rememberScrollState()
 
         AlertDialog(
             onDismissRequest = { requestClose() },
@@ -882,7 +1023,7 @@ fun MainScreen(settings: RingSettings) {
             title = { Text(app.label) },
             text = {
                 Column(
-                    Modifier.fillMaxWidth().heightIn(max = 600.dp).verticalScroll(rememberScrollState()),
+                    Modifier.fillMaxWidth().heightIn(max = 600.dp).verticalScroll(dialogScroll),
                     verticalArrangement = Arrangement.spacedBy(GroupGap)
                 ) {
                     SwitchRow("Show ring for this app", appOn) { appOn = it; settings.setAppEnabled(app.pkg, it); previewTick++ }
@@ -906,7 +1047,7 @@ fun MainScreen(settings: RingSettings) {
                             }
                         }
                         val motionGroup: @Composable () -> Unit = {
-                            MotionEffects(appMotion) { appMotion = it; settings.setAppMotionStyle(app.pkg, it); previewTick++ }
+                            MotionEffects(appMotion, effectiveVisual) { appMotion = it; settings.setAppMotionStyle(app.pkg, it); previewTick++ }
                         }
                         if (customized) {
                             // Same order as the main menu: motion, visual, then color below the modes.
@@ -915,6 +1056,9 @@ fun MainScreen(settings: RingSettings) {
                                 appVisual = option; settings.setAppVisualStyle(app.pkg, option)
                                 if (!option.supportsMultiColor) { appMultiColorEnabled = false; settings.setAppMultiColorEnabled(app.pkg, false) }
                                 if (!option.supportsNestedRings) { appNestedRingsEnabled = false; settings.setAppNestedRingsEnabled(app.pkg, false) }
+                                if (appMotion == RingStyle.SWEEP && !option.supportsSweep) {
+                                    appMotion = RingStyle.SOLID; settings.setAppMotionStyle(app.pkg, RingStyle.SOLID)
+                                }
                                 previewTick++
                             }
                             colorGroup()
@@ -1027,32 +1171,192 @@ fun MainScreen(settings: RingSettings) {
 
                         HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
                         Column(verticalArrangement = Arrangement.spacedBy(LabelGap)) {
-                            SubHeading("Contact-specific colors")
-                            Text("A contact uses this app's motion and visual mode; only its color is different. Enter the sender name as it appears in notifications. A matching contact color has the highest priority and replaces multi-color palettes with that contact's color. Sender matching depends on what the messaging app exposes to Android.", style = MaterialTheme.typography.bodySmall)
-                        }
-                        LabeledGroup("Contact color") {
-                            ColorPalette(contactColor, onPick = { contactColor = it })
+                            SubHeading("Contact-specific settings")
+                            Text("A contact can either use this app's appearance and only change its ring color, or be fully customized with the same options as an app: motion, visual effect, color, multi-color sections, nested rings and ring size. Enter the sender name as it appears in notifications. A matching contact rule has the highest priority. Sender matching depends on what the messaging app exposes to Android.", style = MaterialTheme.typography.bodySmall)
                         }
                         OutlinedTextField(
                             value = contactName,
-                            onValueChange = { contactName = it },
+                            onValueChange = { contactName = it; contactEdited = true },
                             label = { Text("Contact or sender name") },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()
                         )
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ChipGap)) {
+                            OptionChip("Use app settings", !contactCustomized, Modifier.weight(1f)) {
+                                contactCustomized = false
+                                contactEdited = true
+                            }
+                            OptionChip("Customize", contactCustomized, Modifier.weight(1f)) {
+                                if (!contactCustomized) {
+                                    contactMotion = appMotion
+                                    contactVisual = effectiveVisual
+                                    contactSegmentCount = settings.appSegmentCount(app.pkg)
+                                    contactBlendSegments = settings.appBlendSegments(app.pkg)
+                                    contactSegmentColors = List(8) { settings.appSegmentColor(app.pkg, it) }
+                                    contactNestedRingCount = settings.appNestedRingCount(app.pkg)
+                                    contactNestedColors = List(4) { settings.appNestedColor(app.pkg, it) }
+                                    contactThickness = settings.appThicknessDp(app.pkg)
+                                    contactRadius = settings.appRadiusDp(app.pkg)
+                                }
+                                contactCustomized = true
+                                contactEdited = true
+                            }
+                        }
+                        val contactFixedPalette = effectiveContactVisual in RingStyle.fixedPaletteStyles
+                        LabeledGroup("Contact color") {
+                            ColorPalette(contactColor, enabled = !contactFixedPalette,
+                                onPick = { contactColor = it; contactEdited = true })
+                        }
+                        if (contactCustomized) {
+                            MotionEffects(contactMotion, effectiveContactVisual) {
+                                contactMotion = it
+                                contactEdited = true
+                            }
+                            VisualEffects(contactVisual) { option ->
+                                contactVisual = option
+                                contactEdited = true
+                                if (!option.supportsMultiColor) contactMultiColorEnabled = false
+                                if (!option.supportsNestedRings) contactNestedRingsEnabled = false
+                                if (contactMotion == RingStyle.SWEEP && !option.supportsSweep) {
+                                    contactMotion = RingStyle.SOLID
+                                }
+                            }
+                            Column(verticalArrangement = Arrangement.spacedBy(LabelGap)) {
+                                SwitchRow("Use contact-specific multi-color sections", contactMultiColorEnabled, enabled = contactMultiColorSupported) {
+                                    contactMultiColorEnabled = it
+                                    contactEdited = true
+                                }
+                                if (!contactMultiColorSupported) Text("${styleLabel(effectiveContactVisual)} does not support multi-color sections.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                                if (contactMultiColorEnabled && contactMultiColorSupported) {
+                                    Text("Number of sections: $contactSegmentCount")
+                                    Slider(
+                                        contactSegmentCount.toFloat(),
+                                        {
+                                            contactSegmentCount = it.roundToInt().coerceIn(1, 8)
+                                            contactEdited = true
+                                        },
+                                        modifier = Modifier.padding(horizontal = 12.dp),
+                                        valueRange = 1f..8f,
+                                        steps = 6
+                                    )
+                                    if (contactSegmentCount > 1) {
+                                        SwitchRow("Blend this contact's section colors", contactBlendSegments) {
+                                            contactBlendSegments = it
+                                            contactEdited = true
+                                        }
+                                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                            for (index in 0 until contactSegmentCount) {
+                                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                    Text("Section ${index + 1} color")
+                                                    ColorPalette(
+                                                        contactSegmentColors.getOrElse(index) { settings.appSegmentColor(app.pkg, index) },
+                                                        onPick = { picked ->
+                                                            contactSegmentColors = contactSegmentColors.toMutableList().also { it[index] = picked }
+                                                            contactEdited = true
+                                                        },
+                                                        onDefault = {
+                                                            contactSegmentColors = contactSegmentColors.toMutableList().also {
+                                                                it[index] = settings.appSegmentColor(app.pkg, index)
+                                                            }
+                                                            contactEdited = true
+                                                        }
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            Column(verticalArrangement = Arrangement.spacedBy(LabelGap)) {
+                                SwitchRow("Use contact-specific nested rings", contactNestedRingsEnabled, enabled = contactNestedRingsSupported) {
+                                    contactNestedRingsEnabled = it
+                                    contactEdited = true
+                                }
+                                if (!contactNestedRingsSupported) Text("${styleLabel(effectiveContactVisual)} does not support multiple nested rings.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                                if (contactNestedRingsEnabled && contactNestedRingsSupported) {
+                                    Text("Number of rings: $contactNestedRingCount")
+                                    Slider(
+                                        contactNestedRingCount.toFloat(),
+                                        {
+                                            contactNestedRingCount = it.roundToInt().coerceIn(1, 4)
+                                            contactEdited = true
+                                        },
+                                        modifier = Modifier.padding(horizontal = 12.dp),
+                                        valueRange = 1f..4f,
+                                        steps = 2
+                                    )
+                                    if (contactNestedRingCount > 1) {
+                                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                            for (index in 0 until contactNestedRingCount) {
+                                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                    Text("Ring ${index + 1} color")
+                                                    ColorPalette(
+                                                        contactNestedColors.getOrElse(index) { settings.appNestedColor(app.pkg, index) },
+                                                        onPick = { picked ->
+                                                            contactNestedColors = contactNestedColors.toMutableList().also { it[index] = picked }
+                                                            contactEdited = true
+                                                        },
+                                                        onDefault = {
+                                                            contactNestedColors = contactNestedColors.toMutableList().also {
+                                                                it[index] = settings.appNestedColor(app.pkg, index)
+                                                            }
+                                                            contactEdited = true
+                                                        }
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            Column(verticalArrangement = Arrangement.spacedBy(LabelGap)) {
+                                SwitchRow("Use contact-specific ring size", contactSizeEnabled) {
+                                    contactSizeEnabled = it
+                                    contactEdited = true
+                                }
+                                if (contactSizeEnabled) {
+                                    SizeSlider("Ring thickness: ${"%.1f".format(contactThickness)} dp", contactThickness, 1f..10f,
+                                        enabled = effectiveContactVisual.supportsThickness) {
+                                        contactThickness = it
+                                        contactEdited = true
+                                    }
+                                    Text("Cutout radius: ${contactRadius.roundToInt()} dp")
+                                    Slider(contactRadius, {
+                                        contactRadius = it
+                                        contactEdited = true
+                                    }, valueRange = 5f..32f)
+                                }
+                            }
+                        }
                         Button(
                             onClick = { saveContact() },
                             enabled = contactName.isNotBlank(),
                             modifier = Modifier.fillMaxWidth()
-                        ) { Text("Save contact setting") }
+                        ) { Text(if (editingContact != null) "Update contact setting" else "Save contact setting") }
+                        if (editingContact != null) {
+                            TextButton(onClick = { resetContactDraft() }, modifier = Modifier.fillMaxWidth()) {
+                                Text("Cancel editing")
+                            }
+                        }
                         if (contactRules.isNotEmpty()) {
                             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 contactRules.forEach { (name, ruleColor) ->
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Box(Modifier.size(22.dp).clip(CircleShape).background(Color(ruleColor ?: android.graphics.Color.CYAN)))
-                                        Text(name, Modifier.weight(1f).padding(start = 10.dp))
+                                        Column(Modifier.weight(1f).padding(start = 10.dp)) {
+                                            Text(name)
+                                            if (settings.isContactCustomized(app.pkg, name)) {
+                                                Text("Customized", style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.primary)
+                                            }
+                                        }
                                         TextButton(onClick = {
-                                            settings.setContactColor(app.pkg, name, null)
+                                            loadContactDraft(name)
+                                            uiScope.launch { dialogScroll.animateScrollTo(0) }
+                                        }) { Text("Edit") }
+                                        TextButton(onClick = {
+                                            settings.deleteContact(app.pkg, name)
+                                            if (editingContact.equals(name, ignoreCase = true)) resetContactDraft()
                                             rulesVersion++
                                         }) { Text("Remove") }
                                     }
@@ -1078,7 +1382,7 @@ fun MainScreen(settings: RingSettings) {
                     TextButton({ saveContact(); showUnsavedContact = false; closeDialog() }) { Text("Save and exit") }
                 },
                 dismissButton = {
-                    TextButton({ contactName = ""; showUnsavedContact = false; closeDialog() }) { Text("Exit without saving") }
+                    TextButton({ resetContactDraft(); showUnsavedContact = false; closeDialog() }) { Text("Exit without saving") }
                 }
             )
         }
@@ -1522,7 +1826,8 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
                         .background(CardGray),
                     colors = CardDefaults.cardColors(containerColor = Color.Transparent)
                 ) {
-            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.padding(14.dp).bringIntoViewRequester(appSearchRequester),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SectionHeading("Apps and contact assignments")
                 Text("Choose an app to configure its Pixel Art design and contact-specific overrides.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1531,7 +1836,7 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
                     onValueChange = { pixelAppSearch = it },
                     placeholder = { Text("Search apps", color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.62f)) },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth().bringIntoViewRequester(appSearchRequester)
+                    modifier = Modifier.fillMaxWidth()
                 )
                 val matchingApps = remember(apps, pixelAppSearch) {
                     apps.filter {
@@ -1540,7 +1845,7 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
                     }
                 }
                 LazyColumn(
-                    Modifier.fillMaxWidth().heightIn(max = 340.dp),
+                    Modifier.fillMaxWidth().heightIn(max = 260.dp),
                     verticalArrangement = Arrangement.spacedBy(1.dp)
                 ) {
                     items(matchingApps, key = { it.pkg }) { app ->
@@ -1987,11 +2292,13 @@ private fun LabeledGroup(label: String, content: @Composable ColumnScope.() -> U
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun OptionChip(label: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+private fun OptionChip(label: String, selected: Boolean, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) {
     // Drop the invisible 48 dp touch-target padding so the visible gap really is ChipGap.
     CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
         FilterChip(
-            selected = selected, onClick = onClick, modifier = modifier.height(36.dp),
+            selected = selected, onClick = onClick,
+            modifier = modifier.height(36.dp).alpha(if (enabled) 1f else 0.38f),
+            enabled = enabled,
             label = {
                 Text(label, Modifier.fillMaxWidth(), textAlign = TextAlign.Center, maxLines = 1,
                     overflow = TextOverflow.Ellipsis, fontSize = 13.sp)
@@ -2014,8 +2321,37 @@ private fun <T> OptionGrid(options: List<T>, columns: Int, isSelected: (T) -> Bo
 }
 
 @Composable
-private fun MotionEffects(selected: RingStyle, onSelect: (RingStyle) -> Unit) {
-    LabeledGroup("Motion effects") { OptionGrid(motionOptions, 3, { it == selected }, ::styleLabel, onSelect) }
+private fun MotionEffects(selected: RingStyle, visualStyle: RingStyle? = null, onSelect: (RingStyle) -> Unit) {
+    val ctx = LocalContext.current
+    val sweepSupported = visualStyle == null || visualStyle.supportsSweep
+    LabeledGroup("Motion effects") {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ChipGap)) {
+            motionOptions.forEach { option ->
+                val supported = option != RingStyle.SWEEP || sweepSupported
+                Box(Modifier.weight(1f)) {
+                    OptionChip(
+                        styleLabel(option),
+                        option == selected && supported,
+                        Modifier.fillMaxWidth(),
+                        enabled = supported
+                    ) { onSelect(option) }
+                    if (!supported) {
+                        Box(Modifier.matchParentSize().clickable {
+                            Toast.makeText(
+                                ctx,
+                                "Sweep does not work with the ${styleLabel(visualStyle!!)} animation. Choose another visual effect or use Solid / Pulse.",
+                                Toast.LENGTH_LONG
+                            ).show()
+                        })
+                    }
+                }
+            }
+        }
+        if (!sweepSupported && visualStyle != null) {
+            Text("Sweep is not available for ${styleLabel(visualStyle)}.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
 }
 
 @Composable
@@ -2033,7 +2369,7 @@ private fun VisualStyleNote(style: RingStyle) {
         RingStyle.ELECTRIC -> "Electric: a bright animated plasma halo with branching arcs and jagged lightning bolts that crackle around the camera. Multi-color sections give the arcs and branches different hues."
         RingStyle.CRYSTAL -> "Crystal: a cluster of faceted quartz-like crystals grows around the camera. The facets catch shifting highlights as the sweep motion moves around the camera."
         RingStyle.LIQUID -> "Liquid: a flowing, fluid ring with a shifting contour and a smooth color sheen that moves continuously around the camera."
-        RingStyle.FROSTED -> "Frosted: a translucent frosted-glass layer with soft highlights and a flowing color sheen."
+        RingStyle.FROSTED -> "Frosted: a translucent frosted-glass layer with soft highlights and a flowing color sheen. Multi-color sections flow around every ring, and up to four nested rings can each keep their own color."
         RingStyle.AQUARIUM -> "Aquarium: animated clownfish, bubbles and sea anemones surround the camera. Choose a ring color to recolor the anemone tentacles, or enable multi-color sections to give each tentacle cluster its own color; the fish and water retain their natural colors."
         RingStyle.JELLYFISH -> "Jellyfish: a glowing jellyfish swims around the camera with seven flowing tentacles. Multi-color sections assign different colors to its tentacles."
         RingStyle.LIGHTNING -> "Lightning: four animated electric arcs and branching bolts crackle around the camera. Multi-color sections give each arc and bolt its own color."

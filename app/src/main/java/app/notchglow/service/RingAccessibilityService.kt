@@ -299,7 +299,7 @@ class RingAccessibilityService : AccessibilityService() {
             view.ringColor = color or (0xFF shl 24)
             view.motionStyle = settings.resolveMotionStyle(currentSourcePackage, currentSenderName)
             view.visualStyle = settings.resolveVisualStyle(currentSourcePackage, currentSenderName)
-            view.thicknessPx = settings.resolveThicknessDp(currentSourcePackage) * resources.displayMetrics.density
+            view.thicknessPx = settings.resolveThicknessDp(currentSourcePackage, currentSenderName) * resources.displayMetrics.density
             view.gapPx = settings.gapDp * resources.displayMetrics.density
             configureAppearance(view, settings, currentSourcePackage, currentSenderName, color, currentNotificationColors)
             view.showIcon = settings.showAppIcon
@@ -313,7 +313,7 @@ class RingAccessibilityService : AccessibilityService() {
             val dm = resources.displayMetrics
             view.manualCenterX = dm.widthPixels * settings.manualXFraction
             view.manualCenterY = settings.manualYDp * dm.density
-            view.manualRadiusPx = settings.resolveRadiusDp(currentSourcePackage) * dm.density
+            view.manualRadiusPx = settings.resolveRadiusDp(currentSourcePackage, currentSenderName) * dm.density
             view.requestApplyInsets()
             view.invalidate()
         }
@@ -455,14 +455,14 @@ class RingAccessibilityService : AccessibilityService() {
                 ringColor = color or (0xFF shl 24)
                 motionStyle = settings.resolveMotionStyle(sourcePackage, senderName)
                 visualStyle = settings.resolveVisualStyle(sourcePackage, senderName)
-                thicknessPx = settings.resolveThicknessDp(sourcePackage) * dm.density
+                thicknessPx = settings.resolveThicknessDp(sourcePackage, senderName) * dm.density
                 gapPx = settings.gapDp * dm.density
                 configureAppearance(this, settings, sourcePackage, senderName, color, notificationColors)
                 showIcon = settings.showAppIcon
                 appIcon = icon
                 manualCenterX = dm.widthPixels * settings.manualXFraction
                 manualCenterY = settings.manualYDp * dm.density
-                manualRadiusPx = settings.resolveRadiusDp(sourcePackage) * dm.density
+                manualRadiusPx = settings.resolveRadiusDp(sourcePackage, senderName) * dm.density
                 // The settings preview is intentionally ring-only. Pixel Art is
                 // rendered only by real notification overlays and in its own tab.
                 pixelArtEnabled = pixelArtActive

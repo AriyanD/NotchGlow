@@ -5,6 +5,7 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RadialGradient
+import android.graphics.RectF
 import android.graphics.Shader
 import java.util.Random
 import kotlin.math.PI
@@ -32,6 +33,12 @@ internal class LightningRenderer : ThemeRenderer() {
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val addPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { xfermode = ADD_MODE }
+    private val sweepPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        xfermode = ADD_MODE
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+    }
+    private val sweepOval = RectF()
     private val path = Path()
     private lateinit var aura: Shader
 
@@ -72,8 +79,31 @@ internal class LightningRenderer : ThemeRenderer() {
         applyPalette(p)
         arcColors = p.segmentColors
         drawPlasma(canvas)
+        if (p.sweep) drawSweep(canvas, p)
         drawBolts(canvas)
         drawCutout(canvas)
+    }
+
+    /** A crackling plasma arc that races around the camera while Sweep motion is active. */
+    private fun drawSweep(canvas: Canvas, p: ThemeParams) {
+        val head = -90f + (t * 220f) % 360f
+        val trail = SWEEP_TRAIL_DEG
+        val slices = 16
+        val slice = trail / slices
+        val radius = CAM + 13f
+        sweepOval.set(-radius, -radius, radius, radius)
+        for (i in 0 until slices) {
+            val progress = (i + 1f) / slices
+            val start = head - trail + i * slice
+            val sectionColor = p.segmentColors.takeIf { it.isNotEmpty() }?.let { colors ->
+                val turn = ((start + 90f) % 360f + 360f) % 360f
+                colors[(turn / 360f * colors.size).toInt().coerceIn(0, colors.size - 1)]
+            } ?: rgbLightning(120, 215, 255)
+            val color = mixColor(sectionColor, Color.WHITE, 0.28f + 0.58f * progress)
+            sweepPaint.strokeWidth = 2.4f + 5.2f * progress
+            sweepPaint.color = withAlphaF(color, progress * progress * 0.72f)
+            canvas.drawArc(sweepOval, start, slice * 1.35f, false, sweepPaint)
+        }
     }
 
     private fun drawPlasma(canvas: Canvas) {
@@ -167,5 +197,6 @@ internal class LightningRenderer : ThemeRenderer() {
         const val CAM = DESIGN_CAM_R
         const val SEGS = 7
         const val REF_HUE = 200f // natural electric blue
+        const val SWEEP_TRAIL_DEG = 108f
     }
 }

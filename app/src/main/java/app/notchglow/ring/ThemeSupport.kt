@@ -34,7 +34,9 @@ internal class ThemeParams(
     val segmentCount: Int,
     val blendSegments: Boolean,
     /** Ring-thickness setting turned into a distance multiplier (1.0 at the default 3 dp). */
-    val spread: Float
+    val spread: Float,
+    /** True while the "Sweep" motion effect is active. */
+    val sweep: Boolean
 )
 
 internal abstract class ThemeRenderer {
