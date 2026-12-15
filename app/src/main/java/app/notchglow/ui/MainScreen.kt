@@ -1399,9 +1399,9 @@ private data class ImportedPixelArt(val name: String, val rows: Int, val columns
  * [parseAiPixelArt] reads back, so the reply can be imported straight onto the canvas.
  */
 private const val AI_PIXEL_ART_PROMPT = """You are a pixel-art designer for a tiny LED matrix that glows around a phone camera.
-Reply with ONE JSON object only. No markdown, no code fences, no explanation.
+DELIVERY RULE: Your answer must be a downloadable FILE, not text in the chat. Create a file named "pixel-art.json" that contains the JSON object described below, and hand that file to the user as an attachment or download link (use your file, code or document tool if you have one). Do not type the JSON into the chat, do not put it in a code block, and do not write any explanation before or after the file.
 
-Use exactly this format:
+The file "pixel-art.json" must contain exactly this JSON format:
 {
   "name": "short title, max 24 characters",
   "columns": 20,
@@ -1436,7 +1436,7 @@ Rules:
 2. "columns" and "rows" must stay between 3 and 60. Use 20 x 20 unless the human filled in the Length or Width line in the user note below; if only one of them is filled, keep the other one at 20; if a value is outside 3 to 60, ignore it and use 20.
 3. Each character in "pixels" is a key of "palette". Use "." for an empty (transparent) cell. Use 2 to 8 colors, each written as a 6-digit hex color like "#FF1744".
 4. Use single characters as palette keys (letters or digits) and keep the drawing simple, centered and readable on a small grid.
-5. Do not write anything before or after the JSON object.
+5. The file "pixel-art.json" must contain only the JSON object: no markdown, no code fences, no comments and no extra text.
 
 === NOTE FOR THE HUMAN USER - NOT PART OF THE DESIGN REQUEST. THE AI MUST NOT DRAW OR DESCRIBE THIS BLOCK; IT ONLY READS THE LENGTH AND WIDTH VALUES BELOW. ===
 The default matrix is 20 x 20. If you want the default size, leave Length and Width empty. If you want a different size, write the numbers after Length (rows) and Width (columns), between 3 and 60.
@@ -1565,12 +1565,21 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
     var dialogPixelApp by remember { mutableStateOf<AppInfo?>(null) }
     var assignmentRefresh by remember { mutableIntStateOf(0) }
     var confirmAction by remember { mutableStateOf<String?>(null) }
+    var importScrollTick by remember { mutableIntStateOf(0) }
     val appSearchRequester = remember { BringIntoViewRequester() }
+    val canvasRequester = remember { BringIntoViewRequester() }
 
     LaunchedEffect(pixelAppSearch) {
         if (pixelAppSearch.isNotBlank()) {
             delay(100)
             appSearchRequester.bringIntoView()
+        }
+    }
+    // After a successful AI import, scroll the drawing canvas into view so the imported art is visible.
+    LaunchedEffect(importScrollTick) {
+        if (importScrollTick > 0) {
+            delay(250)
+            canvasRequester.bringIntoView()
         }
     }
 
@@ -1702,6 +1711,7 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
                 settings.selectedPixelArtDesignId = null
                 undoStack = emptyList()
                 locked = false
+                importScrollTick++
                 Toast.makeText(context, "Pixel Art imported. Tap Save to add it to the Saved gallery.", Toast.LENGTH_LONG).show()
             }
         }
@@ -1849,6 +1859,7 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
                     }
                 Canvas(
                     Modifier.fillMaxWidth(0.78f).align(Alignment.CenterHorizontally)
+                        .bringIntoViewRequester(canvasRequester)
                         .aspectRatio(columns.toFloat() / rows.toFloat())
                         .clip(RoundedCornerShape(10.dp))
                         .background(Color(0xFF18191B))
@@ -1911,18 +1922,17 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
                             enabled = !locked,
                             modifier = Modifier.weight(1f)
                         )
-                        OptionChip(if (locked) "✎" else "Save", selected = true, modifier = Modifier.width(buttonWidth)) {
+                        OptionChip(if (locked) "✎" else "Save", selected = true, modifier = Modifier.width(buttonWidth), height = 56.dp) {
                             if (locked) unlockForEditing() else saveDesign()
                         }
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ChipGap)) {
-                        OptionChip("＋ New", selected = false, modifier = Modifier.width(buttonWidth)) {
+                        OptionChip("＋ New", selected = false, modifier = Modifier.weight(1f)) {
                             if (cells.any { it != 0 }) confirmAction = "new" else newDesign()
                         }
-                        OptionChip("Clear", selected = false, modifier = Modifier.width(buttonWidth), enabled = !locked) {
+                        OptionChip("Clear", selected = false, modifier = Modifier.weight(1f), enabled = !locked) {
                             if (cells.any { it != 0 }) confirmAction = "clear" else clearCanvas()
                         }
-                        Spacer(Modifier.width(buttonWidth))
                     }
                     if (locked && presetViewId != null) Text("Built-in design (read-only). Tap ✎ to edit a copy; it must be saved under a new name.",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
@@ -2503,12 +2513,12 @@ private fun LabeledGroup(label: String, content: @Composable ColumnScope.() -> U
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun OptionChip(label: String, selected: Boolean, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) {
+private fun OptionChip(label: String, selected: Boolean, modifier: Modifier = Modifier, enabled: Boolean = true, height: Dp = 36.dp, onClick: () -> Unit) {
     // Drop the invisible 48 dp touch-target padding so the visible gap really is ChipGap.
     CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
         FilterChip(
             selected = selected, onClick = onClick,
-            modifier = modifier.height(36.dp).alpha(if (enabled) 1f else 0.38f),
+            modifier = modifier.height(height).alpha(if (enabled) 1f else 0.38f),
             enabled = enabled,
             label = {
                 Text(label, Modifier.fillMaxWidth(), textAlign = TextAlign.Center, maxLines = 1,
