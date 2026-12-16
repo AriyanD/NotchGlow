@@ -403,7 +403,7 @@ class RingAccessibilityService : AccessibilityService() {
      * on, and the app must be selected (respecting the "enable for all apps" default mode).
      */
     private fun effectsWanted(settings: RingSettings, pkg: String?): Boolean {
-        if (!settings.enabled && settings.pixelArtMode == PixelArtMode.OFF) return false
+        if (!settings.enabled) return false
         return pkg == null || settings.isAppEnabled(pkg)
     }
 
@@ -466,7 +466,7 @@ class RingAccessibilityService : AccessibilityService() {
         currentBaseColor = spec.color
         currentSenderName = spec.sender
         currentNotificationColors = spec.colors
-        val pixelArtActive = settings.pixelArtMode != PixelArtMode.OFF
+        val pixelArtActive = settings.enabled && settings.pixelArtMode != PixelArtMode.OFF
         val pixelArtDesign = if (pixelArtActive) settings.resolvePixelArtDesign(spec.pkg, spec.sender) else null
         val ringActive = settings.enabled && settings.pixelArtMode != PixelArtMode.ALONE
         applySpecAppearance(view, settings, spec, null, resources.displayMetrics, spec.sender,
@@ -509,7 +509,7 @@ class RingAccessibilityService : AccessibilityService() {
             val pendingRequest = suppressed.remove(pkg) ?: return@Runnable
             if (previewActive || userWakePending) return@Runnable
             val settings = RingSettings(this)
-            if (settings.ringDisplayMode != RingDisplayMode.LIMITED) return@Runnable
+            if (!settings.enabled || settings.ringDisplayMode != RingDisplayMode.LIMITED) return@Runnable
             if (RingNotificationListener.trackedRingKeyCount <= 0) return@Runnable
             val powerManager = getSystemService(POWER_SERVICE) as PowerManager
             if (powerManager.isInteractive) return@Runnable
@@ -719,6 +719,10 @@ class RingAccessibilityService : AccessibilityService() {
         postGuarded {
             if (!::wm.isInitialized) return@postGuarded
             val settings = RingSettings(this)
+            if (!preview && !settings.enabled) {
+                if (continuePeriodic) cancelPeriodicSchedule()
+                return@postGuarded
+            }
             val powerManager = getSystemService(POWER_SERVICE) as PowerManager
             val keyguardManager = getSystemService(KEYGUARD_SERVICE) as KeyguardManager
             val screenWasOff = !powerManager.isInteractive
@@ -764,7 +768,7 @@ class RingAccessibilityService : AccessibilityService() {
             val draft = if (preview) previewContactDraft else contactDraft
             // Pixel Art follows the ring's per-app enablement and has no separate schedule.
             val appSelectedForEffects = sourcePackage == null || settings.isAppEnabled(sourcePackage)
-            val pixelArtActive = !preview && settings.pixelArtMode != PixelArtMode.OFF && appSelectedForEffects
+            val pixelArtActive = !preview && settings.enabled && settings.pixelArtMode != PixelArtMode.OFF && appSelectedForEffects
             val pixelArtDesign = if (pixelArtActive)
                 settings.resolvePixelArtDesign(sourcePackage, effectiveSender) else null
             val ringActive = preview || (settings.enabled && settings.pixelArtMode != PixelArtMode.ALONE &&
@@ -956,7 +960,7 @@ class RingAccessibilityService : AccessibilityService() {
         handler.post {
             if (!periodicActive) return@post
             val settings = RingSettings(this)
-            if (settings.ringDisplayMode != RingDisplayMode.PERIODIC) {
+            if (!settings.enabled || settings.ringDisplayMode != RingDisplayMode.PERIODIC) {
                 cancelPeriodicSchedule()
                 return@post
             }
@@ -1063,7 +1067,7 @@ class RingAccessibilityService : AccessibilityService() {
         currentBaseColor = spec.color
         currentNotificationColors = spec.colors
         val appSelected = spec.pkg == null || settings.isAppEnabled(spec.pkg)
-        val pixelArtActive = settings.pixelArtMode != PixelArtMode.OFF && appSelected
+        val pixelArtActive = settings.enabled && settings.pixelArtMode != PixelArtMode.OFF && appSelected
         val pixelArtDesign = if (pixelArtActive) settings.resolvePixelArtDesign(spec.pkg, spec.sender) else null
         val ringActive = settings.enabled && settings.pixelArtMode != PixelArtMode.ALONE && appSelected
         applySpecAppearance(view, settings, spec, null, resources.displayMetrics, spec.sender,
