@@ -13,6 +13,17 @@ import java.util.Locale
 
 enum class PixelArtMode { WITH_RING, ALONE, OFF }
 
+/** How long the screen stays on (and how it repeats) for each notification. */
+enum class RingDisplayMode { LIMITED, PERIODIC, ALWAYS_ON }
+
+data class RingBlinkConfig(val enabled: Boolean, val onMs: Long, val offMs: Long)
+
+/** How often the blink effect redraws the screen. Fewer frames means less CPU/GPU work. */
+enum class BlinkRenderQuality { SMOOTH, BALANCED, BATTERY_SAVER }
+
+/** How several notifications arriving at the same moment share one screen wake. */
+enum class NotificationMergeStyle { OFF, AUTO, SEQUENTIAL }
+
 data class PixelArtDesign(val id: String, val name: String, val rows: Int, val columns: Int, val colors: List<Int>)
 
 class RingSettings(context: Context) {
@@ -64,6 +75,51 @@ class RingSettings(context: Context) {
                 putBoolean("pixel_art_default_ratio_migrated_v2", true)
             }.apply()
         }
+        // General Pixel Art mode used to follow whatever design was selected on the canvas.
+        // Keep that choice once as the initial default, then the settings dropdown owns it.
+        if (!prefs.contains("pixel_art_default_design")) {
+            prefs.edit().putString("pixel_art_default_design",
+                prefs.getString("pixel_art_selected_design", null).orEmpty()).apply()
+        }
+        // Battery-friendly display mode. Fresh installs start with Limited time (the lowest
+        // battery use). Installs that explicitly kept the ring until unlock migrate to Always on,
+        // the behaviour they were using before this setting existed.
+        if (!prefs.contains("ring_display_mode")) {
+            val legacyMode = if (prefs.contains("keep_until_unlock") &&
+                prefs.getBoolean("keep_until_unlock", false)
+            ) {
+                RingDisplayMode.ALWAYS_ON
+            } else {
+                RingDisplayMode.LIMITED
+            }
+            prefs.edit().putString("ring_display_mode", legacyMode.name).apply()
+        }
+        // Per-app on/off choices are now stored separately for the all-on and all-off modes so
+        // switching the global default no longer wipes the individual choices. Move the old
+        // single-mode overrides into the mode that is active right now.
+        val legacyRingOverrides = prefs.all.keys.filter { it.startsWith("app_enabled_") }
+        if (legacyRingOverrides.isNotEmpty()) {
+            val editor = prefs.edit()
+            val prefix = if (prefs.getBoolean("all_apps_default_enabled", true)) "app_override_on_" else "app_override_off_"
+            legacyRingOverrides.forEach { key ->
+                val pkg = key.removePrefix("app_enabled_")
+                if (!prefs.contains(prefix + pkg)) editor.putBoolean(prefix + pkg, prefs.getBoolean(key, false))
+                editor.remove(key)
+            }
+            editor.apply()
+        }
+        val legacyPixelOverrides = prefs.all.keys.filter { it.startsWith("pixel_app_enabled_") }
+        if (legacyPixelOverrides.isNotEmpty()) {
+            val editor = prefs.edit()
+            legacyPixelOverrides.forEach { key ->
+                val pkg = key.removePrefix("pixel_app_enabled_")
+                if (!prefs.contains("pixel_app_override_on_$pkg")) {
+                    editor.putBoolean("pixel_app_override_on_$pkg", prefs.getBoolean(key, false))
+                }
+                editor.remove(key)
+            }
+            editor.apply()
+        }
     }
 
     var skipAlarmsAndCalls: Boolean
@@ -96,11 +152,11 @@ class RingSettings(context: Context) {
             ?.let { runCatching { PixelArtMode.valueOf(it) }.getOrNull() } ?: PixelArtMode.OFF
         set(v) { prefs.edit().putString("pixel_art_mode", v.name).apply() }
     var pixelArtRows: Int
-        get() = prefs.getInt("pixel_art_rows", 16).coerceIn(3, 60)
-        set(v) { prefs.edit().putInt("pixel_art_rows", v.coerceIn(3, 60)).apply() }
+        get() = prefs.getInt("pixel_art_rows", 16).coerceIn(3, 100)
+        set(v) { prefs.edit().putInt("pixel_art_rows", v.coerceIn(3, 100)).apply() }
     var pixelArtColumns: Int
-        get() = prefs.getInt("pixel_art_columns", 9).coerceIn(3, 60)
-        set(v) { prefs.edit().putInt("pixel_art_columns", v.coerceIn(3, 60)).apply() }
+        get() = prefs.getInt("pixel_art_columns", 9).coerceIn(3, 100)
+        set(v) { prefs.edit().putInt("pixel_art_columns", v.coerceIn(3, 100)).apply() }
     var pixelArtSelectedColor: Int
         get() = prefs.getInt("pixel_art_selected_color", Color.CYAN)
         set(v) { prefs.edit().putInt("pixel_art_selected_color", v).apply() }
@@ -125,8 +181,8 @@ class RingSettings(context: Context) {
         val oldRows = pixelArtRows
         val oldColumns = pixelArtColumns
         val oldColors = pixelArtColors()
-        val newRows = rows.coerceIn(3, 60)
-        val newColumns = columns.coerceIn(3, 60)
+        val newRows = rows.coerceIn(3, 100)
+        val newColumns = columns.coerceIn(3, 100)
         val resized = MutableList(newRows * newColumns) { 0 }
         for (row in 0 until minOf(oldRows, newRows)) {
             for (column in 0 until minOf(oldColumns, newColumns)) {
@@ -135,6 +191,15 @@ class RingSettings(context: Context) {
         }
         prefs.edit().putInt("pixel_art_rows", newRows).putInt("pixel_art_columns", newColumns)
             .putString("pixel_art_colors", resized.joinToString(",")).apply()
+    }
+
+    /** Replaces the grid size and its pixels in a single preference write (used while resizing). */
+    fun setPixelArtGrid(rows: Int, columns: Int, colors: List<Int>) {
+        val safeRows = rows.coerceIn(3, 100)
+        val safeColumns = columns.coerceIn(3, 100)
+        val normalized = List(safeRows * safeColumns) { colors.getOrElse(it) { 0 } }
+        prefs.edit().putInt("pixel_art_rows", safeRows).putInt("pixel_art_columns", safeColumns)
+            .putString("pixel_art_colors", normalized.joinToString(",")).apply()
     }
 
     var pixelArtDurationMs: Int
@@ -155,9 +220,19 @@ class RingSettings(context: Context) {
     var pixelArtCompact: Boolean
         get() = prefs.getBoolean("pixel_art_compact", false)
         set(v) { prefs.edit().putBoolean("pixel_art_compact", v).apply() }
+
+    /** False until the first launch finished, so the app can open on the Settings tab once. */
+    var firstLaunchCompleted: Boolean
+        get() = prefs.getBoolean("first_launch_completed", false)
+        set(v) { prefs.edit().putBoolean("first_launch_completed", v).apply() }
     var selectedPixelArtDesignId: String?
         get() = prefs.getString("pixel_art_selected_design", null)
         set(v) { prefs.edit().putString("pixel_art_selected_design", v).apply() }
+
+    /** Design used by the general Pixel Art mode, chosen by name in the Pixel Art settings. */
+    var pixelArtDefaultDesignId: String?
+        get() = prefs.getString("pixel_art_default_design", "").orEmpty().ifEmpty { null }
+        set(v) { prefs.edit().putString("pixel_art_default_design", v.orEmpty()).apply() }
 
     private fun encodeText(value: String): String =
         Base64.encodeToString(value.toByteArray(Charsets.UTF_8), Base64.NO_WRAP or Base64.URL_SAFE)
@@ -168,8 +243,8 @@ class RingSettings(context: Context) {
         prefs.getString("pixel_art_designs", "").orEmpty().split(';').mapNotNull { item ->
             val parts = item.split('~', limit = 5)
             if (parts.size != 5) return@mapNotNull null
-            val rows = parts[2].toIntOrNull()?.coerceIn(3, 60) ?: return@mapNotNull null
-            val columns = parts[3].toIntOrNull()?.coerceIn(3, 60) ?: return@mapNotNull null
+            val rows = parts[2].toIntOrNull()?.coerceIn(3, 100) ?: return@mapNotNull null
+            val columns = parts[3].toIntOrNull()?.coerceIn(3, 100) ?: return@mapNotNull null
             val colors = parts[4].split(',').mapNotNull { it.toIntOrNull() }
             PixelArtDesign(parts[0], decodeText(parts[1]), rows, columns,
                 List(rows * columns) { colors.getOrElse(it) { 0 } })
@@ -188,8 +263,8 @@ class RingSettings(context: Context) {
         // record in place so every assignment continues following the edited artwork.
         // Built-in presets are read-only: an attempt to "update" one always creates a new entry.
         val id = existingId?.takeUnless { PresetPixelArt.isPreset(it) } ?: System.currentTimeMillis().toString()
-        val safeRows = rows.coerceIn(3, 60)
-        val safeColumns = columns.coerceIn(3, 60)
+        val safeRows = rows.coerceIn(3, 100)
+        val safeColumns = columns.coerceIn(3, 100)
         val design = PixelArtDesign(id, name.trim().ifBlank { "Design" }, safeRows, safeColumns,
             List(safeRows * safeColumns) { colors.getOrElse(it) { 0 } })
         val all = pixelArtDesigns().toMutableList()
@@ -204,6 +279,7 @@ class RingSettings(context: Context) {
         if (PresetPixelArt.isPreset(id)) return // the 16 built-in designs can never be deleted
         persistPixelArtDesigns(pixelArtDesigns().filterNot { it.id == id })
         if (selectedPixelArtDesignId == id) selectedPixelArtDesignId = null
+        if (pixelArtDefaultDesignId == id) pixelArtDefaultDesignId = null
         prefs.all.keys.filter { it.startsWith("pixel_app_design_") || it.startsWith("pixel_contact_design_") }
             .forEach { key -> if (prefs.getString(key, null) == id) prefs.edit().remove(key).apply() }
     }
@@ -218,9 +294,19 @@ class RingSettings(context: Context) {
     fun setAppPixelArtDesign(pkg: String, id: String?) {
         prefs.edit().apply { if (id == null) remove("pixel_app_design_$pkg") else putString("pixel_app_design_$pkg", id) }.apply()
     }
-    fun isAppPixelArtEnabled(pkg: String): Boolean = prefs.getBoolean("pixel_app_enabled_$pkg", !isSensitivePackage(pkg))
+    var allAppsPixelArtDefaultEnabled: Boolean
+        get() = prefs.getBoolean("all_apps_pixel_art_default_enabled", true)
+        set(value) { prefs.edit().putBoolean("all_apps_pixel_art_default_enabled", value).apply() }
+
+    /**
+     * Pixel Art follows the ring's per-app enablement. It has no separate app switches, so an
+     * app that is not selected for the ring never receives a black Pixel Art overlay either.
+     */
+    fun isAppPixelArtEnabled(pkg: String): Boolean = isAppEnabled(pkg)
     fun setAppPixelArtEnabled(pkg: String, enabled: Boolean) {
-        prefs.edit().putBoolean("pixel_app_enabled_$pkg", enabled).apply()
+        val mode = allAppsPixelArtDefaultEnabled
+        val key = if (mode) "pixel_app_override_on_$pkg" else "pixel_app_override_off_$pkg"
+        prefs.edit().putBoolean(key, enabled).apply()
     }
     private fun pixelContactEnabledKey(pkg: String, sender: String) =
         "pixel_contact_enabled_${pkg}_${encodeText(normalizeContact(sender))}"
@@ -242,14 +328,13 @@ class RingSettings(context: Context) {
         rememberContactName(pkg, displayName)
     }
     fun resolvePixelArtDesign(pkg: String?, sender: String?): PixelArtDesign? {
-        if (pkg != null && !isAppPixelArtEnabled(pkg)) return null
+        if (pkg != null && !isAppEnabled(pkg)) return null
         if (pkg != null && !sender.isNullOrBlank()) {
-            if (!isContactPixelArtEnabled(pkg, sender)) return null
             val contactId = contactPixelArtDesign(pkg, sender)
             if (contactId != null) return pixelArtDesign(contactId)
         }
         val appId = pkg?.let(::appPixelArtDesign)
-        return pixelArtDesign(appId ?: selectedPixelArtDesignId)
+        return pixelArtDesign(appId ?: pixelArtDefaultDesignId)
     }
 
     /** Export all preferences, including app/contact rules and the complete Pixel Art gallery. */
@@ -317,6 +402,107 @@ class RingSettings(context: Context) {
     var alwaysOnBrightnessPercent: Int
         get() = prefs.getInt("always_on_brightness_percent", 5).coerceIn(0, 100)
         set(v) { prefs.edit().putInt("always_on_brightness_percent", v.coerceIn(0, 100)).apply() }
+
+    // ----- Battery-friendly screen-on modes -----
+    var ringDisplayMode: RingDisplayMode
+        get() = prefs.getString("ring_display_mode", null)
+            ?.let { runCatching { RingDisplayMode.valueOf(it) }.getOrNull() }
+            ?: if (prefs.contains("keep_until_unlock") && prefs.getBoolean("keep_until_unlock", false)) {
+                RingDisplayMode.ALWAYS_ON
+            } else {
+                RingDisplayMode.LIMITED
+            }
+        set(v) { prefs.edit().putString("ring_display_mode", v.name).apply() }
+
+    /** Mode 1: how long the screen stays on after a notification. */
+    var limitedDurationMs: Int
+        get() = prefs.getInt("limited_duration_ms", prefs.getInt("duration_ms", 3000)).coerceIn(1000, 60_000)
+        set(v) { prefs.edit().putInt("limited_duration_ms", v.coerceIn(1000, 60_000)).apply() }
+    var limitedBlinkEnabled: Boolean
+        get() = prefs.getBoolean("limited_blink_enabled", false)
+        set(v) { prefs.edit().putBoolean("limited_blink_enabled", v).apply() }
+    var limitedBlinkOnMs: Int
+        get() = prefs.getInt("limited_blink_on_ms", 1000).coerceIn(250, 10_000)
+        set(v) { prefs.edit().putInt("limited_blink_on_ms", v.coerceIn(250, 10_000)).apply() }
+    var limitedBlinkOffMs: Int
+        get() = prefs.getInt("limited_blink_off_ms", 1000).coerceIn(250, 10_000)
+        set(v) { prefs.edit().putInt("limited_blink_off_ms", v.coerceIn(250, 10_000)).apply() }
+
+    /** Mode 2: one visible window, followed by a sleep interval, repeated. */
+    var periodicOnMs: Int
+        get() = prefs.getInt("periodic_on_ms", 10_000).coerceIn(1000, 60_000)
+        set(v) { prefs.edit().putInt("periodic_on_ms", v.coerceIn(1000, 60_000)).apply() }
+    var periodicIntervalMs: Int
+        get() = prefs.getInt("periodic_interval_ms", 120_000).coerceIn(60_000, 3_600_000)
+        set(v) { prefs.edit().putInt("periodic_interval_ms", v.coerceIn(60_000, 3_600_000)).apply() }
+    var periodicBlinkEnabled: Boolean
+        get() = prefs.getBoolean("periodic_blink_enabled", false)
+        set(v) { prefs.edit().putBoolean("periodic_blink_enabled", v).apply() }
+    var periodicBlinkOnMs: Int
+        get() = prefs.getInt("periodic_blink_on_ms", 1000).coerceIn(250, 10_000)
+        set(v) { prefs.edit().putInt("periodic_blink_on_ms", v.coerceIn(250, 10_000)).apply() }
+    var periodicBlinkOffMs: Int
+        get() = prefs.getInt("periodic_blink_off_ms", 1000).coerceIn(250, 10_000)
+        set(v) { prefs.edit().putInt("periodic_blink_off_ms", v.coerceIn(250, 10_000)).apply() }
+    /** 0 means unlimited (until the user turns the screen on). Defaults to a balanced 5 repeats. */
+    var periodicRepeatCount: Int
+        get() = prefs.getInt("periodic_repeat_count", 5).coerceIn(0, 999)
+        set(v) { prefs.edit().putInt("periodic_repeat_count", v.coerceIn(0, 999)).apply() }
+
+    /** Mode 3: how long Always on keeps the screen on. 0 means unlimited (until unlock). Defaults to 10 minutes. */
+    var alwaysOnTimeoutMinutes: Int
+        get() = prefs.getInt("always_on_timeout_minutes", 10).coerceIn(0, 1440)
+        set(v) { prefs.edit().putInt("always_on_timeout_minutes", v.coerceIn(0, 1440)).apply() }
+    var alwaysBlinkEnabled: Boolean
+        get() = prefs.getBoolean("always_blink_enabled", prefs.getBoolean("blink_while_locked", true))
+        set(v) { prefs.edit().putBoolean("always_blink_enabled", v).apply() }
+    var alwaysBlinkOnMs: Int
+        get() = prefs.getInt("always_blink_on_ms",
+            prefs.getInt("blink_cycle_seconds", 2).coerceIn(1, 10) * 1000).coerceIn(250, 10_000)
+        set(v) { prefs.edit().putInt("always_blink_on_ms", v.coerceIn(250, 10_000)).apply() }
+    var alwaysBlinkOffMs: Int
+        get() = prefs.getInt("always_blink_off_ms",
+            prefs.getInt("blink_cycle_seconds", 2).coerceIn(1, 10) * 1000).coerceIn(250, 10_000)
+        set(v) { prefs.edit().putInt("always_blink_off_ms", v.coerceIn(250, 10_000)).apply() }
+
+    /** Blink drawing rate, shared by every display mode and by Pixel Art. */
+    var blinkRenderQuality: BlinkRenderQuality
+        get() = prefs.getString("blink_render_quality", null)
+            ?.let { runCatching { BlinkRenderQuality.valueOf(it) }.getOrNull() }
+            ?: BlinkRenderQuality.SMOOTH
+        set(v) { prefs.edit().putString("blink_render_quality", v.name).apply() }
+
+    /** Minimum gap between two ring windows for the same app. 0 disables the limit. */
+    var notificationCooldownSec: Int
+        get() = prefs.getInt("notification_cooldown_sec", 30).coerceIn(0, 300)
+        set(v) { prefs.edit().putInt("notification_cooldown_sec", v.coerceIn(0, 300)).apply() }
+
+    /** How notifications that arrive together are combined into one screen wake. */
+    var mergeSimultaneousStyle: NotificationMergeStyle
+        get() = prefs.getString("merge_simultaneous_style", null)
+            ?.let { runCatching { NotificationMergeStyle.valueOf(it) }.getOrNull() }
+            ?: NotificationMergeStyle.AUTO
+        set(v) { prefs.edit().putString("merge_simultaneous_style", v.name).apply() }
+
+    /**
+     * Skip waking the screen while the proximity sensor reports the phone is covered (in a
+     * pocket). The deferred ring is shown when the phone is taken out, if it happens in time.
+     */
+    var proximityGuardEnabled: Boolean
+        get() = prefs.getBoolean("proximity_guard_enabled", false)
+        set(v) { prefs.edit().putBoolean("proximity_guard_enabled", v).apply() }
+
+    /** Keep the ongoing "NotchGlow is active" foreground notification. */
+    var keepAliveNotificationEnabled: Boolean
+        get() = prefs.getBoolean("keep_alive_notification_enabled", true)
+        set(v) { prefs.edit().putBoolean("keep_alive_notification_enabled", v).apply() }
+
+    /** Blink settings for the active display mode, shared by the ring and Pixel Art. */
+    fun blinkConfigFor(mode: RingDisplayMode = ringDisplayMode): RingBlinkConfig = when (mode) {
+        RingDisplayMode.LIMITED -> RingBlinkConfig(limitedBlinkEnabled, limitedBlinkOnMs.toLong(), limitedBlinkOffMs.toLong())
+        RingDisplayMode.PERIODIC -> RingBlinkConfig(periodicBlinkEnabled, periodicBlinkOnMs.toLong(), periodicBlinkOffMs.toLong())
+        RingDisplayMode.ALWAYS_ON -> RingBlinkConfig(alwaysBlinkEnabled, alwaysBlinkOnMs.toLong(), alwaysBlinkOffMs.toLong())
+    }
     var thicknessDp: Float
         get() = prefs.getFloat("thickness_dp", 3f)
         set(v) { prefs.edit().putFloat("thickness_dp", v).apply() }
@@ -429,15 +615,21 @@ class RingSettings(context: Context) {
     }
     var allAppsDefaultEnabled: Boolean
         get() = prefs.getBoolean("all_apps_default_enabled", true)
-        set(value) {
-            val editor = prefs.edit().putBoolean("all_apps_default_enabled", value)
-            prefs.all.keys.filter { it.startsWith("app_enabled_") }.forEach { editor.remove(it) }
-            editor.apply()
-        }
+        set(value) { prefs.edit().putBoolean("all_apps_default_enabled", value).apply() }
 
-    fun isAppEnabled(pkg: String): Boolean =
-        prefs.getBoolean("app_enabled_$pkg", allAppsDefaultEnabled && !isSensitivePackage(pkg))
-    fun setAppEnabled(pkg: String, enabled: Boolean) { prefs.edit().putBoolean("app_enabled_$pkg", enabled).apply() }
+    fun isAppEnabled(pkg: String): Boolean {
+        val mode = allAppsDefaultEnabled
+        val key = if (mode) "app_override_on_$pkg" else "app_override_off_$pkg"
+        if (prefs.contains(key)) return prefs.getBoolean(key, mode)
+        val legacyKey = "app_enabled_$pkg"
+        if (prefs.contains(legacyKey)) return prefs.getBoolean(legacyKey, mode && !isSensitivePackage(pkg))
+        return mode && !isSensitivePackage(pkg)
+    }
+    fun setAppEnabled(pkg: String, enabled: Boolean) {
+        val mode = allAppsDefaultEnabled
+        val key = if (mode) "app_override_on_$pkg" else "app_override_off_$pkg"
+        prefs.edit().putBoolean(key, enabled).apply()
+    }
 
     private fun appMotionKey(pkg: String) = "app_motion_style_$pkg"
     private fun appVisualKey(pkg: String) = "app_visual_style_$pkg"
@@ -829,3 +1021,4 @@ class RingSettings(context: Context) {
         )
     }
 }
+

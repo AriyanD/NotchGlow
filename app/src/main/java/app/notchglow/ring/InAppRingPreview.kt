@@ -20,10 +20,15 @@ class InAppRingPreview(private val activity: Activity) {
     private var view: RingView? = null
 
     /** Show the preview, or refresh it if it is already showing. */
-    fun show(color: Int, forPackage: String? = null) {
+    fun show(
+        color: Int,
+        forPackage: String? = null,
+        forSender: String? = null,
+        contactDraft: ContactPreviewDraft? = null
+    ) {
         val settings = RingSettings(activity)
         view?.let {
-            configure(it, settings, color, forPackage)
+            configure(it, settings, color, forPackage, forSender, contactDraft)
             return
         }
         val created = RingView(activity).apply {
@@ -32,7 +37,7 @@ class InAppRingPreview(private val activity: Activity) {
             // Same as the live preview: ring only, Pixel Art is never part of the preview.
             pixelArtEnabled = false
             showRingEffect = true
-            configure(this, settings, color, forPackage)
+            configure(this, settings, color, forPackage, forSender, contactDraft)
         }
         activity.addContentView(
             created,
@@ -54,16 +59,29 @@ class InAppRingPreview(private val activity: Activity) {
         view?.animationPaused = paused
     }
 
-    private fun configure(target: RingView, settings: RingSettings, color: Int, forPackage: String? = null) {
+    private fun configure(
+        target: RingView,
+        settings: RingSettings,
+        color: Int,
+        forPackage: String? = null,
+        forSender: String? = null,
+        contactDraft: ContactPreviewDraft? = null
+    ) {
         val dm = activity.resources.displayMetrics
         // NotchGlow's own package means "global settings"; another package imitates that app's rules.
         val pkg = forPackage ?: activity.packageName
+        val draft = contactDraft
         target.ringColor = color or (0xFF shl 24)
-        target.motionStyle = settings.resolveMotionStyle(pkg, null)
-        target.visualStyle = settings.resolveVisualStyle(pkg, null)
-        target.thicknessPx = settings.resolveThicknessDp(pkg) * dm.density
+        target.motionStyle = if (draft != null) {
+            if (draft.customized) draft.motionStyle else settings.resolveMotionStyle(pkg, null)
+        } else settings.resolveMotionStyle(pkg, forSender)
+        target.visualStyle = if (draft != null) {
+            if (draft.customized) draft.visualStyle else settings.effectiveAppVisualStyle(pkg)
+        } else settings.resolveVisualStyle(pkg, forSender)
+        target.thicknessPx = (if (draft != null && draft.customized && draft.sizeEnabled) draft.thicknessDp
+            else settings.resolveThicknessDp(pkg, forSender)) * dm.density
         target.gapPx = settings.gapDp * dm.density
-        configureRingAppearance(target, settings, pkg, null, color, emptyList())
+        configureRingAppearance(target, settings, pkg, forSender, color, emptyList(), draft)
         target.showIcon = settings.showAppIcon
         if (!settings.showAppIcon) {
             target.appIcon = null
@@ -74,7 +92,8 @@ class InAppRingPreview(private val activity: Activity) {
         }
         target.manualCenterX = dm.widthPixels * settings.manualXFraction
         target.manualCenterY = settings.manualYDp * dm.density
-        target.manualRadiusPx = settings.resolveRadiusDp(pkg) * dm.density
+        target.manualRadiusPx = (if (draft != null && draft.customized && draft.sizeEnabled) draft.radiusDp
+            else settings.resolveRadiusDp(pkg, forSender)) * dm.density
         target.requestApplyInsets()
         target.invalidate()
     }

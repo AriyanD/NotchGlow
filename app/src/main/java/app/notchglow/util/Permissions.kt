@@ -1,6 +1,7 @@
 package app.notchglow.util
 
 import android.accessibilityservice.AccessibilityServiceInfo
+import android.app.AlarmManager
 import android.content.ComponentName
 import android.content.Context
 import android.view.accessibility.AccessibilityManager
@@ -58,6 +59,38 @@ object Permissions {
             })
         }
         start(ctx, intent)
+    }
+
+    /**
+     * True when NotchGlow may change the phone brightness (used so the brightness sliders also
+     * work on ROMs that ignore the per-window brightness of overlays on the lock screen).
+     */
+    fun canControlSystemBrightness(ctx: Context): Boolean =
+        Settings.System.canWrite(ctx) ||
+            ctx.checkSelfPermission(android.Manifest.permission.WRITE_SECURE_SETTINGS) ==
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+
+    /** Opens the "Modify system settings" screen for this app. */
+    fun openWriteSettings(ctx: Context) {
+        val intent = Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:${ctx.packageName}"))
+        if (start(ctx, intent)) return
+        openAppDetails(ctx)
+    }
+
+    /** Android 12+ requires this permission before an app may schedule exact alarms. */
+    fun canScheduleExactAlarms(ctx: Context): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+            (ctx.getSystemService(Context.ALARM_SERVICE) as AlarmManager).canScheduleExactAlarms()
+
+    fun openExactAlarmSettings(ctx: Context) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val intent = Intent(
+                Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                Uri.parse("package:${ctx.packageName}")
+            )
+            if (start(ctx, intent)) return
+        }
+        openAppDetails(ctx)
     }
 
     fun isIgnoringBatteryOptimizations(ctx: Context): Boolean =
@@ -125,3 +158,4 @@ object Permissions {
         false
     }
 }
+

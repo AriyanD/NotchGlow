@@ -3,6 +3,7 @@ package app.notchglow.service
 import android.app.Notification
 import android.app.Person
 import android.app.KeyguardManager
+import android.app.NotificationManager
 import android.content.ComponentName
 import android.os.Bundle
 import android.telecom.TelecomManager
@@ -113,6 +114,11 @@ class RingNotificationListener : NotificationListenerService() {
         val settings = RingSettings(this)
         val pkg = sbn.packageName
         if (pkg == packageName) return
+        // "Enable app" is the master switch: when off, behave as if NotchGlow is not installed.
+        if (!settings.enabled) {
+            if (isAlertingNotification(sbn)) RingAccessibilityService.onUnhandledNotification()
+            return
+        }
         val notification = sbn.notification ?: return
         // An incoming call or alarm (WhatsApp, Telegram, Clock, Phone, ...) must always get the
         // real lock screen so it can be answered: remove any ring/black overlay already showing
@@ -137,10 +143,17 @@ class RingNotificationListener : NotificationListenerService() {
             }
             if (isCallBlockActive()) return
         }
-        // Per-app switches are honoured for the ring and for Pixel Art independently.
-        val ringWanted = settings.enabled && settings.isAppEnabled(pkg)
-        val pixelWanted = settings.pixelArtMode != PixelArtMode.OFF && settings.isAppPixelArtEnabled(pkg)
-        if (!ringWanted && !pixelWanted) return
+        // Pixel Art follows the ring's per-app enablement. If an app is not selected here,
+        // NotchGlow stays completely out of the way and lets the phone show its normal screen.
+        val appEnabled = settings.isAppEnabled(pkg)
+        val ringWanted = settings.enabled && appEnabled
+        val pixelWanted = settings.enabled && settings.pixelArtMode != PixelArtMode.OFF && appEnabled
+        if (!ringWanted && !pixelWanted) {
+            // Not handled by NotchGlow (app switched off, or rings disabled): never leave our black
+            // overlay covering the lock screen, so the normal notification can be seen.
+            if (isAlertingNotification(sbn)) RingAccessibilityService.onUnhandledNotification()
+            return
+        }
         val keyguard = getSystemService(KEYGUARD_SERVICE) as KeyguardManager
         if (!keyguard.isKeyguardLocked) return
         if (notification.flags and Notification.FLAG_ONGOING_EVENT != 0) return
@@ -169,8 +182,6 @@ class RingNotificationListener : NotificationListenerService() {
             RingRequest(
                 color = color,
                 sourcePackage = pkg,
-                keepUntilUnlock = settings.keepUntilUnlock,
-                blinkCycleMs = if (settings.blinkWhileLocked) settings.blinkCycleSeconds * 1000L else 0L,
                 notificationColors = notificationColors,
                 senderName = sender,
                 screenOffAtPost = screenOffAtPost,
@@ -231,6 +242,21 @@ class RingNotificationListener : NotificationListenerService() {
 
     private fun defaultDialerPackage(): String? =
         runCatching { (getSystemService(TELECOM_SERVICE) as TelecomManager).defaultDialerPackage }.getOrNull()
+
+    /**
+     * True for a notification the user is meant to notice. Ongoing/foreground-service and group
+     * summary entries and silent (low-importance) notifications are ignored, so music players or
+     * system status updates cannot cancel a ring that is showing for another app.
+     */
+    private fun isAlertingNotification(sbn: StatusBarNotification): Boolean {
+        val n = sbn.notification ?: return false
+        val ignored = Notification.FLAG_ONGOING_EVENT or Notification.FLAG_GROUP_SUMMARY or
+            Notification.FLAG_FOREGROUND_SERVICE
+        if (n.flags and ignored != 0) return false
+        val ranking = NotificationListenerService.Ranking()
+        val known = runCatching { currentRanking?.getRanking(sbn.key, ranking) == true }.getOrDefault(false)
+        return !known || ranking.importance >= NotificationManager.IMPORTANCE_DEFAULT
+    }
 
     private fun isDuplicate(sbn: StatusBarNotification, sender: String?): Boolean {
         // Notification apps often update one persistent notification key for

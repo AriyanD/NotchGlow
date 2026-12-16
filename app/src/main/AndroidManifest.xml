@@ -5,6 +5,7 @@
     <!-- Needed to wake the screen (black background + ring) when a notification arrives while it is off. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
@@ -12,6 +13,10 @@
 
     <!-- Optional one-time ADB grant enables the user-controlled Accessibility auto-recovery setting. -->
     <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" tools:ignore="ProtectedPermissions" />
+
+    <!-- Lets the notification overlay set the phone brightness (restored afterwards). Either this
+         permission or WRITE_SECURE_SETTINGS above is enough. -->
+    <uses-permission android:name="android.permission.WRITE_SETTINGS" tools:ignore="ProtectedPermissions" />
 
     <!-- Lets us list launchable apps without QUERY_ALL_PACKAGES. -->
     <queries>
@@ -41,6 +46,9 @@
             </intent-filter>
         </activity>
 
+        <receiver
+            android:name=".service.PeriodicPulseReceiver"
+            android:exported="false" />
         <receiver
             android:name=".receiver.BackgroundRecoveryReceiver"
             android:enabled="true"
@@ -90,3 +98,4 @@
         </service>
     </application>
 </manifest>
+

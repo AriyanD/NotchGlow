@@ -22,12 +22,13 @@ class BackgroundRecoveryReceiver : BroadcastReceiver() {
             action != Intent.ACTION_USER_UNLOCKED
         ) return
         val settings = RingSettings(context)
-        if (!settings.enabled && settings.pixelArtMode == PixelArtMode.OFF) return
+        if (!settings.enabled) return
 
         runCatching {
             ServiceHealth.ensureAccessibilityEnabled(context)
             ServiceHealth.requestListenerRebindIfNeeded(context)
-            if (Permissions.isAccessibilityEnabled(context) &&
+            if (settings.keepAliveNotificationEnabled &&
+                Permissions.isAccessibilityEnabled(context) &&
                 Permissions.isNotificationListenerEnabled(context)
             ) {
                 // BOOT_COMPLETED / MY_PACKAGE_REPLACED are valid background-start
@@ -41,3 +42,4 @@ class BackgroundRecoveryReceiver : BroadcastReceiver() {
         private const val TAG = "NotchGlow"
     }
 }
+

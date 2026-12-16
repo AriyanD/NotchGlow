@@ -23,18 +23,26 @@ class MainActivity : ComponentActivity() {
         }
         val settings = RingSettings(this)
         setContent {
+            // Accent family: steel blue #2B5D7A for filled controls and text accents on
+            // neutral gray surfaces (#212222 cards) so the UI stays readable and cohesive.
             MaterialTheme(colorScheme = darkColorScheme(
-                primary = androidx.compose.ui.graphics.Color(0xFF6F9B84),
-                onPrimary = androidx.compose.ui.graphics.Color(0xFF08110C),
-                secondary = androidx.compose.ui.graphics.Color(0xFF425951),
-                onSecondary = androidx.compose.ui.graphics.Color(0xFFF2F5F3),
+                primary = androidx.compose.ui.graphics.Color(0xFF2B5D7A),
+                onPrimary = androidx.compose.ui.graphics.Color(0xFFFFFFFF),
+                primaryContainer = androidx.compose.ui.graphics.Color(0xFF1D4157),
+                onPrimaryContainer = androidx.compose.ui.graphics.Color(0xFFE6F2F9),
+                secondary = androidx.compose.ui.graphics.Color(0xFF2B5D7A),
+                onSecondary = androidx.compose.ui.graphics.Color(0xFFFFFFFF),
+                secondaryContainer = androidx.compose.ui.graphics.Color(0xFF1D4157),
+                onSecondaryContainer = androidx.compose.ui.graphics.Color(0xFFE6F2F9),
+                tertiary = androidx.compose.ui.graphics.Color(0xFF2B5D7A),
+                onTertiary = androidx.compose.ui.graphics.Color(0xFFFFFFFF),
                 background = androidx.compose.ui.graphics.Color(0xFF000000),
                 onBackground = androidx.compose.ui.graphics.Color(0xFFF2F2F2),
                 surface = androidx.compose.ui.graphics.Color(0xFF0B0B0B),
                 onSurface = androidx.compose.ui.graphics.Color(0xFFF2F2F2),
                 surfaceVariant = androidx.compose.ui.graphics.Color(0xFF2A2A2A),
-                onSurfaceVariant = androidx.compose.ui.graphics.Color(0xFFC4C4C4),
-                outline = androidx.compose.ui.graphics.Color(0xFF4A4A4A)
+                onSurfaceVariant = androidx.compose.ui.graphics.Color(0xFFC6C6C6),
+                outline = androidx.compose.ui.graphics.Color(0xFF3D3D3D)
             )) {
                 Surface(color = androidx.compose.ui.graphics.Color(0xFF000000)) { MainScreen(settings) }
             }
@@ -45,3 +53,4 @@ class MainActivity : ComponentActivity() {
         ServiceHealth.check(this)
     }
 }
+

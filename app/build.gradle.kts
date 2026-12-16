@@ -17,7 +17,7 @@ android {
         val releaseVersion = System.getenv("GITHUB_REF_NAME")
             ?.takeIf { it.matches(Regex("^v[0-9]+[.][0-9]+[.][0-9]+$")) }
             ?.removePrefix("v")
-        val versionNameValue = releaseVersion ?: "1.1.1"
+        val versionNameValue = releaseVersion ?: "1.2.0"
         val versionParts = versionNameValue.split(".").mapNotNull { it.toIntOrNull() }
         val semVerCode = if (versionParts.size == 3) {
             versionParts[0] * 1_000_000 + versionParts[1] * 1_000 + versionParts[2]
@@ -75,11 +75,14 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    kotlinOptions {
-        jvmTarget = "17"
-    }
     buildFeatures {
         compose = true
+    }
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.fromTarget("17")
     }
 }
 

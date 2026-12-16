@@ -18,6 +18,9 @@ on:
       - new7
       - '1'
       - '2'
+      - '3'
+      - '4'
+      - feature/battery-modes
       - main
   workflow_dispatch:
 
@@ -26,7 +29,7 @@ permissions:
 
 concurrency:
   group: notchglow-apk-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   build:
@@ -39,7 +42,7 @@ jobs:
           java-version: "17"
       - uses: gradle/actions/setup-gradle@v6
         with:
-          gradle-version: "8.11.1"
+          gradle-version: "8.14"
           cache-provider: basic
       - name: Prepare temporary test signing key
         run: |

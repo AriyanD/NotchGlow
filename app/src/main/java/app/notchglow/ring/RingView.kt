@@ -3,11 +3,13 @@ package app.notchglow.ring
 import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BlendMode
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.RadialGradient
 import android.graphics.Shader
@@ -17,14 +19,19 @@ import android.view.View
 import android.view.WindowInsets
 import android.view.animation.LinearInterpolator
 import androidx.core.graphics.ColorUtils
+import app.notchglow.util.LedGlow
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
+
+/** Visual styles whose artwork stays inside the ring bounds, so a partial invalidate is safe. */
+private val SIMPLE_RING_STYLES = setOf(RingStyle.LED, RingStyle.NEON, RingStyle.SOFT, RingStyle.TUNGSTEN)
 
 class RingView(context: Context) : View(context) {
     var ringColor: Int = Color.CYAN
@@ -66,22 +73,35 @@ class RingView(context: Context) : View(context) {
     var pixelArtRows: Int = 20
     var pixelArtColumns: Int = 9
     var pixelArtColors: List<Int> = emptyList()
+        set(value) {
+            field = value
+            pixelArtCacheKey = null
+        }
     var pixelArtCompact: Boolean = false
-    var pixelArtBlinkAlpha: Float = 1f
 
     private var cx = 0f
     private var cy = 0f
     private var r = 0f
     private var t = 0f
     private var animator: ValueAnimator? = null
-    private var blinkAnimator: ValueAnimator? = null
     private var blinkAlpha = 1f
-    // Persistent-mode blink is derived from the clock on every frame (not from a ValueAnimator),
-    // so it cannot get stuck at alpha 0 if the animator is ended/skipped by the system.
-    private var blinkCycleMs = 0L
+    // Blink is derived from the clock on every frame (not from a ValueAnimator), so it cannot get
+    // stuck at alpha 0 if the animator is ended/skipped by the system. The same alpha is applied
+    // to the ring and to Pixel Art so both follow the selected display mode together.
+    private var blinkOnMs = 0L
+    private var blinkOffMs = 0L
     private var blinkStartMs = 0L
-    private var pixelArtBlinkAnimator: ValueAnimator? = null
     private var persistentMode = false
+    // Blink drawing budget: 0 means "every frame" (smooth), a positive value throttles redraws to
+    // that interval, and [blinkFade] = false snaps between on and off with two redraws per cycle.
+    private var blinkFrameMs = 0L
+    private var blinkFade = true
+    private var blinkTickScheduled = false
+    private val blinkTick = Runnable {
+        blinkTickScheduled = false
+        invalidateForBlink()
+    }
+    private val ringBounds = Rect()
     private val oval = RectF()
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
     private val iconPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
@@ -91,6 +111,13 @@ class RingView(context: Context) : View(context) {
         super.onAttachedToWindow()
         rootWindowInsets?.let { locateCutout(it) }
         requestApplyInsets()
+    }
+    override fun onDetachedFromWindow() {
+        super.onDetachedFromWindow()
+        cancelBlinkTick()
+        pixelArtBitmap?.recycle()
+        pixelArtBitmap = null
+        pixelArtCacheKey = null
     }
     override fun onApplyWindowInsets(insets: WindowInsets): WindowInsets {
         locateCutout(insets)
@@ -120,10 +147,17 @@ class RingView(context: Context) : View(context) {
         }
     }
 
-    fun start(durationMs: Long) {
+    fun start(
+        durationMs: Long,
+        blinkOnMs: Long = 0L,
+        blinkOffMs: Long = 0L,
+        frameMs: Long = 0L,
+        fade: Boolean = true
+    ) {
         animator?.cancel()
         previewMode = false
         persistentMode = false
+        configureBlink(blinkOnMs, blinkOffMs, frameMs, fade)
         t = 0f
         invalidate()
         animator = ValueAnimator.ofFloat(0f, 1f).apply {
@@ -147,21 +181,24 @@ class RingView(context: Context) : View(context) {
             }
             start()
         }
-        blinkAnimator?.cancel()
-        blinkAnimator = null
-        blinkAlpha = 1f
-        blinkCycleMs = 0L
+        configureBlink(0L, 0L)
         previewMode = true
         persistentMode = false
         t = 0f
         invalidate()
     }
 
-    fun startPersistentMotion(cycleMs: Long) {
+    fun startPersistentMotion(
+        blinkOnMs: Long = 0L,
+        blinkOffMs: Long = 0L,
+        frameMs: Long = 0L,
+        fade: Boolean = true
+    ) {
         animator?.cancel()
         animator = null
         previewMode = false
         persistentMode = true
+        configureBlink(blinkOnMs, blinkOffMs, frameMs, fade)
         t = 0.5f
         when (motionStyle) {
             RingStyle.PULSE -> {
@@ -186,54 +223,35 @@ class RingView(context: Context) : View(context) {
             }
             else -> Unit
         }
-        blinkAnimator?.cancel()
-        blinkAnimator = null
+        invalidate()
+    }
+
+    private fun configureBlink(onMs: Long, offMs: Long, frameMs: Long = 0L, fade: Boolean = true) {
+        cancelBlinkTick()
+        val enabled = onMs > 0L && offMs > 0L
+        blinkOnMs = if (enabled) onMs.coerceAtLeast(250L) else 0L
+        blinkOffMs = if (enabled) offMs.coerceAtLeast(250L) else 0L
+        blinkFrameMs = if (enabled) frameMs.coerceAtLeast(0L) else 0L
+        blinkFade = fade
         blinkAlpha = 1f
-        // cycleMs is the ON time; the OFF time is the same length (see blinkOnOffAlpha).
-        blinkCycleMs = if (cycleMs > 0L) cycleMs.coerceAtLeast(500L) else 0L
         blinkStartMs = SystemClock.uptimeMillis()
-        invalidate()
     }
 
-    fun startPixelArtBlink(cycleMs: Long) {
-        pixelArtBlinkAnimator?.cancel()
-        pixelArtBlinkAnimator = null
-        pixelArtBlinkAlpha = 1f
-        if (cycleMs > 0L) {
-            val onMs = cycleMs.coerceAtLeast(250L)
-            pixelArtBlinkAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-                duration = onMs * 2L
-                repeatMode = ValueAnimator.RESTART
-                repeatCount = ValueAnimator.INFINITE
-                interpolator = LinearInterpolator()
-                addUpdateListener {
-                    pixelArtBlinkAlpha = blinkOnOffAlpha((it.animatedFraction * onMs * 2L).toLong(), onMs)
-                    invalidate()
-                }
-                start()
-            }
-        }
-        invalidate()
-    }
-
-    fun stopPixelArtBlink() {
-        pixelArtBlinkAnimator?.cancel()
-        pixelArtBlinkAnimator = null
-        pixelArtBlinkAlpha = 1f
-        invalidate()
+    private fun cancelBlinkTick() {
+        removeCallbacks(blinkTick)
+        blinkTickScheduled = false
     }
 
     fun stop() {
         animator?.cancel()
         animator = null
-        blinkAnimator?.cancel()
-        blinkAnimator = null
-        pixelArtBlinkAnimator?.cancel()
-        pixelArtBlinkAnimator = null
+        cancelBlinkTick()
         blinkAlpha = 1f
-        blinkCycleMs = 0L
+        blinkOnMs = 0L
+        blinkOffMs = 0L
         blinkStartMs = 0L
-        pixelArtBlinkAlpha = 1f
+        blinkFrameMs = 0L
+        blinkFade = true
         persistentMode = false
     }
 
@@ -262,13 +280,16 @@ class RingView(context: Context) : View(context) {
         return (0.16f + peak(0.16f, 0.075f, 0.84f) + peak(0.34f, 0.055f, 0.38f)).coerceIn(0.16f, 1f)
     }
 
-    /** 1 during the ON half, 0 during the OFF half (equal lengths), with a soft fade at each edge. */
-    private fun blinkOnOffAlpha(elapsedMs: Long, onMs: Long): Float {
-        val pos = (elapsedMs % (onMs * 2L)).toFloat()
+    /** 1 during the ON time, 0 during the OFF time, with a soft fade at each edge. */
+    private fun blinkOnOffAlpha(elapsedMs: Long, onMs: Long, offMs: Long): Float {
+        val cycle = onMs + offMs
+        if (cycle <= 0L) return 1f
+        val pos = (elapsedMs % cycle).toFloat()
         if (pos >= onMs) return 0f
+        if (!blinkFade) return 1f
         // Fade both edges so the ring dims down before going dark and comes back from a low glow
         // instead of snapping between fully on and fully off. Kept short so blinking still feels quick.
-        val fade = (onMs * 0.30f).coerceIn(200f, 450f).coerceAtMost(onMs / 2f)
+        val fade = (min(onMs, offMs) * 0.30f).coerceIn(150f, 450f).coerceAtMost(onMs / 2f)
         val up = (pos / fade).coerceIn(0f, 1f)
         val down = ((onMs - pos) / fade).coerceIn(0f, 1f)
         val k = min(up, down)
@@ -279,17 +300,57 @@ class RingView(context: Context) : View(context) {
         if (!(previewMode && animationPaused)) postInvalidateOnAnimation()
     }
 
+    /**
+     * Schedules the next blink redraw. Smooth draws on every frame; Balanced throttles to a fixed
+     * interval; Battery saver only redraws at the on/off boundary (two draws per blink cycle).
+     */
+    private fun scheduleNextBlinkFrame(elapsedMs: Long) {
+        if (previewMode && animationPaused) return
+        if (blinkTickScheduled) return
+        val cycle = blinkOnMs + blinkOffMs
+        when {
+            !blinkFade -> {
+                val pos = elapsedMs % cycle
+                val toBoundary = if (pos < blinkOnMs) blinkOnMs - pos else cycle - pos
+                blinkTickScheduled = true
+                postDelayed(blinkTick, toBoundary.coerceAtLeast(16L))
+            }
+            blinkFrameMs > 0L -> {
+                blinkTickScheduled = true
+                postDelayed(blinkTick, blinkFrameMs)
+            }
+            else -> postInvalidateOnAnimation()
+        }
+    }
+
+    private fun invalidateForBlink() {
+        if (pixelArtEnabled || visualStyle !in SIMPLE_RING_STYLES) {
+            invalidate()
+            return
+        }
+        val count = nestedColors.size.coerceIn(1, 4)
+        val outer = r + gapPx + thicknessPx / 2f + (count - 1) * (thicknessPx + gapPx * 0.85f)
+        val pad = thicknessPx * 6f + 12f
+        ringBounds.set(
+            (cx - outer - pad).toInt().coerceAtLeast(0),
+            (cy - outer - pad).toInt().coerceAtLeast(0),
+            (cx + outer + pad).toInt().coerceAtMost(width),
+            (cy + outer + pad).toInt().coerceAtMost(height)
+        )
+        if (ringBounds.isEmpty) invalidate() else invalidate(ringBounds)
+    }
+
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        if (persistentMode && blinkCycleMs > 0L) {
-            // On for blinkCycleMs, then fully off for the same time.
-            blinkAlpha = blinkOnOffAlpha(SystemClock.uptimeMillis() - blinkStartMs, blinkCycleMs)
-            postInvalidateOnAnimation()
+        if (blinkOnMs > 0L && blinkOffMs > 0L) {
+            val elapsed = SystemClock.uptimeMillis() - blinkStartMs
+            blinkAlpha = blinkOnOffAlpha(elapsed, blinkOnMs, blinkOffMs)
+            scheduleNextBlinkFrame(elapsed)
         }
         if (r <= 0f && !pixelArtEnabled) return
         val env = envelope(t) * blinkAlpha
         val pulse = heartbeat(t)
-        if (pixelArtEnabled) drawPixelArt(canvas, pixelArtBlinkAlpha)
+        if (pixelArtEnabled) drawPixelArt(canvas, blinkAlpha)
         if (!showRingEffect) return
         if (visualStyle == RingStyle.ELECTRIC) {
             drawElectric(canvas, env * if (motionStyle == RingStyle.PULSE) pulse else 1f)
@@ -367,9 +428,24 @@ class RingView(context: Context) : View(context) {
         canvas.restoreToCount(layer)
     }
 
+    private data class PixelArtCacheKey(
+        val rows: Int,
+        val columns: Int,
+        val widthPx: Int,
+        val heightPx: Int,
+        val leftPx: Int,
+        val topPx: Int,
+        val densityKey: Int
+    )
+
+    private var pixelArtBitmap: Bitmap? = null
+    private var pixelArtCacheKey: PixelArtCacheKey? = null
+    private var pixelArtPad = 0
+    private val pixelArtPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+
     private fun drawPixelArt(canvas: Canvas, alpha: Float) {
-        val rows = pixelArtRows.coerceIn(3, 60)
-        val columns = pixelArtColumns.coerceIn(3, 60)
+        val rows = pixelArtRows.coerceIn(3, 100)
+        val columns = pixelArtColumns.coerceIn(3, 100)
         if (pixelArtColors.isEmpty()) return
         val dm = resources.displayMetrics
         val sizeFactor = if (pixelArtCompact) 0.36f else 0.68f
@@ -381,60 +457,105 @@ class RingView(context: Context) : View(context) {
         val gridWidth = gridHeight * columns / rows
         val left = (width - gridWidth) / 2f
         val top = if (pixelArtCompact) (height - gridHeight) / 2f else preferredTop
-        val cellWidth = gridWidth / columns
-        val cellHeight = gridHeight / rows
-        val gap = max(1.4f * dm.density, min(cellWidth, cellHeight) * 0.075f)
-        val radius = min(cellWidth, cellHeight) * 0.16f
-        val cellPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        val bitmapWidth = ceil(gridWidth).toInt().coerceAtLeast(1)
+        val bitmapHeight = ceil(gridHeight).toInt().coerceAtLeast(1)
+        val key = PixelArtCacheKey(rows, columns, bitmapWidth, bitmapHeight,
+            left.toInt(), top.toInt(), (dm.density * 100f).toInt())
+        if (key != pixelArtCacheKey) {
+            // Rasterise the whole matrix once. Drawing thousands of per-cell glow shaders and
+            // blurred shadow layers on every animation frame made dense designs very slow.
+            pixelArtBitmap?.recycle()
+            pixelArtBitmap = renderPixelArt(rows, columns, bitmapWidth, bitmapHeight, dm.density)
+            pixelArtCacheKey = key
+        }
+        val bitmap = pixelArtBitmap ?: return
+        pixelArtPaint.alpha = (alpha.coerceIn(0f, 1f) * 255f).toInt()
+        canvas.drawBitmap(bitmap, left - pixelArtPad, top - pixelArtPad, pixelArtPaint)
+    }
+
+    /** One-time rasterisation of the LED matrix into a bitmap that can be blitted per frame. */
+    private fun renderPixelArt(rows: Int, columns: Int, gridWidth: Int, gridHeight: Int, density: Float): Bitmap? {
+        if (gridWidth <= 0 || gridHeight <= 0) return null
+        val cellWidth = gridWidth.toFloat() / columns
+        val cellHeight = gridHeight.toFloat() / rows
+        val gap = max(1.2f * density, min(cellWidth, cellHeight) * 0.055f)
+        val cellW = cellWidth - gap * 2f
+        val cellH = cellHeight - gap * 2f
+        val radius = min(cellW, cellH) * 0.18f
+        // The halo reaches well past the cell so the light of each pixel diffuses across its
+        // neighbours instead of hugging its own tile.
+        val haloRadius = max(cellWidth, cellHeight) * 1.55f
+        // Room for the halo that spills past the outer cells of the matrix.
+        val pad = ceil(haloRadius - min(cellW, cellH) * 0.5f - gap).toInt().coerceAtLeast(1) + 2
+        pixelArtPad = pad
+        val bitmap = Bitmap.createBitmap(gridWidth + pad * 2, gridHeight + pad * 2, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        canvas.translate(pad.toFloat(), pad.toFloat())
+        val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+        val halo = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            blendMode = BlendMode.PLUS
+        }
+        val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+        val bodyShaders = HashMap<Int, RadialGradient>(8)
+        val haloShaders = HashMap<Int, RadialGradient>(8)
+        val cell = RectF()
+        // Pass 1: additive halos first, so the light of every pixel spreads over the background and
+        // the neighbouring cells before anything opaque is painted.
+        for (row in 0 until rows) {
+            for (column in 0 until columns) {
+                val color = pixelArtColors.getOrElse(row * columns + column) { 0 }
+                if (color == 0) continue
+                halo.shader = haloShaders.getOrPut(color) {
+                    RadialGradient(0f, 0f, haloRadius, LedGlow.haloColors(color), LedGlow.haloStops,
+                        Shader.TileMode.CLAMP)
+                }
+                val save = canvas.save()
+                canvas.translate(column * cellWidth + cellWidth * 0.5f, row * cellHeight + cellHeight * 0.5f)
+                canvas.drawCircle(0f, 0f, haloRadius, halo)
+                canvas.restoreToCount(save)
+            }
+        }
+        // Pass 2: a dark seam in the gap between the LEDs, painted over the halo so the tiles keep
+        // a soft groove instead of dissolving into one bright sheet. The opaque bodies painted next
+        // cover the inner half of the stroke, so only the gap stays darkened.
+        for (row in 0 until rows) {
+            for (column in 0 until columns) {
+                val color = pixelArtColors.getOrElse(row * columns + column) { 0 }
+                if (color == 0) continue
+                val x = column * cellWidth
+                val y = row * cellHeight
+                cell.set(x + gap, y + gap, x + cellWidth - gap, y + cellHeight - gap)
+                stroke.strokeWidth = max(0.8f * density, gap * 0.55f)
+                stroke.color = ColorUtils.setAlphaComponent(Color.BLACK, 200)
+                canvas.drawRoundRect(cell, radius, radius, stroke)
+            }
+        }
+        // Pass 3: opaque LED bodies, so the colour the user picked stays vivid and nothing of the
+        // dark backdrop bleeds through it.
         for (row in 0 until rows) {
             for (column in 0 until columns) {
                 val index = row * columns + column
                 val color = pixelArtColors.getOrElse(index) { 0 }
-                val x = left + column * cellWidth
-                val y = top + row * cellHeight
-                val cell = RectF(x + gap, y + gap, x + cellWidth - gap, y + cellHeight - gap)
-                cellPaint.shader = null
-                cellPaint.style = Paint.Style.FILL
-                cellPaint.clearShadowLayer()
-                if (color != 0) {
-                    val glow = RectF(cell).apply { inset(-gap * 0.55f, -gap * 0.55f) }
-                    cellPaint.color = ColorUtils.setAlphaComponent(color, (alpha * 38f).toInt().coerceIn(0, 255))
-                    cellPaint.setShadowLayer(min(cellWidth, cellHeight) * 0.72f, 0f, 0f,
-                        ColorUtils.setAlphaComponent(color, (alpha * 125f).toInt().coerceIn(0, 255)))
-                    canvas.drawRoundRect(glow, radius * 1.25f, radius * 1.25f, cellPaint)
-                    cellPaint.clearShadowLayer()
-                    val centerX = cell.centerX()
-                    val centerY = cell.centerY()
-                    val core = ColorUtils.blendARGB(color, Color.WHITE, 0.36f)
-                    cellPaint.shader = RadialGradient(
-                        centerX, centerY, max(cell.width(), cell.height()) * 0.76f,
-                        intArrayOf(
-                            ColorUtils.setAlphaComponent(Color.WHITE, (alpha * 185f).toInt().coerceIn(0, 255)),
-                            ColorUtils.setAlphaComponent(core, (alpha * 205f).toInt().coerceIn(0, 255)),
-                            ColorUtils.setAlphaComponent(color, (alpha * 185f).toInt().coerceIn(0, 255)),
-                            ColorUtils.setAlphaComponent(color, (alpha * 125f).toInt().coerceIn(0, 255))
-                        ),
-                        floatArrayOf(0f, 0.25f, 0.62f, 1f),
-                        Shader.TileMode.CLAMP
-                    )
-                    canvas.drawRoundRect(cell, radius, radius, cellPaint)
-                    cellPaint.shader = null
+                if (color == 0) continue
+                val x = column * cellWidth
+                val y = row * cellHeight
+                cell.set(x + gap, y + gap, x + cellWidth - gap, y + cellHeight - gap)
+                val centerX = cell.left + cellW * 0.5f
+                val centerY = cell.top + cellH * 0.5f
+                fill.shader = bodyShaders.getOrPut(color) {
+                    RadialGradient(0f, 0f, max(cellW, cellH) * 0.86f,
+                        LedGlow.bodyColors(color), LedGlow.bodyStops, Shader.TileMode.CLAMP)
                 }
-                // A dark bezel and a thin upper highlight make each LED a separate physical pixel.
-                cellPaint.style = Paint.Style.STROKE
-                cellPaint.strokeWidth = max(0.7f * dm.density, gap * 0.42f)
-                cellPaint.color = ColorUtils.setAlphaComponent(Color.BLACK, (alpha * 230f).toInt().coerceIn(0, 255))
-                canvas.drawRoundRect(cell, radius, radius, cellPaint)
-                if (color != 0) {
-                    cellPaint.strokeWidth = max(0.45f * dm.density, gap * 0.22f)
-                    cellPaint.color = ColorUtils.setAlphaComponent(Color.WHITE, (alpha * 72f).toInt().coerceIn(0, 255))
-                    val inset = RectF(cell).apply { inset(gap * 0.8f, gap * 0.8f) }
-                    canvas.drawRoundRect(inset, radius * 0.7f, radius * 0.7f, cellPaint)
-                }
+                val save = canvas.save()
+                canvas.translate(centerX, centerY)
+                canvas.drawRoundRect(cell.left - centerX, cell.top - centerY,
+                    cell.right - centerX, cell.bottom - centerY, radius, radius, fill)
+                canvas.restoreToCount(save)
+                fill.shader = null
             }
         }
-        cellPaint.shader = null
-        cellPaint.clearShadowLayer()
+        return bitmap
     }
 
     private fun drawLayer(canvas: Canvas, radius: Float, color: Int, alpha: Float, ringIndex: Int) {
@@ -1315,3 +1436,4 @@ class RingView(context: Context) : View(context) {
         paint.style = Paint.Style.STROKE
     }
 }
+
