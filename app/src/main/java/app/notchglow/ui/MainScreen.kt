@@ -36,6 +36,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
@@ -3023,29 +3024,16 @@ private fun tabIconRes(tab: MainTab): Int = when (tab) {
     MainTab.SETTINGS -> R.drawable.ic_tab_settings
 }
 
-/** Bottom corner radius of the physical display, so tab buttons match the screen's curve. */
-@Composable
-private fun rememberScreenCornerRadius(): Dp {
-    val context = LocalContext.current
-    return remember(context) {
-        val px = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            runCatching {
-                val wm = context.getSystemService(android.view.WindowManager::class.java)
-                val insets = wm.currentWindowMetrics.windowInsets
-                // 3 = RoundedCorner.POSITION_BOTTOM_LEFT, 2 = POSITION_BOTTOM_RIGHT.
-                val r = insets.getRoundedCorner(3)?.radius ?: insets.getRoundedCorner(2)?.radius
-                r ?: 0
-            }.getOrDefault(0)
-        } else 0
-        if (px > 0) (px / context.resources.displayMetrics.density).dp else 24.dp
-    }
-}
+/** Backing colour of the bottom navigation area (also fills the space under the system nav bar). */
+private val BottomBarBackdrop = Color(0xFF0B0B0B)
+private val TabInactiveFill = Color(0xFF26272B)
+private val TabActiveFill = Color(0xFF22384A)
+private val TabInactiveContent = Color(0xFFA8ABB0)
+private val TabActiveContent = Color.White
 
 /**
- * Bottom navigation: one separate gray button per tab with a gap between them. Each button has
- * fully rounded top corners (matching the screen corner radius) and a flat bottom edge that sits
- * on the screen edge, so no bottom rounding is ever visible. The active tab keeps the same
- * button shape and turns its border, icon and label blue with a subtle blue fill.
+ * Bottom navigation: separate tab buttons with compact top corners and a flat bottom edge.
+ * A solid backdrop extends underneath Android's own navigation bar.
  */
 @Composable
 private fun NotchBottomBar(selectedTab: MainTab, onSelect: (MainTab) -> Unit) {
@@ -3055,62 +3043,63 @@ private fun NotchBottomBar(selectedTab: MainTab, onSelect: (MainTab) -> Unit) {
         MainTab.ABOUT_APP to "About app",
         MainTab.SETTINGS to "Settings"
     )
-    val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val corner = rememberScreenCornerRadius()
-    val buttonShape = RoundedCornerShape(topStart = corner, topEnd = corner, bottomStart = 0.dp, bottomEnd = 0.dp)
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .padding(start = 8.dp, end = 8.dp, top = 4.dp, bottom = navBarBottom)
-            .height(64.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        tabs.forEach { (tab, label) ->
-            val selected = selectedTab == tab
-            val interactionSource = remember { MutableInteractionSource() }
-            val pressed by interactionSource.collectIsPressedAsState()
-            val highlighted = selected || pressed
-            Box(
-                Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .clip(buttonShape)
-                    .background(if (highlighted) Color(0xFF22384A) else Color(0xFF2A2A2A))
-                    .border(
-                        width = 1.5.dp,
-                        color = if (highlighted) MaterialTheme.colorScheme.primary else Color(0xFF3A3A3A),
-                        shape = buttonShape
-                    )
-                    .clickable(
-                        interactionSource = interactionSource,
-                        indication = LocalIndication.current
-                    ) { onSelect(tab) },
-                contentAlignment = Alignment.Center
-            ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
+    val buttonShape = RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp, bottomStart = 0.dp, bottomEnd = 0.dp)
+    Column(Modifier.fillMaxWidth().background(BottomBarBackdrop)) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(start = 8.dp, end = 8.dp, top = 8.dp)
+                .height(64.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            tabs.forEach { (tab, label) ->
+                val selected = selectedTab == tab
+                val interactionSource = remember { MutableInteractionSource() }
+                val pressed by interactionSource.collectIsPressedAsState()
+                val highlighted = selected || pressed
+                val contentColor = if (highlighted) TabActiveContent else TabInactiveContent
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .clip(buttonShape)
+                        .background(if (highlighted) TabActiveFill else TabInactiveFill)
+                        .border(
+                            width = 1.dp,
+                            color = if (highlighted) MaterialTheme.colorScheme.primary else Color(0xFF3A3A3A),
+                            shape = buttonShape
+                        )
+                        .clickable(
+                            interactionSource = interactionSource,
+                            indication = LocalIndication.current
+                        ) { onSelect(tab) },
+                    contentAlignment = Alignment.Center
                 ) {
-                    Icon(
-                        painter = painterResource(tabIconRes(tab)),
-                        contentDescription = label,
-                        tint = if (highlighted) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(24.dp)
-                    )
-                    Text(
-                        label,
-                        fontSize = 10.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        textAlign = TextAlign.Center,
-                        color = if (highlighted) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Icon(
+                            painter = painterResource(tabIconRes(tab)),
+                            contentDescription = label,
+                            tint = contentColor,
+                            modifier = Modifier.size(24.dp)
+                        )
+                        Text(
+                            label,
+                            fontSize = 10.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center,
+                            color = contentColor
+                        )
+                    }
                 }
             }
         }
+        // Solid page under Android's own navigation bar (gesture pill or 3-button bar).
+        Spacer(Modifier.fillMaxWidth().windowInsetsBottomHeight(WindowInsets.navigationBars).background(BottomBarBackdrop))
     }
 }
 

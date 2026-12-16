@@ -476,18 +476,28 @@ class RingAccessibilityService : AccessibilityService() {
         }
     }
 
+    /**
+     * Window brightness for the overlay, as a WindowManager value.
+     * Settings preview: never overridden, so adjusting the ring brightness slider does not dim
+     * or brighten the whole screen while the user is editing. Real notifications use the Pixel
+     * Art brightness when Pixel Art is shown, otherwise the ring brightness.
+     */
+    private fun overlayBrightness(settings: RingSettings, preview: Boolean, pixelArt: Boolean): Float {
+        if (preview) return WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+        val percent = if (pixelArt) settings.pixelArtAlwaysOnBrightnessPercent
+        else settings.alwaysOnBrightnessPercent
+        return percent.coerceIn(0, 100) / 100f
+    }
+
+    /** True while the real (non-preview) overlay is showing Pixel Art. */
+    private var overlayShowsPixelArt = false
+
     /** Re-applies the brightness setting to an overlay that is already on screen. */
     private fun refreshOverlayBrightness() {
         val view = ringView ?: return
         val settings = RingSettings(this)
-        // The settings preview shows the ring only, so it follows the ring brightness.
-        val percent = if (!previewActive && view.pixelArtEnabled) {
-            settings.pixelArtAlwaysOnBrightnessPercent
-        } else {
-            settings.alwaysOnBrightnessPercent
-        }
         val params = view.layoutParams as? WindowManager.LayoutParams ?: return
-        params.screenBrightness = percent.coerceIn(0, 100) / 100f
+        params.screenBrightness = overlayBrightness(settings, previewActive, overlayShowsPixelArt)
         runCatching { wm.updateViewLayout(view, params) }
     }
 
@@ -615,6 +625,7 @@ class RingAccessibilityService : AccessibilityService() {
         val ringActive = settings.enabled && settings.pixelArtMode != PixelArtMode.ALONE
         applySpecAppearance(view, settings, spec, null, resources.displayMetrics, spec.sender,
             pixelArtActive, ringActive, pixelArtDesign)
+        overlayShowsPixelArt = pixelArtActive
         refreshOverlayBrightness()
         view.invalidate()
         return true
@@ -987,15 +998,10 @@ class RingAccessibilityService : AccessibilityService() {
                 gravity = Gravity.TOP or Gravity.START
                 layoutInDisplayCutoutMode =
                     WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
-                // Pixel Art has its own manual brightness; the ring brightness applies otherwise.
-                // The settings preview shows the ring, so it uses the ring brightness too.
-                val brightnessPercent = if (!preview && pixelArtActive) {
-                    settings.pixelArtAlwaysOnBrightnessPercent
-                } else {
-                    settings.alwaysOnBrightnessPercent
-                }
-                screenBrightness = brightnessPercent.coerceIn(0, 100) / 100f
+                // The settings preview never overrides the screen brightness.
+                screenBrightness = overlayBrightness(settings, preview, pixelArtActive)
             }
+            overlayShowsPixelArt = !preview && pixelArtActive
 
             try {
                 wm.addView(view, layoutParams)
@@ -1237,6 +1243,8 @@ class RingAccessibilityService : AccessibilityService() {
         val ringActive = settings.enabled && settings.pixelArtMode != PixelArtMode.ALONE && appSelected
         applySpecAppearance(view, settings, spec, null, resources.displayMetrics, spec.sender,
             pixelArtActive, ringActive, pixelArtDesign)
+        overlayShowsPixelArt = pixelArtActive
+        refreshOverlayBrightness()
         view.pixelArtCompact = settings.pixelArtCompact
         val blink = settings.blinkConfigFor(mode)
         val blinkOn = if (blink.enabled) blink.onMs else 0L
