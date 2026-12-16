@@ -508,7 +508,7 @@ fun MainScreen(settings: RingSettings) {
                         }
                     }
                     SettingGroup {
-                        Text("Screen brightness (all modes): $alwaysOnBrightnessPercent%")
+                        Text("Ring brightness: $alwaysOnBrightnessPercent%")
                         Slider(
                             alwaysOnBrightnessPercent.toFloat(),
                             {
@@ -874,7 +874,7 @@ fun MainScreen(settings: RingSettings) {
                     }
                     DisplayModeOption(
                         title = "2. Periodic",
-                        description = "Shows the ring for a set time, turns the screen off, then wakes it again at the chosen interval.",
+                        description = "Shows the ring for a set time, turns the screen off, then wakes it again after the chosen off time.",
                         active = displayMode == RingDisplayMode.PERIODIC,
                         onEnable = { displayMode = RingDisplayMode.PERIODIC; settings.ringDisplayMode = RingDisplayMode.PERIODIC }
                     ) {
@@ -2058,7 +2058,7 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
                     }
                 }
                 SettingGroup {
-                    Text("Pixel Art brightness (manual): $pixelArtBrightnessPercent%")
+                    Text("Pixel Art brightness: $pixelArtBrightnessPercent%")
                     Slider(
                         pixelArtBrightnessPercent.toFloat(),
                         {
