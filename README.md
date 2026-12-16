@@ -6,7 +6,7 @@ NotchGlow is a notification-light app for Android phones with a punch-hole or di
   <img src="docs/media/poster-1-features-animated.webp" alt="NotchGlow animated feature overview" width="760">
 </p>
 
-**Current release:** 1.1.1  
+**Current release:** 1.2.0  
 **Android requirement:** Android 10 (API 29) or newer  
 **Application ID:** `app.notchglow`
 
@@ -59,7 +59,9 @@ Support is entirely optional. Starring the repository, reporting bugs and sharin
 - Motion effects such as pulse and sweep, with appearance and motion settings that can be combined.
 - Fine control over ring size, thickness, spacing, position and other appearance settings.
 - Per-app appearance and ring configuration, including multi-color and nested-ring options where supported.
-- Pixel Art editor for creating and applying small illuminated pixel designs.
+- Pixel Art editor for creating and applying small illuminated pixel designs, with a 25-colour palette and pan/pinch-to-zoom canvas navigation.
+- Three notification display modes with different screen-on and battery-use trade-offs.
+- Refined LED glow rendering shared by the Pixel Art preview and notification ring.
 - AI-assisted Pixel Art: copy a ready-made prompt, describe an image in any compatible AI chat, then import the generated JSON file into the editor.
 - Preview and test actions to check the appearance before relying on live notifications.
 - Background recovery support to help restore notification monitoring after device restarts or app updates.
@@ -144,7 +146,7 @@ The GitHub Actions build workflow also creates debug and release-variant APKs fo
 
 ## Official release and signing
 
-Public releases are created from version tags such as `v1.1.1`. The release workflow verifies the persistent signing secrets, signs the APK with the project's dedicated release keystore, runs unit tests, builds the release APK, and attaches a versioned file such as **NotchGlow-v1.1.1.apk** to the GitHub Release.
+Public releases are created from version tags such as `v1.2.0`. The release workflow verifies the persistent signing secrets, signs the APK with the project's dedicated release keystore, runs unit tests, builds the release APK, and attaches a versioned file such as **NotchGlow-v1.2.0.apk** to the GitHub Release.
 
 Required repository Actions secrets:
 

@@ -895,6 +895,11 @@ fun MainScreen(settings: RingSettings) {
                 SectionCard("Notification display mode") {
                     Text("Choose one battery mode. Turning on a mode turns the other two off automatically, and only the enabled mode's settings are shown below it. The screen brightness option in the Notch Glow tab (Light appearance) applies to all modes.",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        "If the expected behavior does not appear, try closing and reopening NotchGlow. Sometimes, you can also exit the app normally (for example, return to the Home screen) and test again without reopening it. Do not use Android's Force stop option.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color(0xFFFF9800)
+                    )
                     Text("Battery use: mode 1 is the lowest, mode 2 uses a little more, and mode 3 uses the most.",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     DisplayModeOption(
