@@ -3,6 +3,7 @@ package app.notchglow.service
 import android.app.Notification
 import android.app.Person
 import android.app.KeyguardManager
+import android.app.NotificationManager
 import android.content.ComponentName
 import android.os.Bundle
 import android.telecom.TelecomManager
@@ -142,7 +143,12 @@ class RingNotificationListener : NotificationListenerService() {
         val appEnabled = settings.isAppEnabled(pkg)
         val ringWanted = settings.enabled && appEnabled
         val pixelWanted = settings.pixelArtMode != PixelArtMode.OFF && appEnabled
-        if (!ringWanted && !pixelWanted) return
+        if (!ringWanted && !pixelWanted) {
+            // Not handled by NotchGlow (app switched off, or rings disabled): never leave our black
+            // overlay covering the lock screen, so the normal notification can be seen.
+            if (isAlertingNotification(sbn)) RingAccessibilityService.onUnhandledNotification()
+            return
+        }
         val keyguard = getSystemService(KEYGUARD_SERVICE) as KeyguardManager
         if (!keyguard.isKeyguardLocked) return
         if (notification.flags and Notification.FLAG_ONGOING_EVENT != 0) return
@@ -231,6 +237,21 @@ class RingNotificationListener : NotificationListenerService() {
 
     private fun defaultDialerPackage(): String? =
         runCatching { (getSystemService(TELECOM_SERVICE) as TelecomManager).defaultDialerPackage }.getOrNull()
+
+    /**
+     * True for a notification the user is meant to notice. Ongoing/foreground-service and group
+     * summary entries and silent (low-importance) notifications are ignored, so music players or
+     * system status updates cannot cancel a ring that is showing for another app.
+     */
+    private fun isAlertingNotification(sbn: StatusBarNotification): Boolean {
+        val n = sbn.notification ?: return false
+        val ignored = Notification.FLAG_ONGOING_EVENT or Notification.FLAG_GROUP_SUMMARY or
+            Notification.FLAG_FOREGROUND_SERVICE
+        if (n.flags and ignored != 0) return false
+        val ranking = NotificationListenerService.Ranking()
+        val known = runCatching { currentRanking?.getRanking(sbn.key, ranking) == true }.getOrDefault(false)
+        return !known || ranking.importance >= NotificationManager.IMPORTANCE_DEFAULT
+    }
 
     private fun isDuplicate(sbn: StatusBarNotification, sender: String?): Boolean {
         // Notification apps often update one persistent notification key for

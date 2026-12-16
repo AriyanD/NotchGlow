@@ -8,6 +8,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.SharedPreferences
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.hardware.Sensor
@@ -147,6 +148,18 @@ class RingAccessibilityService : AccessibilityService() {
         override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
     }
 
+    // Settings changes (master switch, Pixel Art mode, per-app selection) must take effect on an
+    // overlay session that is already queued or showing. SharedPreferences keeps only a weak
+    // reference to its listeners, so this one is held in a field.
+    private val settingsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == null || key == "enabled" || key == "pixel_art_mode" ||
+            key == "all_apps_default_enabled" || key.startsWith("app_override_")
+        ) {
+            handler.post { revalidateSession() }
+        }
+    }
+    private var settingsListenerRegistered = false
+
     private val screenOffReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             when (intent?.action) {
@@ -209,6 +222,13 @@ class RingAccessibilityService : AccessibilityService() {
             registerReceiver(screenOffReceiver, filter)
         }
         screenOffReceiverRegistered = true
+        if (!settingsListenerRegistered) {
+            runCatching {
+                getSharedPreferences(SETTINGS_PREFS_NAME, MODE_PRIVATE)
+                    .registerOnSharedPreferenceChangeListener(settingsListener)
+                settingsListenerRegistered = true
+            }
+        }
         takePending()?.let {
             enqueueRequest(RingRequest(
                 color = it.color,
@@ -303,6 +323,13 @@ class RingAccessibilityService : AccessibilityService() {
             runCatching { unregisterReceiver(screenOffReceiver) }
             screenOffReceiverRegistered = false
         }
+        if (settingsListenerRegistered) {
+            runCatching {
+                getSharedPreferences(SETTINGS_PREFS_NAME, MODE_PRIVATE)
+                    .unregisterOnSharedPreferenceChangeListener(settingsListener)
+            }
+            settingsListenerRegistered = false
+        }
         stopProximity()
         cancelPeriodicSchedule()
         digestRunnables.values.forEach { handler.removeCallbacks(it) }
@@ -361,13 +388,68 @@ class RingAccessibilityService : AccessibilityService() {
                 listOf(mergeSpecs(allowed))
             else -> allowed.map { it.toSpec() }
         }
-        val visible = specs.filter { it.pkg == null || settings.isAppEnabled(it.pkg) }
+        val visible = specs.filter { effectsWanted(settings, it.pkg) }
         if (visible.isEmpty()) return
 
         // Screen state captured when the notification was posted; a stale capture is not trusted.
         val screenOffAtPost = allowed.first().screenOffStillValid()
         if (proximityGuard(visible)) return
         showOverlay(visible, screenOffAtPost = screenOffAtPost)
+    }
+
+    /**
+     * Single source of truth for "should NotchGlow touch the lock screen for this app?".
+     * Mirrors the gate in RingNotificationListener: the master ring switch or Pixel Art must be
+     * on, and the app must be selected (respecting the "enable for all apps" default mode).
+     */
+    private fun effectsWanted(settings: RingSettings, pkg: String?): Boolean {
+        if (!settings.enabled && settings.pixelArtMode == PixelArtMode.OFF) return false
+        return pkg == null || settings.isAppEnabled(pkg)
+    }
+
+    /**
+     * Called whenever a relevant setting changes. Anything queued or already on screen for an app
+     * that is no longer wanted is dropped, so a black overlay can never outlive the switch that
+     * turned it off and hide the normal lock-screen notification.
+     */
+    private fun revalidateSession() {
+        if (previewActive) return
+        val settings = RingSettings(this)
+
+        pendingRequests.removeAll { !effectsWanted(settings, it.sourcePackage) }
+        if (pendingRequests.isEmpty()) {
+            flushScheduled = false
+            handler.removeCallbacks(flushRunnable)
+        }
+        pending = pending?.takeIf { effectsWanted(settings, it.sourcePackage) }
+
+        val unwanted = suppressed.keys.filter { !effectsWanted(settings, it) }
+        unwanted.forEach { pkg ->
+            suppressed.remove(pkg)
+            digestRunnables.remove(pkg)?.let { handler.removeCallbacks(it) }
+        }
+
+        proximityDeferred = proximityDeferred.filter { effectsWanted(settings, it.pkg) }
+        if (proximityListening && proximityDeferred.isEmpty()) stopProximity()
+
+        periodicSpecs = periodicSpecs.filter { effectsWanted(settings, it.pkg) }
+        if (periodicActive && periodicSpecs.isEmpty()) cancelPeriodicSchedule()
+
+        if (ringView != null && currentSpecs.none { effectsWanted(settings, it.pkg) }) {
+            cancelPeriodicSchedule()
+            hideRing()
+        }
+    }
+
+    /**
+     * A notification from an app NotchGlow is NOT handling (app switched off, or rings disabled)
+     * arrived while our black overlay is covering the lock screen. Step aside so the phone's
+     * normal lock-screen notification is visible instead of being hidden behind black.
+     */
+    private fun yieldToNormalLockScreen() {
+        if (previewActive || ringView == null) return
+        cancelPeriodicSchedule()
+        hideRing()
     }
 
     private fun RingRequest.toSpec() = OverlaySpec(color, sourcePackage, notificationColors, senderName)
@@ -941,7 +1023,7 @@ class RingAccessibilityService : AccessibilityService() {
         val view = ringView ?: return
         val mode = activeMode ?: RingSettings(this).ringDisplayMode
         // Several apps combined into one wake: move to the next ring in the same screen-on window.
-        if (currentSpecIndex < currentSpecs.lastIndex) {
+        if (nextWantedSpecIndex(RingSettings(this)) >= 0) {
             advanceSpec(view, mode)
             return
         }
@@ -958,10 +1040,23 @@ class RingAccessibilityService : AccessibilityService() {
         finishEffectsAndSleep(view)
     }
 
+    /** Index of the next spec in the running sequence that is still wanted, or -1 if none is left. */
+    private fun nextWantedSpecIndex(settings: RingSettings): Int {
+        for (i in currentSpecIndex + 1..currentSpecs.lastIndex) {
+            if (effectsWanted(settings, currentSpecs[i].pkg)) return i
+        }
+        return -1
+    }
+
     /** Shows the next ring of a combined wake without turning the screen off in between. */
     private fun advanceSpec(view: RingView, mode: RingDisplayMode) {
         val settings = RingSettings(this)
-        currentSpecIndex++
+        val nextIndex = nextWantedSpecIndex(settings)
+        if (nextIndex < 0) {
+            finishEffectsAndSleep(view)
+            return
+        }
+        currentSpecIndex = nextIndex
         val spec = currentSpecs.getOrNull(currentSpecIndex) ?: return
         currentSourcePackage = spec.pkg
         currentSenderName = spec.sender
@@ -980,7 +1075,7 @@ class RingAccessibilityService : AccessibilityService() {
         val quality = settings.blinkRenderQuality
         val frameMs = if (quality == BlinkRenderQuality.BALANCED) BALANCED_FRAME_MS else 0L
         val fade = quality != BlinkRenderQuality.BATTERY_SAVER
-        if (mode == RingDisplayMode.ALWAYS_ON && currentSpecIndex == currentSpecs.lastIndex) {
+        if (mode == RingDisplayMode.ALWAYS_ON && nextWantedSpecIndex(settings) < 0) {
             view.startPersistentMotion(blinkOn, blinkOff, frameMs, fade)
         } else {
             view.start(sequenceSlotMs, blinkOn, blinkOff, frameMs, fade)
@@ -1159,6 +1254,8 @@ class RingAccessibilityService : AccessibilityService() {
     companion object {
         private const val TAG = "NotchGlow"
         private const val PENDING_TTL_MS = 15_000L
+        /** Must match the preferences file used by RingSettings. */
+        private const val SETTINGS_PREFS_NAME = "notchglow"
         private const val SCREEN_ON_IGNORE_MS = 6_000L
         private const val SCREEN_ON_IGNORE_SHORT_MS = 2_000L
         private const val REVEAL_AREA_FRACTION = 0.7f
@@ -1203,6 +1300,11 @@ class RingAccessibilityService : AccessibilityService() {
                 svc.cancelPeriodicSchedule()
                 svc.hideRing()
             } }
+        }
+
+        /** The listener saw an alerting notification from an app NotchGlow does not handle. */
+        fun onUnhandledNotification() {
+            instance?.let { svc -> svc.handler.post { svc.yieldToNormalLockScreen() } }
         }
 
         fun dispatch(request: RingRequest) {
