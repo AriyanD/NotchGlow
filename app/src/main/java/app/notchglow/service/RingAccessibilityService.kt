@@ -21,6 +21,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
+import android.provider.Settings
 import android.util.DisplayMetrics
 import android.util.Log
 import android.view.GestureDetector
@@ -237,6 +238,8 @@ class RingAccessibilityService : AccessibilityService() {
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
         instance = this
         runCatching { RingSettings(this).accessibilityWasGranted = true }
+        // A previous run may have been killed while it still held the borrowed brightness.
+        restoreSystemBrightness()
         val filter = IntentFilter().apply {
             addAction(Intent.ACTION_SCREEN_OFF)
             addAction(Intent.ACTION_SCREEN_ON)
@@ -350,6 +353,7 @@ class RingAccessibilityService : AccessibilityService() {
     }
 
     override fun onDestroy() {
+        restoreSystemBrightness()
         if (screenOffReceiverRegistered) {
             runCatching { unregisterReceiver(screenOffReceiver) }
             screenOffReceiverRegistered = false
@@ -492,13 +496,72 @@ class RingAccessibilityService : AccessibilityService() {
     /** True while the real (non-preview) overlay is showing Pixel Art. */
     private var overlayShowsPixelArt = false
 
-    /** Re-applies the brightness setting to an overlay that is already on screen. */
+    /**
+     * Re-applies the brightness setting to an overlay that is already on screen. Two layers are
+     * used because many ROMs ignore the per-window brightness of an accessibility overlay on the
+     * lock screen: the window value (works on stock Android) and the system brightness itself,
+     * which is borrowed for the duration of the session and always restored afterwards.
+     */
     private fun refreshOverlayBrightness() {
         val view = ringView ?: return
         val settings = RingSettings(this)
         val params = view.layoutParams as? WindowManager.LayoutParams ?: return
         params.screenBrightness = overlayBrightness(settings, previewActive, overlayShowsPixelArt)
         runCatching { wm.updateViewLayout(view, params) }
+        if (previewActive) {
+            restoreSystemBrightness()
+        } else {
+            val percent = if (overlayShowsPixelArt) settings.pixelArtAlwaysOnBrightnessPercent
+            else settings.alwaysOnBrightnessPercent
+            applySystemBrightness(percent)
+        }
+    }
+
+    private val brightnessPrefs get() = getSharedPreferences(SETTINGS_PREFS_NAME, MODE_PRIVATE)
+
+    /**
+     * Sets the phone's own brightness (manual mode) to [percent] while a real notification
+     * overlay is showing. The user's previous brightness and mode are stored in preferences the
+     * first time, so they can be restored even if the service is killed mid-session.
+     * Needs WRITE_SECURE_SETTINGS or the "Modify system settings" permission; without either the
+     * call fails quietly and only the window brightness is used.
+     */
+    private fun applySystemBrightness(percent: Int) {
+        runCatching {
+            val resolver = contentResolver
+            val prefs = brightnessPrefs
+            if (!prefs.contains(KEY_BRIGHTNESS_BACKUP)) {
+                val mode = Settings.System.getInt(resolver, Settings.System.SCREEN_BRIGHTNESS_MODE,
+                    Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL)
+                val value = Settings.System.getInt(resolver, Settings.System.SCREEN_BRIGHTNESS, 128)
+                prefs.edit()
+                    .putInt(KEY_BRIGHTNESS_BACKUP, value)
+                    .putInt(KEY_BRIGHTNESS_MODE_BACKUP, mode)
+                    .commit()
+            }
+            Settings.System.putInt(resolver, Settings.System.SCREEN_BRIGHTNESS_MODE,
+                Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL)
+            val target = (percent.coerceIn(0, 100) * 255 / 100).coerceIn(1, 255)
+            Settings.System.putInt(resolver, Settings.System.SCREEN_BRIGHTNESS, target)
+        }.onFailure {
+            Log.w(TAG, "System brightness not applied (grant WRITE_SECURE_SETTINGS or WRITE_SETTINGS): $it")
+            // Nothing was changed, so there is nothing to restore later.
+            brightnessPrefs.edit().remove(KEY_BRIGHTNESS_BACKUP).remove(KEY_BRIGHTNESS_MODE_BACKUP).apply()
+        }
+    }
+
+    /** Gives the phone back the brightness and mode it had before NotchGlow borrowed it. */
+    private fun restoreSystemBrightness() {
+        val prefs = brightnessPrefs
+        if (!prefs.contains(KEY_BRIGHTNESS_BACKUP)) return
+        val value = prefs.getInt(KEY_BRIGHTNESS_BACKUP, -1)
+        val mode = prefs.getInt(KEY_BRIGHTNESS_MODE_BACKUP, Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL)
+        runCatching {
+            val resolver = contentResolver
+            if (value >= 0) Settings.System.putInt(resolver, Settings.System.SCREEN_BRIGHTNESS, value)
+            Settings.System.putInt(resolver, Settings.System.SCREEN_BRIGHTNESS_MODE, mode)
+        }
+        prefs.edit().remove(KEY_BRIGHTNESS_BACKUP).remove(KEY_BRIGHTNESS_MODE_BACKUP).commit()
     }
 
     /**
@@ -1006,6 +1069,7 @@ class RingAccessibilityService : AccessibilityService() {
             try {
                 wm.addView(view, layoutParams)
                 ringView = view
+                if (!preview) refreshOverlayBrightness()
                 if (!preview && keyguardLocked && settings.doubleTapReveal) addRevealCatcher()
                 // Attach the black, show-when-locked overlay before waking the panel.
                 // This avoids a visible interval where the normal keyguard is exposed.
@@ -1402,6 +1466,7 @@ class RingAccessibilityService : AccessibilityService() {
         ringView = null
         removeRevealCatcher()
         releaseWake()
+        restoreSystemBrightness()
         if (clearBlackSession) {
             keepBlackScreenSessionCleanup()
         }
@@ -1442,6 +1507,8 @@ class RingAccessibilityService : AccessibilityService() {
         private const val PENDING_TTL_MS = 15_000L
         /** Must match the preferences file used by RingSettings. */
         private const val SETTINGS_PREFS_NAME = "notchglow"
+        private const val KEY_BRIGHTNESS_BACKUP = "sys_brightness_backup"
+        private const val KEY_BRIGHTNESS_MODE_BACKUP = "sys_brightness_mode_backup"
         private const val SCREEN_ON_IGNORE_MS = 6_000L
         private const val SCREEN_ON_IGNORE_SHORT_MS = 2_000L
         private const val REVEAL_AREA_FRACTION = 0.7f

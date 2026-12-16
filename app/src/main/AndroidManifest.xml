@@ -14,6 +14,10 @@
     <!-- Optional one-time ADB grant enables the user-controlled Accessibility auto-recovery setting. -->
     <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" tools:ignore="ProtectedPermissions" />
 
+    <!-- Lets the notification overlay set the phone brightness (restored afterwards). Either this
+         permission or WRITE_SECURE_SETTINGS above is enough. -->
+    <uses-permission android:name="android.permission.WRITE_SETTINGS" tools:ignore="ProtectedPermissions" />
+
     <!-- Lets us list launchable apps without QUERY_ALL_PACKAGES. -->
     <queries>
         <intent>
