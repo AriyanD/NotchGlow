@@ -14,8 +14,12 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -126,7 +130,9 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChanged
 import androidx.core.graphics.drawable.toBitmap
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import app.notchglow.R
@@ -215,6 +221,35 @@ private fun compareReleaseVersions(current: String, latest: String): Int? {
 }
 private enum class MainTab { NOTCH_GLOW, PIXEL_ART, ABOUT_APP, SETTINGS }
 private enum class CanvasTool { PAINT, PAN }
+
+private const val MinCanvasZoom = 1f
+private const val MaxCanvasZoom = 6f
+
+/**
+ * Drag and pinch handler for the drawing canvas. Unlike detectTransformGestures it reports whether
+ * the gesture actually moved or scaled the artwork, so a drag that has nothing left to pan (for
+ * example at 100% zoom) stays available to the surrounding page scroll.
+ */
+private suspend fun PointerInputScope.detectCanvasTransform(
+    onTransform: (centroid: Offset, pan: Offset, zoom: Float) -> Boolean
+) {
+    awaitEachGesture {
+        awaitFirstDown(requireUnconsumed = false)
+        while (true) {
+            val event = awaitPointerEvent()
+            if (event.changes.any { it.isConsumed }) break
+            val zoomChange = event.calculateZoom()
+            val panChange = event.calculatePan()
+            val centroid = event.calculateCentroid(useCurrent = false)
+            if (centroid != Offset.Unspecified && (zoomChange != 1f || panChange != Offset.Zero)) {
+                if (onTransform(centroid, panChange, zoomChange)) {
+                    event.changes.forEach { if (it.positionChanged()) it.consume() }
+                }
+            }
+            if (event.changes.none { it.pressed }) break
+        }
+    }
+}
 private val palette = listOf(
     "#FF1744", "#FF9100", "#FFEA00", "#00E676", "#00E5FF", "#2979FF",
     "#651FFF", "#D500F9", "#F50057", "#FFFFFF", "#25D366", "#0088CC",
@@ -1820,6 +1855,7 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
     var deleteDesign by remember { mutableStateOf<String?>(null) }
     var zoom by remember { mutableFloatStateOf(1f) }
     var panX by remember { mutableFloatStateOf(0f) }
+    var panY by remember { mutableFloatStateOf(0f) }
     var canvasTool by remember { mutableStateOf(CanvasTool.PAINT) }
     var compact by remember { mutableStateOf(settings.pixelArtCompact) }
     var pixelArtBrightnessPercent by remember { mutableIntStateOf(settings.pixelArtAlwaysOnBrightnessPercent) }
@@ -1884,6 +1920,7 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
         settings.setPixelArtGrid(nextRows, nextColumns, resized)
         undoStack = emptyList()
         panX = 0f
+        panY = 0f
     }
     fun saveDesign() {
         val name = designName.trim()
@@ -1927,6 +1964,7 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
         locked = false
         zoom = 1f
         panX = 0f
+        panY = 0f
         canvasTool = CanvasTool.PAINT
     }
     // Tap on a preset: show it read-only and make it the selected design. The preset itself is
@@ -1943,6 +1981,7 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
         editingId = null
         zoom = 1f
         panX = 0f
+        panY = 0f
         canvasTool = CanvasTool.PAINT
         if (edit) {
             presetViewId = null
@@ -1965,6 +2004,15 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
             canvasTool = CanvasTool.PAINT
         }
     }
+    /** Button zoom keeps the middle of the canvas in the middle while the scale changes. */
+    fun applyZoom(next: Float) {
+        val clamped = next.coerceIn(MinCanvasZoom, MaxCanvasZoom)
+        if (clamped == zoom) return
+        val ratio = clamped / zoom
+        zoom = clamped
+        panX *= ratio
+        panY *= ratio
+    }
     fun clearCanvas() {
         snapshot()
         cells = List(rows * columns) { 0 }
@@ -1982,6 +2030,7 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
         locked = false
         zoom = 1f
         panX = 0f
+        panY = 0f
         canvasTool = CanvasTool.PAINT
     }
     val importPixelArtLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -2007,6 +2056,7 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
                 locked = false
                 zoom = 1f
                 panX = 0f
+                panY = 0f
                 canvasTool = CanvasTool.PAINT
                 importScrollTick++
                 Toast.makeText(context, "Pixel Art imported. Tap Save to add it to the Saved gallery.", Toast.LENGTH_LONG).show()
@@ -2159,23 +2209,23 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
                     }
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(ChipGap)) {
                         ToolChip(painterResource(R.drawable.ic_edit), "Draw", selected = canvasTool == CanvasTool.PAINT,
-                            enabled = !locked, modifier = Modifier.weight(1f)) {
+                            enabled = !locked, compact = true, modifier = Modifier.weight(1f)) {
                             canvasTool = CanvasTool.PAINT
                         }
-                        ToolChip(painterResource(R.drawable.ic_pan), "Pan", selected = canvasTool == CanvasTool.PAN,
-                            modifier = Modifier.weight(1f)) {
+                        ToolChip(painterResource(R.drawable.ic_pan), "Pan & zoom", selected = canvasTool == CanvasTool.PAN,
+                            compact = true, modifier = Modifier.weight(1.5f)) {
                             canvasTool = CanvasTool.PAN
                         }
-                        ZoomChip(painterResource(R.drawable.ic_zoom_out), "Zoom out", enabled = zoom > 1f) {
-                            zoom = (zoom - 0.5f).coerceAtLeast(1f)
+                        ZoomChip(painterResource(R.drawable.ic_zoom_out), "Zoom out", enabled = zoom > MinCanvasZoom) {
+                            applyZoom(zoom - 0.5f)
                         }
-                        ZoomChip(painterResource(R.drawable.ic_zoom_in), "Zoom in", enabled = zoom < 6f) {
-                            zoom = (zoom + 0.5f).coerceAtMost(6f)
+                        ZoomChip(painterResource(R.drawable.ic_zoom_in), "Zoom in", enabled = zoom < MaxCanvasZoom) {
+                            applyZoom(zoom + 0.5f)
                         }
                     }
                     Text(
                         "Zoom: ${(zoom * 100).roundToInt()}%" +
-                            if (zoom > 1f) " · Pan mode drags left and right without painting." else "",
+                            if (canvasTool == CanvasTool.PAN) " · Drag to move the canvas, pinch with two fingers to zoom." else "",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -2184,21 +2234,50 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
                         val baseHeight = baseWidth * rows.toFloat() / columns.toFloat()
                         val canvasWidth = baseWidth * zoom
                         val canvasHeight = baseHeight * zoom
-                        val panLimitPx = with(densityScope) {
+                        // The viewport keeps the height of the unzoomed canvas, so zooming never
+                        // resizes the page: the enlarged canvas is panned inside this window.
+                        val viewportHeight = baseHeight
+                        val baseWidthPx = with(densityScope) { baseWidth.toPx() }
+                        val baseHeightPx = with(densityScope) { baseHeight.toPx() }
+                        val panLimitX = with(densityScope) {
                             (((canvasWidth - maxWidth) / 2f).coerceAtLeast(0.dp)).toPx()
                         }
+                        val panLimitY = with(densityScope) {
+                            (((canvasHeight - viewportHeight) / 2f).coerceAtLeast(0.dp)).toPx()
+                        }
                         LaunchedEffect(zoom, rows, columns, maxWidth) {
-                            panX = panX.coerceIn(-panLimitPx, panLimitPx)
+                            panX = panX.coerceIn(-panLimitX, panLimitX)
+                            panY = panY.coerceIn(-panLimitY, panLimitY)
                         }
                         Box(
-                            Modifier.fillMaxWidth().height(canvasHeight)
+                            Modifier.fillMaxWidth().height(viewportHeight)
                                 .bringIntoViewRequester(canvasRequester)
                                 .clipToBounds()
                                 .then(
-                                    if (canvasTool == CanvasTool.PAN) Modifier.pointerInput(zoom, panLimitPx) {
-                                        detectHorizontalDragGestures { change, dragAmount ->
-                                            panX = (panX + dragAmount).coerceIn(-panLimitPx, panLimitPx)
-                                            change.consume()
+                                    if (canvasTool == CanvasTool.PAN) Modifier.pointerInput(baseWidthPx, baseHeightPx) {
+                                        detectCanvasTransform { centroid, pan, gestureZoom ->
+                                            val viewWidth = size.width.toFloat()
+                                            val viewHeight = size.height.toFloat()
+                                            val oldZoom = zoom
+                                            val nextZoom = (oldZoom * gestureZoom).coerceIn(MinCanvasZoom, MaxCanvasZoom)
+                                            val oldWidth = baseWidthPx * oldZoom
+                                            val oldHeight = baseHeightPx * oldZoom
+                                            val nextWidth = baseWidthPx * nextZoom
+                                            val nextHeight = baseHeightPx * nextZoom
+                                            // The part of the artwork under the fingers stays under them.
+                                            val focusX = (centroid.x - (viewWidth / 2f - oldWidth / 2f + panX)) / oldWidth
+                                            val focusY = (centroid.y - (viewHeight / 2f - oldHeight / 2f + panY)) / oldHeight
+                                            val limitX = ((nextWidth - viewWidth) / 2f).coerceAtLeast(0f)
+                                            val limitY = ((nextHeight - viewHeight) / 2f).coerceAtLeast(0f)
+                                            val nextPanX = (centroid.x - viewWidth / 2f + nextWidth / 2f - focusX * nextWidth + pan.x)
+                                                .coerceIn(-limitX, limitX)
+                                            val nextPanY = (centroid.y - viewHeight / 2f + nextHeight / 2f - focusY * nextHeight + pan.y)
+                                                .coerceIn(-limitY, limitY)
+                                            val moved = nextPanX != panX || nextPanY != panY || nextZoom != zoom
+                                            panX = nextPanX
+                                            panY = nextPanY
+                                            zoom = nextZoom
+                                            moved
                                         }
                                     } else Modifier
                                 ),
@@ -2206,7 +2285,7 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
                         ) {
                             Box(
                                 Modifier.requiredWidth(canvasWidth).requiredHeight(canvasHeight)
-                                    .offset { IntOffset(panX.roundToInt(), 0) }
+                                    .offset { IntOffset(panX.roundToInt(), panY.roundToInt()) }
                                     .clip(RoundedCornerShape(10.dp))
                                     .background(Color(0xFF18191B))
                                     .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(10.dp))
@@ -3130,7 +3209,10 @@ private fun NotchBottomBar(selectedTab: MainTab, onSelect: (MainTab) -> Unit) {
     }
 }
 
-/** Tool chip with a vector icon, vertically centred and spaced away from its label. */
+/**
+ * Tool chip with a vector icon, vertically centred and spaced away from its label. [compact]
+ * trims the icon, gap and font so a longer label such as "Pan & zoom" still fits its row.
+ */
 @Composable
 private fun ToolChip(
     icon: Painter,
@@ -3138,6 +3220,7 @@ private fun ToolChip(
     selected: Boolean,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    compact: Boolean = false,
     onClick: () -> Unit
 ) {
     CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
@@ -3149,9 +3232,10 @@ private fun ToolChip(
             label = {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically) {
-                    Icon(icon, contentDescription = null, modifier = Modifier.size(21.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(label, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Icon(icon, contentDescription = null, modifier = Modifier.size(if (compact) 17.dp else 21.dp))
+                    Spacer(Modifier.width(if (compact) 3.dp else 8.dp))
+                    Text(label, fontSize = if (compact) 12.sp else 13.sp, maxLines = 1,
+                        overflow = TextOverflow.Ellipsis, softWrap = false)
                 }
             }
         )
@@ -3166,10 +3250,10 @@ private fun ZoomChip(icon: Painter, description: String, enabled: Boolean, onCli
             selected = false,
             onClick = onClick,
             enabled = enabled,
-            modifier = Modifier.width(48.dp).height(38.dp).alpha(if (enabled) 1f else 0.38f),
+            modifier = Modifier.width(40.dp).height(38.dp).alpha(if (enabled) 1f else 0.38f),
             label = {
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    Icon(icon, contentDescription = description, modifier = Modifier.size(22.dp))
+                    Icon(icon, contentDescription = description, modifier = Modifier.size(20.dp))
                 }
             }
         )

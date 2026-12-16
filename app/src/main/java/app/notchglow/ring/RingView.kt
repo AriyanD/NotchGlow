@@ -3,6 +3,7 @@ package app.notchglow.ring
 import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BlendMode
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Matrix
@@ -18,6 +19,7 @@ import android.view.View
 import android.view.WindowInsets
 import android.view.animation.LinearInterpolator
 import androidx.core.graphics.ColorUtils
+import app.notchglow.util.LedGlow
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -477,63 +479,77 @@ class RingView(context: Context) : View(context) {
         val cellWidth = gridWidth.toFloat() / columns
         val cellHeight = gridHeight.toFloat() / rows
         val gap = max(1.4f * density, min(cellWidth, cellHeight) * 0.075f)
-        val radius = min(cellWidth, cellHeight) * 0.16f
-        val pad = ceil(gap * 0.7f).toInt().coerceAtLeast(1)
+        val cellW = cellWidth - gap * 2f
+        val cellH = cellHeight - gap * 2f
+        val radius = min(cellW, cellH) * 0.2f
+        val haloRadius = max(cellW, cellH) * 0.75f
+        // Room for the halo that spills past the outer cells of the matrix.
+        val pad = ceil(haloRadius - min(cellW, cellH) * 0.5f - gap).toInt().coerceAtLeast(1) + 1
         pixelArtPad = pad
         val bitmap = Bitmap.createBitmap(gridWidth + pad * 2, gridHeight + pad * 2, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         canvas.translate(pad.toFloat(), pad.toFloat())
         val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+        val halo = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            blendMode = BlendMode.PLUS
+        }
         val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
-        val shaders = HashMap<Int, RadialGradient>(8)
+        val bodyShaders = HashMap<Int, RadialGradient>(8)
+        val haloShaders = HashMap<Int, RadialGradient>(8)
         val cell = RectF()
-        val glow = RectF()
-        val highlight = RectF()
+        // Pass 0: a dark bezel in the gap between the LEDs. It is drawn before the bodies, so only
+        // the outer half of the stroke stays visible and the pixel itself is not dimmed.
+        for (row in 0 until rows) {
+            for (column in 0 until columns) {
+                val color = pixelArtColors.getOrElse(row * columns + column) { 0 }
+                if (color == 0) continue
+                val x = column * cellWidth
+                val y = row * cellHeight
+                cell.set(x + gap, y + gap, x + cellWidth - gap, y + cellHeight - gap)
+                stroke.strokeWidth = max(0.7f * density, gap * 0.42f)
+                stroke.color = ColorUtils.setAlphaComponent(Color.BLACK, 220)
+                canvas.drawRoundRect(cell, radius, radius, stroke)
+            }
+        }
+        // Pass 1: additive halos. Light spills onto the background and the neighbouring cells
+        // instead of every LED sitting in its own translucent grey film.
+        for (row in 0 until rows) {
+            for (column in 0 until columns) {
+                val color = pixelArtColors.getOrElse(row * columns + column) { 0 }
+                if (color == 0) continue
+                halo.shader = haloShaders.getOrPut(color) {
+                    RadialGradient(0f, 0f, haloRadius, LedGlow.haloColors(color), LedGlow.haloStops,
+                        Shader.TileMode.CLAMP)
+                }
+                val save = canvas.save()
+                canvas.translate(column * cellWidth + cellWidth * 0.5f, row * cellHeight + cellHeight * 0.5f)
+                canvas.drawCircle(0f, 0f, haloRadius, halo)
+                canvas.restoreToCount(save)
+            }
+        }
+        // Pass 2: opaque LED bodies, so the colour the user picked stays vivid and nothing of the
+        // dark backdrop bleeds through it.
         for (row in 0 until rows) {
             for (column in 0 until columns) {
                 val index = row * columns + column
                 val color = pixelArtColors.getOrElse(index) { 0 }
+                if (color == 0) continue
                 val x = column * cellWidth
                 val y = row * cellHeight
                 cell.set(x + gap, y + gap, x + cellWidth - gap, y + cellHeight - gap)
-                if (color != 0) {
-                    glow.set(cell)
-                    glow.inset(-gap * 0.55f, -gap * 0.55f)
-                    fill.shader = null
-                    fill.color = ColorUtils.setAlphaComponent(color, 38)
-                    canvas.drawRoundRect(glow, radius * 1.25f, radius * 1.25f, fill)
-                    val centerX = cell.centerX()
-                    val centerY = cell.centerY()
-                    fill.shader = shaders.getOrPut(color) {
-                        val core = ColorUtils.blendARGB(color, Color.WHITE, 0.36f)
-                        RadialGradient(0f, 0f, max(cell.width(), cell.height()) * 0.76f,
-                            intArrayOf(
-                                ColorUtils.setAlphaComponent(Color.WHITE, 185),
-                                ColorUtils.setAlphaComponent(core, 205),
-                                ColorUtils.setAlphaComponent(color, 185),
-                                ColorUtils.setAlphaComponent(color, 125)
-                            ),
-                            floatArrayOf(0f, 0.25f, 0.62f, 1f),
-                            Shader.TileMode.CLAMP)
-                    }
-                    val save = canvas.save()
-                    canvas.translate(centerX, centerY)
-                    canvas.drawRoundRect(cell.left - centerX, cell.top - centerY,
-                        cell.right - centerX, cell.bottom - centerY, radius, radius, fill)
-                    canvas.restoreToCount(save)
-                    fill.shader = null
+                val centerX = cell.left + cellW * 0.44f
+                val centerY = cell.top + cellH * 0.42f
+                fill.shader = bodyShaders.getOrPut(color) {
+                    RadialGradient(0f, 0f, max(cellW, cellH) * 0.86f,
+                        LedGlow.bodyColors(color), LedGlow.bodyStops, Shader.TileMode.CLAMP)
                 }
-                // A dark bezel and a thin upper highlight make each LED a separate physical pixel.
-                stroke.strokeWidth = max(0.7f * density, gap * 0.42f)
-                stroke.color = ColorUtils.setAlphaComponent(Color.BLACK, 230)
-                canvas.drawRoundRect(cell, radius, radius, stroke)
-                if (color != 0) {
-                    stroke.strokeWidth = max(0.45f * density, gap * 0.22f)
-                    stroke.color = ColorUtils.setAlphaComponent(Color.WHITE, 72)
-                    highlight.set(cell)
-                    highlight.inset(gap * 0.8f, gap * 0.8f)
-                    canvas.drawRoundRect(highlight, radius * 0.7f, radius * 0.7f, stroke)
-                }
+                val save = canvas.save()
+                canvas.translate(centerX, centerY)
+                canvas.drawRoundRect(cell.left - centerX, cell.top - centerY,
+                    cell.right - centerX, cell.bottom - centerY, radius, radius, fill)
+                canvas.restoreToCount(save)
+                fill.shader = null
             }
         }
         return bitmap
