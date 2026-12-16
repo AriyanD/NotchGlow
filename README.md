@@ -66,6 +66,11 @@ Support is entirely optional. Starring the repository, reporting bugs and sharin
 - Preview and test actions to check the appearance before relying on live notifications.
 - Background recovery support to help restore notification monitoring after device restarts or app updates.
 
+<p align="center">
+  <img src="docs/media/poster-2-contacts-animated.webp" alt="NotchGlow per-contact notification color settings" width="620">
+</p>
+
+
 ## AI-assisted Pixel Art
 
 NotchGlow can turn a written idea into a design for its built-in Pixel Art matrix with the help of an AI chat assistant. You do not need to draw every pixel by hand:
@@ -82,7 +87,7 @@ The prompt requests a compact grid, a color palette and a short design name in t
 The exact appearance and availability of some effects depend on the phone's display cutout, Android version and device manufacturer's system modifications.
 
 <p align="center">
-  <img src="docs/media/poster-2-contacts-animated.webp" alt="NotchGlow per-contact notification color settings" width="620">
+  <img src="docs/media/poster-3-pixel-art-a.webp" alt="NotchGlow Pixel Art editor and AI-assisted pixel design" width="620">
 </p>
 
 ## How it works
