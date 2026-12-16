@@ -114,6 +114,11 @@ class RingNotificationListener : NotificationListenerService() {
         val settings = RingSettings(this)
         val pkg = sbn.packageName
         if (pkg == packageName) return
+        // "Enable app" is the master switch: when off, behave as if NotchGlow is not installed.
+        if (!settings.enabled) {
+            if (isAlertingNotification(sbn)) RingAccessibilityService.onUnhandledNotification()
+            return
+        }
         val notification = sbn.notification ?: return
         // An incoming call or alarm (WhatsApp, Telegram, Clock, Phone, ...) must always get the
         // real lock screen so it can be answered: remove any ring/black overlay already showing
@@ -142,7 +147,7 @@ class RingNotificationListener : NotificationListenerService() {
         // NotchGlow stays completely out of the way and lets the phone show its normal screen.
         val appEnabled = settings.isAppEnabled(pkg)
         val ringWanted = settings.enabled && appEnabled
-        val pixelWanted = settings.pixelArtMode != PixelArtMode.OFF && appEnabled
+        val pixelWanted = settings.enabled && settings.pixelArtMode != PixelArtMode.OFF && appEnabled
         if (!ringWanted && !pixelWanted) {
             // Not handled by NotchGlow (app switched off, or rings disabled): never leave our black
             // overlay covering the lock screen, so the normal notification can be seen.
