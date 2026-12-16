@@ -478,13 +478,15 @@ class RingView(context: Context) : View(context) {
         if (gridWidth <= 0 || gridHeight <= 0) return null
         val cellWidth = gridWidth.toFloat() / columns
         val cellHeight = gridHeight.toFloat() / rows
-        val gap = max(1.4f * density, min(cellWidth, cellHeight) * 0.075f)
+        val gap = max(1.2f * density, min(cellWidth, cellHeight) * 0.055f)
         val cellW = cellWidth - gap * 2f
         val cellH = cellHeight - gap * 2f
-        val radius = min(cellW, cellH) * 0.2f
-        val haloRadius = max(cellW, cellH) * 0.75f
+        val radius = min(cellW, cellH) * 0.18f
+        // The halo reaches well past the cell so the light of each pixel diffuses across its
+        // neighbours instead of hugging its own tile.
+        val haloRadius = max(cellWidth, cellHeight) * 1.55f
         // Room for the halo that spills past the outer cells of the matrix.
-        val pad = ceil(haloRadius - min(cellW, cellH) * 0.5f - gap).toInt().coerceAtLeast(1) + 1
+        val pad = ceil(haloRadius - min(cellW, cellH) * 0.5f - gap).toInt().coerceAtLeast(1) + 2
         pixelArtPad = pad
         val bitmap = Bitmap.createBitmap(gridWidth + pad * 2, gridHeight + pad * 2, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
@@ -498,22 +500,8 @@ class RingView(context: Context) : View(context) {
         val bodyShaders = HashMap<Int, RadialGradient>(8)
         val haloShaders = HashMap<Int, RadialGradient>(8)
         val cell = RectF()
-        // Pass 0: a dark bezel in the gap between the LEDs. It is drawn before the bodies, so only
-        // the outer half of the stroke stays visible and the pixel itself is not dimmed.
-        for (row in 0 until rows) {
-            for (column in 0 until columns) {
-                val color = pixelArtColors.getOrElse(row * columns + column) { 0 }
-                if (color == 0) continue
-                val x = column * cellWidth
-                val y = row * cellHeight
-                cell.set(x + gap, y + gap, x + cellWidth - gap, y + cellHeight - gap)
-                stroke.strokeWidth = max(0.7f * density, gap * 0.42f)
-                stroke.color = ColorUtils.setAlphaComponent(Color.BLACK, 220)
-                canvas.drawRoundRect(cell, radius, radius, stroke)
-            }
-        }
-        // Pass 1: additive halos. Light spills onto the background and the neighbouring cells
-        // instead of every LED sitting in its own translucent grey film.
+        // Pass 1: additive halos first, so the light of every pixel spreads over the background and
+        // the neighbouring cells before anything opaque is painted.
         for (row in 0 until rows) {
             for (column in 0 until columns) {
                 val color = pixelArtColors.getOrElse(row * columns + column) { 0 }
@@ -528,7 +516,22 @@ class RingView(context: Context) : View(context) {
                 canvas.restoreToCount(save)
             }
         }
-        // Pass 2: opaque LED bodies, so the colour the user picked stays vivid and nothing of the
+        // Pass 2: a dark seam in the gap between the LEDs, painted over the halo so the tiles keep
+        // a soft groove instead of dissolving into one bright sheet. The opaque bodies painted next
+        // cover the inner half of the stroke, so only the gap stays darkened.
+        for (row in 0 until rows) {
+            for (column in 0 until columns) {
+                val color = pixelArtColors.getOrElse(row * columns + column) { 0 }
+                if (color == 0) continue
+                val x = column * cellWidth
+                val y = row * cellHeight
+                cell.set(x + gap, y + gap, x + cellWidth - gap, y + cellHeight - gap)
+                stroke.strokeWidth = max(0.8f * density, gap * 0.55f)
+                stroke.color = ColorUtils.setAlphaComponent(Color.BLACK, 200)
+                canvas.drawRoundRect(cell, radius, radius, stroke)
+            }
+        }
+        // Pass 3: opaque LED bodies, so the colour the user picked stays vivid and nothing of the
         // dark backdrop bleeds through it.
         for (row in 0 until rows) {
             for (column in 0 until columns) {
@@ -538,8 +541,8 @@ class RingView(context: Context) : View(context) {
                 val x = column * cellWidth
                 val y = row * cellHeight
                 cell.set(x + gap, y + gap, x + cellWidth - gap, y + cellHeight - gap)
-                val centerX = cell.left + cellW * 0.44f
-                val centerY = cell.top + cellH * 0.42f
+                val centerX = cell.left + cellW * 0.5f
+                val centerY = cell.top + cellH * 0.5f
                 fill.shader = bodyShaders.getOrPut(color) {
                     RadialGradient(0f, 0f, max(cellW, cellH) * 0.86f,
                         LedGlow.bodyColors(color), LedGlow.bodyStops, Shader.TileMode.CLAMP)

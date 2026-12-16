@@ -256,6 +256,36 @@ private val palette = listOf(
     "#00BFA5", "#FF6D00", "#90A4AE", "#B2FF59"
 ).map { android.graphics.Color.parseColor(it) }
 
+/**
+ * Default swatches of the Pixel Art editor: 25 colours, which fill the palette as three rows of
+ * nine slots.
+ *
+ * Unlike [palette], which is a row of neon UI accents, this is built like a classic limited
+ * pixel-art palette (PICO-8 / Sweetie 16 / Endesga 32 style): every hue on the colour wheel gets a
+ * short ramp from shadow to highlight instead of a single saturated tone, shadows lean toward
+ * blue/violet and highlights toward yellow (hue shifting), and a few desaturated neutrals cover
+ * outlines, stone and metal. The spectrum stays evenly covered - warm and cool families each get
+ * two or three shades - so no single hue dominates the grid.
+ */
+private val pixelArtPalette = listOf(
+    // Neutrals: outline ink, slate shadow, light grey, white highlight.
+    "#1A1C2C", "#4B5268", "#A9B2C7", "#FFFFFF",
+    // Red ramp: deep red, red, coral highlight; brown shadow, orange base.
+    "#7E2233", "#E23B4E", "#FF8C8C", "#6B3A24", "#EE7A2B",
+    // Warm lights: amber highlight, yellow, pale yellow highlight.
+    "#FFBE6B", "#F4CE3C", "#FFF1A8",
+    // Green ramp: deep green, green, lime highlight.
+    "#1F5C46", "#3FAE5C", "#9FE06E",
+    // Teal ramp and deep blue shadow: deep teal, teal, deep blue.
+    "#17626E", "#2EC4C0", "#243270",
+    // Blue ramp: blue, sky highlight.
+    "#3C6FE2", "#7CD4FF",
+    // Violet ramp: deep violet, violet, lavender highlight.
+    "#47297E", "#8B5CE2", "#C8A4FF",
+    // Magenta ramp: deep magenta, pink.
+    "#7B2461", "#E85AA6"
+).map { android.graphics.Color.parseColor(it) }
+
 private fun loadApps(ctx: Context): List<AppInfo> {
     val pm = ctx.packageManager
     val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
@@ -2201,7 +2231,7 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
                     ColorPalette(selectedColor, onPick = { selectedColor = it; settings.pixelArtSelectedColor = it }, onEraser = {
                         selectedColor = 0
                         settings.pixelArtSelectedColor = 0
-                    })
+                    }, colors = pixelArtPalette)
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(ChipGap)) {
                         Text(if (selectedColor == 0) "Eraser" else "#%06X".format(0xFFFFFF and selectedColor),
                             style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f))
@@ -3397,47 +3427,45 @@ private fun ColorPalette(
     enabled: Boolean = true,
     onPick: (Int) -> Unit,
     onDefault: (() -> Unit)? = null,
-    onEraser: (() -> Unit)? = null
+    onEraser: (() -> Unit)? = null,
+    colors: List<Int> = palette
 ) {
     var showPicker by remember { mutableStateOf(false) }
     // Themes with a fixed palette dim the whole palette and swallow taps.
     Box(Modifier.alpha(if (enabled) 1f else 0.28f)) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val dotSize = minOf(30.dp, (maxWidth - 48.dp) / 9f)
+        // Nine swatches per row; the "+", eraser and default buttons sit at the end of the last row.
+        val rows = colors.chunked(9)
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                palette.take(9).forEach { color ->
-                    Box(Modifier.size(dotSize).clip(CircleShape).background(Color(color))
-                        .border(if (color == selected) 2.dp else 0.dp,
-                            if (color == selected) MaterialTheme.colorScheme.primary else Color.Transparent, CircleShape)
-                        .clickable { onPick(color) })
-                }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                palette.drop(9).forEach { color ->
-                    Box(Modifier.size(dotSize).clip(CircleShape).background(Color(color))
-                        .border(if (color == selected) 2.dp else 0.dp,
-                            if (color == selected) MaterialTheme.colorScheme.primary else Color.Transparent, CircleShape)
-                        .clickable { onPick(color) })
-                }
-                Box(Modifier.size(dotSize).clip(CircleShape).background(MaterialTheme.colorScheme.secondaryContainer)
-                    .clickable { showPicker = true }, contentAlignment = Alignment.Center) {
-                    Text("+", style = MaterialTheme.typography.titleLarge)
-                }
-                if (onEraser != null) {
-                    Box(Modifier.size(dotSize).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant)
-                        .border(if (selected == 0) 2.dp else 0.dp,
-                            if (selected == 0) MaterialTheme.colorScheme.primary else Color.Transparent, CircleShape)
-                        .clickable { onEraser() }, contentAlignment = Alignment.Center) {
-                        EraserGlyph(Modifier.size(dotSize * 0.62f))
+            rows.forEachIndexed { rowIndex, rowColors ->
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    rowColors.forEach { color ->
+                        Box(Modifier.size(dotSize).clip(CircleShape).background(Color(color))
+                            .border(if (color == selected) 2.dp else 0.dp,
+                                if (color == selected) MaterialTheme.colorScheme.primary else Color.Transparent, CircleShape)
+                            .clickable { onPick(color) })
                     }
-                }
-                if (onDefault != null) {
-                    Box(Modifier.size(dotSize).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant)
-                        .border(if (selected == 0) 2.dp else 0.dp,
-                            if (selected == 0) MaterialTheme.colorScheme.primary else Color.Transparent, CircleShape)
-                        .clickable { onDefault() }, contentAlignment = Alignment.Center) {
-                        Text("D", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                    if (rowIndex != rows.lastIndex) return@Row
+                    Box(Modifier.size(dotSize).clip(CircleShape).background(MaterialTheme.colorScheme.secondaryContainer)
+                        .clickable { showPicker = true }, contentAlignment = Alignment.Center) {
+                        Text("+", style = MaterialTheme.typography.titleLarge)
+                    }
+                    if (onEraser != null) {
+                        Box(Modifier.size(dotSize).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant)
+                            .border(if (selected == 0) 2.dp else 0.dp,
+                                if (selected == 0) MaterialTheme.colorScheme.primary else Color.Transparent, CircleShape)
+                            .clickable { onEraser() }, contentAlignment = Alignment.Center) {
+                            EraserGlyph(Modifier.size(dotSize * 0.62f))
+                        }
+                    }
+                    if (onDefault != null) {
+                        Box(Modifier.size(dotSize).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant)
+                            .border(if (selected == 0) 2.dp else 0.dp,
+                                if (selected == 0) MaterialTheme.colorScheme.primary else Color.Transparent, CircleShape)
+                            .clickable { onDefault() }, contentAlignment = Alignment.Center) {
+                            Text("D", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                        }
                     }
                 }
             }

@@ -20,9 +20,9 @@ import app.notchglow.util.LedGlow
  * sluggish. Here the grid is painted once into a bitmap and, while painting with a finger, only the
  * cells that actually changed are repainted.
  *
- * A lit cell is painted in three passes so that it reads as a lamp instead of a grey square:
- * the dark empty cells first, then an additive halo (light spilling onto the background and the
- * neighbours), then the opaque LED body with its white-hot core.
+ * A lit cell is painted in three passes so that it reads as a diffused light instead of a grey
+ * square: the dark empty cells first, then a wide additive halo (light spilling onto the
+ * background and the neighbours), then the opaque LED body with a softly lit diffuser.
  */
 internal class PixelArtCanvasCache {
     private var bitmap: Bitmap? = null
@@ -83,12 +83,12 @@ internal class PixelArtCanvasCache {
             this.colors = colors
             return image
         }
-        // A lit cell spills light onto its neighbours, so one ring around the changed cells has to
-        // be repainted as well; otherwise an erased pixel would keep its halo.
-        val fromRow = (minRow - 1).coerceAtLeast(0)
-        val toRow = (maxRow + 1).coerceAtMost(rows - 1)
-        val fromColumn = (minColumn - 1).coerceAtLeast(0)
-        val toColumn = (maxColumn + 1).coerceAtMost(columns - 1)
+        // A lit cell spills light well past its own tile, so three rings around the changed cells
+        // have to be repainted as well; otherwise an erased pixel would keep its halo.
+        val fromRow = (minRow - 3).coerceAtLeast(0)
+        val toRow = (maxRow + 3).coerceAtMost(rows - 1)
+        val fromColumn = (minColumn - 3).coerceAtLeast(0)
+        val toColumn = (maxColumn + 3).coerceAtMost(columns - 1)
         if ((toRow - fromRow + 1) * (toColumn - fromColumn + 1) > 400) {
             fullDraw(colors)
             return image
@@ -98,7 +98,7 @@ internal class PixelArtCanvasCache {
         val cellHeight = heightPx.toFloat() / rows
         val gap = gapFor(cellWidth, cellHeight)
         val radius = radiusFor(cellWidth)
-        // The halo never reaches further than one cell, so wiping the expanded block is enough.
+        // The halo reaches about one cell past the tile, so wiping the expanded block is enough.
         wipeRect.set(fromColumn * cellWidth, fromRow * cellHeight,
             (toColumn + 1) * cellWidth, (toRow + 1) * cellHeight)
         fillPaint.shader = null
@@ -112,8 +112,14 @@ internal class PixelArtCanvasCache {
                     cellWidth, cellHeight, gap, radius)
             }
         }
-        for (row in fromRow..toRow) {
-            for (column in fromColumn..toColumn) {
+        // Unchanged cells just outside the wiped block still spill halo into it, so their halos
+        // are redrawn as well (clipped to the block) to avoid a dim band at the block's edge.
+        val haloFromRow = (fromRow - 2).coerceAtLeast(0)
+        val haloToRow = (toRow + 2).coerceAtMost(rows - 1)
+        val haloFromColumn = (fromColumn - 2).coerceAtLeast(0)
+        val haloToColumn = (toColumn + 2).coerceAtMost(columns - 1)
+        for (row in haloFromRow..haloToRow) {
+            for (column in haloFromColumn..haloToColumn) {
                 drawHalo(canvas, column, row, colors.getOrElse(row * columns + column) { 0 },
                     cellWidth, cellHeight, gap)
             }
@@ -130,9 +136,9 @@ internal class PixelArtCanvasCache {
     }
 
     private fun gapFor(cellWidth: Float, cellHeight: Float): Float =
-        minOf(3f * density, minOf(cellWidth, cellHeight) * 0.12f)
+        minOf(3f * density, minOf(cellWidth, cellHeight) * 0.10f)
 
-    private fun radiusFor(cellWidth: Float): Float = minOf(4f * density, cellWidth * 0.2f)
+    private fun radiusFor(cellWidth: Float): Float = minOf(4f * density, cellWidth * 0.18f)
 
     private fun recreate(widthPx: Int, heightPx: Int, rows: Int, columns: Int, colors: List<Int>, density: Float) {
         val old = bitmap
@@ -201,7 +207,8 @@ internal class PixelArtCanvasCache {
         if (color == 0) return
         val w = cellWidth - gap * 2f
         val h = cellHeight - gap * 2f
-        val radius = maxOf(w, h) * 0.75f
+        // Same wide, soft falloff as the lock-screen matrix so the editor previews the real look.
+        val radius = maxOf(cellWidth, cellHeight) * 1.55f
         haloPaint.shader = haloShaders.getOrPut(color) {
             RadialGradient(0f, 0f, radius, LedGlow.haloColors(color), LedGlow.haloStops, Shader.TileMode.CLAMP)
         }
@@ -213,7 +220,7 @@ internal class PixelArtCanvasCache {
         canvas.restoreToCount(save)
     }
 
-    /** Opaque LED body: the chosen colour with a white-hot core and a darker lens rim. */
+    /** Opaque LED body: a softly lit diffuser, almost pure hue, with a slightly deeper rim. */
     private fun drawBody(canvas: Canvas, column: Int, row: Int, color: Int,
                          cellWidth: Float, cellHeight: Float, gap: Float, radius: Float) {
         if (color == 0) return
@@ -226,8 +233,8 @@ internal class PixelArtCanvasCache {
             RadialGradient(0f, 0f, maxOf(w, h) * 0.86f,
                 LedGlow.bodyColors(color), LedGlow.bodyStops, Shader.TileMode.CLAMP)
         }
-        val centerX = left + w * 0.44f
-        val centerY = top + h * 0.42f
+        val centerX = left + w * 0.5f
+        val centerY = top + h * 0.5f
         val save = canvas.save()
         canvas.translate(centerX, centerY)
         canvas.drawRoundRect(left - centerX, top - centerY, left + w - centerX, top + h - centerY,
