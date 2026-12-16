@@ -3,7 +3,7 @@
 NotchGlow is a notification-light app for Android phones with a punch-hole or display notch. It draws a configurable glowing ring around the front-camera cutout when a notification arrives while the display is off. It is designed with Xiaomi, HyperOS and MIUI devices in mind, but may work on other Android devices whose cutout and lock-screen behavior are compatible.
 
 <p align="center">
-  <img src="docs/media/poster-1-features-animated.webp" alt="NotchGlow animated feature overview" width="760">
+  <img src="docs/media/poster-1-features-animated.webp" alt="NotchGlow animated feature overview" width="100%">
 </p>
 
 **Current release:** 1.2.0  
@@ -67,7 +67,7 @@ Support is entirely optional. Starring the repository, reporting bugs and sharin
 - Background recovery support to help restore notification monitoring after device restarts or app updates.
 
 <p align="center">
-  <img src="docs/media/poster-2-contacts-animated.webp" alt="NotchGlow per-contact notification color settings" width="620">
+  <img src="docs/media/poster-2-contacts-animated.webp" alt="NotchGlow per-contact notification color settings" width="100%">
 </p>
 
 
@@ -87,7 +87,7 @@ The prompt requests a compact grid, a color palette and a short design name in t
 The exact appearance and availability of some effects depend on the phone's display cutout, Android version and device manufacturer's system modifications.
 
 <p align="center">
-  <img src="docs/media/poster-3-pixel-art-a.webp" alt="NotchGlow Pixel Art editor and AI-assisted pixel design" width="620">
+  <img src="docs/media/poster-3-pixel-art-a.webp" alt="NotchGlow Pixel Art editor and AI-assisted pixel design" width="100%">
 </p>
 
 ## How it works
