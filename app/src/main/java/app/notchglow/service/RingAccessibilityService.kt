@@ -95,6 +95,8 @@ class RingAccessibilityService : AccessibilityService() {
     /** 0 = unlimited (until the user turns the screen on). */
     private var periodicTotal = 0
     private var periodicShown = 0
+    /** Monotonic start time of the current visible Periodic pulse. */
+    private var periodicPulseStartedAt = 0L
     /** Specs of the notification session Periodic repeats; survives the screen going off between pulses. */
     private var periodicSpecs: List<OverlaySpec> = emptyList()
 
@@ -489,6 +491,11 @@ class RingAccessibilityService : AccessibilityService() {
      * while a ring is on screen: any visible ring/black overlay is removed, the display is woken
      * fully, and the interrupted session is remembered so it continues after the screen goes dark.
      */
+    private fun yieldToNormalLockScreen() {
+        // Called on the service handler: remove our overlay and let Android show the alert.
+        wakeForUnhandledNotification()
+    }
+
     private fun wakeForUnhandledNotification() {
         if (previewActive) return
         val now = SystemClock.elapsedRealtime()
@@ -845,6 +852,7 @@ class RingAccessibilityService : AccessibilityService() {
         screenOffAtPost: Boolean = true,
         continuePeriodic: Boolean = false,
         contactDraft: ContactPreviewDraft? = null,
+        windowOverrideMs: Long? = null,
     ) {
         if (specs.isEmpty()) return
         postGuarded {
@@ -1018,6 +1026,8 @@ class RingAccessibilityService : AccessibilityService() {
                             return@postGuarded
                         }
                         periodicShown++
+
+                        periodicPulseStartedAt = SystemClock.elapsedRealtime()
                     }
                     val count = specs.size.coerceAtLeast(1)
                     val windowMs = when (mode) {
@@ -1252,10 +1262,15 @@ class RingAccessibilityService : AccessibilityService() {
     /** Starts the quiet period for the apps that were just shown (Limited time only). */
     private fun recordCooldown() {
         if (previewActive || activeMode != RingDisplayMode.LIMITED) return
+        recordCooldownFor(currentSpecs)
+    }
+
+    /** Starts the Limited-mode quiet period for a specific interrupted or completed session. */
+    private fun recordCooldownFor(specs: List<OverlaySpec>) {
         val cooldown = RingSettings(this).notificationCooldownSec
         if (cooldown <= 0) return
         val until = SystemClock.elapsedRealtime() + cooldown * 1000L
-        currentSpecs.forEach { spec -> spec.pkg?.let { cooldownUntil[it] = until } }
+        specs.forEach { spec -> spec.pkg?.let { cooldownUntil[it] = until } }
     }
 
     /**
