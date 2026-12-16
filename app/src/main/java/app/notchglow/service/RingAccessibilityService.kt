@@ -750,8 +750,15 @@ class RingAccessibilityService : AccessibilityService() {
                 gravity = Gravity.TOP or Gravity.START
                 layoutInDisplayCutoutMode =
                     WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
-                // The brightness control is general and applies to every display mode.
-                if (!preview) screenBrightness = settings.alwaysOnBrightnessPercent.coerceIn(0, 100) / 100f
+                // Pixel Art has its own manual brightness; the ring brightness applies otherwise.
+                if (!preview) {
+                    val brightnessPercent = if (pixelArtActive) {
+                        settings.pixelArtAlwaysOnBrightnessPercent
+                    } else {
+                        settings.alwaysOnBrightnessPercent
+                    }
+                    screenBrightness = brightnessPercent.coerceIn(0, 100) / 100f
+                }
             }
 
             try {

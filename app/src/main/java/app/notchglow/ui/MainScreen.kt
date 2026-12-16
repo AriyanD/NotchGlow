@@ -30,6 +30,9 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
@@ -61,13 +64,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -206,7 +208,7 @@ private fun compareReleaseVersions(current: String, latest: String): Int? {
     }
     return 0
 }
-private enum class MainTab { NOTCH_GLOW, PIXEL_ART, ABOUT_APP }
+private enum class MainTab { NOTCH_GLOW, PIXEL_ART, ABOUT_APP, SETTINGS }
 private enum class CanvasTool { PAINT, PAN }
 private val palette = listOf(
     "#FF1744", "#FF9100", "#FFEA00", "#00E676", "#00E5FF", "#2979FF",
@@ -446,17 +448,7 @@ fun MainScreen(settings: RingSettings) {
     Box(Modifier.fillMaxSize()) {
     Scaffold(
         bottomBar = {
-            NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
-                NavigationBarItem(selected = selectedTab == MainTab.NOTCH_GLOW,
-                    onClick = { selectedTab = MainTab.NOTCH_GLOW },
-                    icon = { TabGlyph("◉", 31.sp, selectedTab == MainTab.NOTCH_GLOW) }, label = { Text("Notch Glow") })
-                NavigationBarItem(selected = selectedTab == MainTab.PIXEL_ART,
-                    onClick = { selectedTab = MainTab.PIXEL_ART },
-                    icon = { TabGlyph("▦", 27.sp, selectedTab == MainTab.PIXEL_ART) }, label = { Text("Pixel Art") })
-                NavigationBarItem(selected = selectedTab == MainTab.ABOUT_APP,
-                    onClick = { selectedTab = MainTab.ABOUT_APP },
-                    icon = { TabGlyph("ⓘ", 27.sp, selectedTab == MainTab.ABOUT_APP) }, label = { Text("About app") })
-            }
+            NotchBottomBar(selectedTab) { selectedTab = it }
         }
     ) { padding ->
         when (selectedTab) {
@@ -483,106 +475,6 @@ fun MainScreen(settings: RingSettings) {
             }
 
             item {
-                Card(
-                    modifier = Modifier.fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(CardGray),
-                    colors = CardDefaults.cardColors(containerColor = Color.Transparent)
-                ) {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Row(Modifier.fillMaxWidth().clickable {
-                            permissionsExpanded = !permissionsExpanded
-                            settings.permissionsExpanded = permissionsExpanded
-                        }, verticalAlignment = Alignment.CenterVertically) {
-                            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                                Text("Necessary permissions", style = MaterialTheme.typography.titleLarge)
-                                if (!notifOk || !a11yOk) {
-                                    Text("⚠", modifier = Modifier.padding(start = 8.dp),
-                                        color = Color.Red, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                                }
-                            }
-                            Text(if (permissionsExpanded) "▼" else "▶", color = MaterialTheme.colorScheme.primary, fontSize = 24.sp)
-                        }
-                        if (permissionsExpanded) {
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.75f))
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Text(
-                                        "Complete the setup steps in order: allow restricted settings first on Android 13+ when installed from an APK, then grant Notification access and Accessibility. Xiaomi options help keep the service running in the background.",
-                                        style = MaterialTheme.typography.bodySmall
-                                    )
-                                    Text(
-                                        "If NotchGlow stops working correctly, use Force stop from its App info screen, reopen the app, and enable the Accessibility service again below.",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                Spacer(Modifier.width(8.dp))
-                                InfoButton { showServiceHelp = true }
-                            }
-                            if (showServiceHelp) {
-                                AlertDialog(
-                                    onDismissRequest = { showServiceHelp = false },
-                                    title = { Text("Service keeps turning off?") },
-                                    text = {
-                                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            Text("NotchGlow uses an ongoing foreground notification while notification rings are enabled, so dismissing its app screen from Recents does not normally stop background monitoring. Also allow unrestricted battery use and Auto-start where your phone provides it. On Xiaomi / HyperOS, lock NotchGlow in Recents. On Samsung, add it to Never sleeping apps; on OPPO / Realme / vivo / Huawei, allow background and auto-launch.")
-                                            Text("Force stop: Android always switches Accessibility off for a force-stopped app, and no app can prevent that. After a Force stop, reopen NotchGlow and enable Accessibility again below.")
-                                        }
-                                    },
-                                    confirmButton = { TextButton(onClick = { showServiceHelp = false }) { Text("Got it") } }
-                                )
-                            }
-                        PermissionRow(
-                            "1. Allow restricted settings",
-                            "Required on Android 13+ when NotchGlow is installed from an APK. Open App info, tap the three-dot menu in the top-right, choose Allow restricted settings, and confirm. Android hides this control in the App info menu; the app cannot enable it or reliably read its status itself. Do this before granting Notification access or Accessibility.",
-                            "First step · Android 13+",
-                            "Open app info"
-                        ) { Permissions.openAppDetails(ctx) }
-                        PermissionRow(
-                            "2. Notification access",
-                            "Required. Lets NotchGlow identify the source app and, when available, the notification sender/title so you can assign contact-specific colors. Message body text is not stored. Android's notification-access permission can expose notification contents to the service. In the next screen, enable Allow notification access and confirm.",
-                            if (notifOk) "Enabled" else "Required",
-                            "Open settings",
-                            warn = !notifOk,
-                            granted = notifOk
-                        ) { Permissions.openNotificationListenerSettings(ctx) }
-                        PermissionRow(
-                            "3. Accessibility service",
-                            "Required to draw the ring above other apps. NotchGlow does not inspect screen text, taps, or window content. In Settings, open Downloaded / Installed apps → NotchGlow → Use service → Allow.",
-                            when {
-                                !a11yOk -> "Required"
-                                a11yRunning -> "Enabled · Running"
-                                else -> "Enabled · waiting for Android service"
-                            },
-                            "Open settings",
-                            warn = !a11yOk,
-                            granted = a11yOk
-                        ) { Permissions.openAccessibilitySettings(ctx) }
-                        PermissionRow(
-                            "Auto-start / background launch",
-                            "Recommended on Xiaomi / HyperOS, OPPO, Realme, vivo and Huawei. Allow NotchGlow to start automatically and run in the background. The button opens the closest startup manager available on this phone.",
-                            "Recommended",
-                            "Open settings"
-                        ) { Permissions.openAutoStartSettings(ctx) }
-                        PermissionRow(
-                            "Unrestricted battery use",
-                            "Recommended for reliable background monitoring. Allow NotchGlow to ignore battery optimization, or set Battery usage to Unrestricted / No restrictions in App info.",
-                            if (Permissions.isIgnoringBatteryOptimizations(ctx)) "Unrestricted" else "Recommended",
-                            "Open settings",
-                            granted = Permissions.isIgnoringBatteryOptimizations(ctx)
-                        ) { Permissions.openBatterySettings(ctx) }
-                        PermissionRow(
-                            "App permissions",
-                            "Optional device-specific permissions. Open this if HyperOS shows an extra permission prompt or blocks background activity.",
-                            "Optional",
-                            "Open settings"
-                        ) { Permissions.openXiaomiAppPermissions(ctx) }
-                    }
-                    }
-                }
-            }
-            item {
                 SectionCard("General") {
                     SettingGroup {
                         SwitchRow("Enable notification rings", enabled) {
@@ -594,19 +486,6 @@ fun MainScreen(settings: RingSettings) {
                         SwitchRow("Use notification app's accent color", useNotifColor) {
                             useNotifColor = it; settings.useNotificationColor = it
                         }
-                    }
-                    SettingGroup {
-                        Text("Screen brightness (all modes): $alwaysOnBrightnessPercent%")
-                        Slider(
-                            alwaysOnBrightnessPercent.toFloat(),
-                            {
-                                alwaysOnBrightnessPercent = it.roundToInt().coerceIn(0, 100)
-                                settings.alwaysOnBrightnessPercent = alwaysOnBrightnessPercent
-                            },
-                            valueRange = 0f..100f,
-                            steps = 99
-                        )
-                        Text("Controls the phone display brightness whenever a notification ring or Pixel Art is shown. It applies to every display mode. This is an AOD-like fallback, not hardware Always-On Display, and it can use more battery.", style = MaterialTheme.typography.bodySmall)
                     }
                     SettingGroup {
                         SwitchRow("Split ring colors for simultaneous app notifications", splitNotificationColors) {
@@ -624,209 +503,6 @@ fun MainScreen(settings: RingSettings) {
                         }
                         Text("While the ring is showing, double-tap the upper part of the screen to remove the black overlay and see the normal lock screen. The bottom part is left untouched for fingerprint and swipe-up gestures.",
                             style = MaterialTheme.typography.bodySmall)
-                    }
-                }
-            }
-
-            item {
-                SectionCard("Notification display mode") {
-                    Text("Choose one battery mode. Turning on a mode turns the other two off automatically, and only the enabled mode's settings are shown below it. The screen brightness option above applies to all modes.",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("Battery use: mode 1 is the lowest, mode 2 uses a little more, and mode 3 uses the most.",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    DisplayModeOption(
-                        title = "1. Limited time",
-                        description = "After each notification, the screen stays on for a set time and then turns off.",
-                        active = displayMode == RingDisplayMode.LIMITED,
-                        onEnable = { displayMode = RingDisplayMode.LIMITED; settings.ringDisplayMode = RingDisplayMode.LIMITED }
-                    ) {
-                        Text("Keep screen on for: $limitedDurationSec s")
-                        Slider(limitedDurationSec.toFloat(), {
-                            limitedDurationSec = it.roundToInt().coerceIn(1, 60)
-                            settings.limitedDurationMs = limitedDurationSec * 1000
-                        }, valueRange = 1f..60f, steps = 58)
-                        SwitchRow("Blink during display", limitedBlinkEnabled) {
-                            limitedBlinkEnabled = it
-                            settings.limitedBlinkEnabled = it
-                        }
-                        if (limitedBlinkEnabled) {
-                            BlinkTimingControls(
-                                onSec = limitedBlinkOnSec,
-                                offSec = limitedBlinkOffSec,
-                                onOnChange = {
-                                    limitedBlinkOnSec = it
-                                    settings.limitedBlinkOnMs = (it * 1000).roundToInt()
-                                },
-                                onOffChange = {
-                                    limitedBlinkOffSec = it
-                                    settings.limitedBlinkOffMs = (it * 1000).roundToInt()
-                                }
-                            )
-                        }
-                    }
-                    DisplayModeOption(
-                        title = "2. Periodic",
-                        description = "Shows the ring for a set time, turns the screen off, then wakes it again at the chosen interval.",
-                        active = displayMode == RingDisplayMode.PERIODIC,
-                        onEnable = { displayMode = RingDisplayMode.PERIODIC; settings.ringDisplayMode = RingDisplayMode.PERIODIC }
-                    ) {
-                        Text("Keep screen on for: $periodicOnSec s")
-                        Slider(periodicOnSec.toFloat(), {
-                            periodicOnSec = it.roundToInt().coerceIn(1, 60)
-                            settings.periodicOnMs = periodicOnSec * 1000
-                        }, valueRange = 1f..60f, steps = 58)
-                        Text("Repeat every: $periodicIntervalMin min")
-                        Slider(periodicIntervalMin.toFloat(), {
-                            periodicIntervalMin = it.roundToInt().coerceIn(1, 60)
-                            settings.periodicIntervalMs = periodicIntervalMin * 60_000
-                        }, valueRange = 1f..60f, steps = 58)
-                        Text("Number of repeats", style = MaterialTheme.typography.titleSmall)
-                        OptionGrid(listOf(1, 2, 3, 5, 10, 0), 3,
-                            isSelected = { periodicRepeatCount == it },
-                            label = { if (it == 0) "∞" else it.toString() },
-                            onSelect = {
-                                periodicRepeatCount = it
-                                settings.periodicRepeatCount = it
-                            })
-                        Text(if (periodicRepeatCount == 0) "Unlimited: repeats until you turn the screen on."
-                            else "Repeats $periodicRepeatCount time${if (periodicRepeatCount == 1) "" else "s"}.",
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        if (exactAlarmOk) {
-                            Text("Repeat is scheduled with Android's alarm service, so it still fires while the phone is asleep. In deep Doze Android may stretch the gap to about 9 minutes.",
-                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        } else {
-                            Text("Exact alarm access is off, so repeats may be delayed or skipped while the phone sleeps. Allow the Alarms and reminders permission to make mode 2 repeat on time.",
-                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-                            Button(onClick = { Permissions.openExactAlarmSettings(ctx) }, modifier = Modifier.fillMaxWidth()) {
-                                Text("Allow exact alarms")
-                            }
-                        }
-                        SwitchRow("Blink while visible", periodicBlinkEnabled) {
-                            periodicBlinkEnabled = it
-                            settings.periodicBlinkEnabled = it
-                        }
-                        if (periodicBlinkEnabled) {
-                            BlinkTimingControls(
-                                onSec = periodicBlinkOnSec,
-                                offSec = periodicBlinkOffSec,
-                                onOnChange = {
-                                    periodicBlinkOnSec = it
-                                    settings.periodicBlinkOnMs = (it * 1000).roundToInt()
-                                },
-                                onOffChange = {
-                                    periodicBlinkOffSec = it
-                                    settings.periodicBlinkOffMs = (it * 1000).roundToInt()
-                                }
-                            )
-                        }
-                    }
-                    DisplayModeOption(
-                        title = "3. Always on",
-                        description = "Keeps the screen on with the ring until you unlock the phone, or for the selected time limit.",
-                        active = displayMode == RingDisplayMode.ALWAYS_ON,
-                        onEnable = { displayMode = RingDisplayMode.ALWAYS_ON; settings.ringDisplayMode = RingDisplayMode.ALWAYS_ON }
-                    ) {
-                        Text("Stay on for", style = MaterialTheme.typography.titleSmall)
-                        OptionGrid(listOf(2, 5, 10, 15, 0), 3,
-                            isSelected = { alwaysTimeoutMinutes == it },
-                            label = { if (it == 0) "∞" else "$it min" },
-                            onSelect = {
-                                alwaysTimeoutMinutes = it
-                                settings.alwaysOnTimeoutMinutes = it
-                            })
-                        Text(if (alwaysTimeoutMinutes == 0) "Unlimited: stays on until you unlock the phone."
-                            else "Turns the screen off after $alwaysTimeoutMinutes minutes if the phone is still locked.",
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        SwitchRow("Blink while waiting for unlock", alwaysBlinkEnabled) {
-                            alwaysBlinkEnabled = it
-                            settings.alwaysBlinkEnabled = it
-                        }
-                        if (alwaysBlinkEnabled) {
-                            BlinkTimingControls(
-                                onSec = alwaysBlinkOnSec,
-                                offSec = alwaysBlinkOffSec,
-                                onOnChange = {
-                                    alwaysBlinkOnSec = it
-                                    settings.alwaysBlinkOnMs = (it * 1000).roundToInt()
-                                },
-                                onOffChange = {
-                                    alwaysBlinkOffSec = it
-                                    settings.alwaysBlinkOffMs = (it * 1000).roundToInt()
-                                }
-                            )
-                        }
-                    }
-                }
-            }
-
-            item {
-                SectionCard("Battery & wake-ups") {
-                    Text("These options reduce how often the screen wakes and how much work it does while the ring is visible.",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    SettingGroup {
-                        Text("Blink rendering", style = MaterialTheme.typography.titleSmall)
-                        OptionGrid(listOf(BlinkRenderQuality.SMOOTH, BlinkRenderQuality.BALANCED, BlinkRenderQuality.BATTERY_SAVER), 3,
-                            isSelected = { blinkQuality == it },
-                            label = {
-                                when (it) {
-                                    BlinkRenderQuality.SMOOTH -> "Smooth"
-                                    BlinkRenderQuality.BALANCED -> "Balanced"
-                                    BlinkRenderQuality.BATTERY_SAVER -> "Battery saver"
-                                }
-                            },
-                            onSelect = {
-                                blinkQuality = it
-                                settings.blinkRenderQuality = it
-                            })
-                        Text("Smooth redraws on every frame. Balanced draws at about 20 fps. Battery saver removes the fade and only redraws when the ring switches between on and off.",
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    SettingGroup {
-                        Text("Minimum gap between rings per app", style = MaterialTheme.typography.titleSmall)
-                        OptionGrid(listOf(0, 15, 30, 60, 120), 5,
-                            isSelected = { cooldownSec == it },
-                            label = { if (it == 0) "Off" else "${it}s" },
-                            onSelect = {
-                                cooldownSec = it
-                                settings.notificationCooldownSec = it
-                            })
-                        Text("Applies to mode 1. After a ring ends, further notifications from the same app stay quiet for this long; when the gap ends they are shown together in one ring.",
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    SettingGroup {
-                        Text("Simultaneous notifications", style = MaterialTheme.typography.titleSmall)
-                        OptionGrid(listOf(NotificationMergeStyle.OFF, NotificationMergeStyle.AUTO, NotificationMergeStyle.SEQUENTIAL), 3,
-                            isSelected = { mergeStyle == it },
-                            label = {
-                                when (it) {
-                                    NotificationMergeStyle.OFF -> "Off"
-                                    NotificationMergeStyle.AUTO -> "Auto"
-                                    NotificationMergeStyle.SEQUENTIAL -> "One by one"
-                                }
-                            },
-                            onSelect = {
-                                mergeStyle = it
-                                settings.mergeSimultaneousStyle = it
-                            })
-                        Text("Auto merges notifications that arrive together into one screen wake: a single multi-color ring when the apps share the same ring style and color splitting is on, otherwise the rings play one after another in the same screen-on window. Off keeps one wake per notification.",
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    SettingGroup {
-                        SwitchRow("Don't wake while the phone is in a pocket", proximityGuard) {
-                            proximityGuard = it
-                            settings.proximityGuardEnabled = it
-                        }
-                        Text("Uses the proximity sensor. A notification that arrives while the phone is covered stays quiet, and the ring is shown when you take the phone out (within a minute).",
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    SettingGroup {
-                        SwitchRow("Keep the monitoring notification", keepAliveNotification) {
-                            keepAliveNotification = it
-                            settings.keepAliveNotificationEnabled = it
-                            ServiceHealth.check(ctx)
-                        }
-                        Text("Shows the ongoing \"NotchGlow is active\" notification that keeps background monitoring at a higher priority. Turning it off removes the notification; phones with strict battery savers may then miss rings.",
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
@@ -872,6 +548,19 @@ fun MainScreen(settings: RingSettings) {
                                 colorRefresh++
                             })
                         }
+                    }
+                    SettingGroup {
+                        Text("Screen brightness (all modes): $alwaysOnBrightnessPercent%")
+                        Slider(
+                            alwaysOnBrightnessPercent.toFloat(),
+                            {
+                                alwaysOnBrightnessPercent = it.roundToInt().coerceIn(0, 100)
+                                settings.alwaysOnBrightnessPercent = alwaysOnBrightnessPercent
+                            },
+                            valueRange = 0f..100f,
+                            steps = 99
+                        )
+                        Text("Controls the phone display brightness whenever a notification ring is shown. It applies to every display mode. Pixel Art has its own manual brightness slider in the Pixel Art tab. This is an AOD-like fallback, not hardware Always-On Display, and it can use more battery.", style = MaterialTheme.typography.bodySmall)
                     }
                 }
             }
@@ -1021,6 +710,320 @@ fun MainScreen(settings: RingSettings) {
             }
             MainTab.PIXEL_ART -> PixelArtScreen(settings, apps, Modifier.padding(padding))
             MainTab.ABOUT_APP -> AboutAppScreen(Modifier.padding(padding))
+            MainTab.SETTINGS -> LazyColumn(
+                contentPadding = padding,
+                modifier = Modifier.padding(horizontal = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                item {
+                    Text("Settings", style = MaterialTheme.typography.headlineMedium,
+                        modifier = Modifier.padding(top = 16.dp))
+                    Text("Permissions, notification display mode and battery options.", style = MaterialTheme.typography.bodyMedium)
+                }
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(CardGray),
+                    colors = CardDefaults.cardColors(containerColor = Color.Transparent)
+                ) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(Modifier.fillMaxWidth().clickable {
+                            permissionsExpanded = !permissionsExpanded
+                            settings.permissionsExpanded = permissionsExpanded
+                        }, verticalAlignment = Alignment.CenterVertically) {
+                            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                                Text("Necessary permissions", style = MaterialTheme.typography.titleLarge)
+                                if (!notifOk || !a11yOk) {
+                                    Text("⚠", modifier = Modifier.padding(start = 8.dp),
+                                        color = Color.Red, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                            Text(if (permissionsExpanded) "▼" else "▶", color = MaterialTheme.colorScheme.primary, fontSize = 24.sp)
+                        }
+                        if (permissionsExpanded) {
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.75f))
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(
+                                        "Complete the setup steps in order: allow restricted settings first on Android 13+ when installed from an APK, then grant Notification access and Accessibility. Xiaomi options help keep the service running in the background.",
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                    Text(
+                                        "If NotchGlow stops working correctly, use Force stop from its App info screen, reopen the app, and enable the Accessibility service again below.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Spacer(Modifier.width(8.dp))
+                                InfoButton { showServiceHelp = true }
+                            }
+                            if (showServiceHelp) {
+                                AlertDialog(
+                                    onDismissRequest = { showServiceHelp = false },
+                                    title = { Text("Service keeps turning off?") },
+                                    text = {
+                                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            Text("NotchGlow uses an ongoing foreground notification while notification rings are enabled, so dismissing its app screen from Recents does not normally stop background monitoring. Also allow unrestricted battery use and Auto-start where your phone provides it. On Xiaomi / HyperOS, lock NotchGlow in Recents. On Samsung, add it to Never sleeping apps; on OPPO / Realme / vivo / Huawei, allow background and auto-launch.")
+                                            Text("Force stop: Android always switches Accessibility off for a force-stopped app, and no app can prevent that. After a Force stop, reopen NotchGlow and enable Accessibility again below.")
+                                        }
+                                    },
+                                    confirmButton = { TextButton(onClick = { showServiceHelp = false }) { Text("Got it") } }
+                                )
+                            }
+                        PermissionRow(
+                            "1. Allow restricted settings",
+                            "Required on Android 13+ when NotchGlow is installed from an APK. Open App info, tap the three-dot menu in the top-right, choose Allow restricted settings, and confirm. Android hides this control in the App info menu; the app cannot enable it or reliably read its status itself. Do this before granting Notification access or Accessibility.",
+                            "First step · Android 13+",
+                            "Open app info"
+                        ) { Permissions.openAppDetails(ctx) }
+                        PermissionRow(
+                            "2. Notification access",
+                            "Required. Lets NotchGlow identify the source app and, when available, the notification sender/title so you can assign contact-specific colors. Message body text is not stored. Android's notification-access permission can expose notification contents to the service. In the next screen, enable Allow notification access and confirm.",
+                            if (notifOk) "Enabled" else "Required",
+                            "Open settings",
+                            warn = !notifOk,
+                            granted = notifOk
+                        ) { Permissions.openNotificationListenerSettings(ctx) }
+                        PermissionRow(
+                            "3. Accessibility service",
+                            "Required to draw the ring above other apps. NotchGlow does not inspect screen text, taps, or window content. In Settings, open Downloaded / Installed apps → NotchGlow → Use service → Allow.",
+                            when {
+                                !a11yOk -> "Required"
+                                a11yRunning -> "Enabled · Running"
+                                else -> "Enabled · waiting for Android service"
+                            },
+                            "Open settings",
+                            warn = !a11yOk,
+                            granted = a11yOk
+                        ) { Permissions.openAccessibilitySettings(ctx) }
+                        PermissionRow(
+                            "Auto-start / background launch",
+                            "Recommended on Xiaomi / HyperOS, OPPO, Realme, vivo and Huawei. Allow NotchGlow to start automatically and run in the background. The button opens the closest startup manager available on this phone.",
+                            "Recommended",
+                            "Open settings"
+                        ) { Permissions.openAutoStartSettings(ctx) }
+                        PermissionRow(
+                            "Unrestricted battery use",
+                            "Recommended for reliable background monitoring. Allow NotchGlow to ignore battery optimization, or set Battery usage to Unrestricted / No restrictions in App info.",
+                            if (Permissions.isIgnoringBatteryOptimizations(ctx)) "Unrestricted" else "Recommended",
+                            "Open settings",
+                            granted = Permissions.isIgnoringBatteryOptimizations(ctx)
+                        ) { Permissions.openBatterySettings(ctx) }
+                        PermissionRow(
+                            "App permissions",
+                            "Optional device-specific permissions. Open this if HyperOS shows an extra permission prompt or blocks background activity.",
+                            "Optional",
+                            "Open settings"
+                        ) { Permissions.openXiaomiAppPermissions(ctx) }
+                    }
+                    }
+                }
+            }
+            item {
+                SectionCard("Notification display mode") {
+                    Text("Choose one battery mode. Turning on a mode turns the other two off automatically, and only the enabled mode's settings are shown below it. The screen brightness option in the Notch Glow tab (Light appearance) applies to all modes.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Battery use: mode 1 is the lowest, mode 2 uses a little more, and mode 3 uses the most.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    DisplayModeOption(
+                        title = "1. Limited time",
+                        description = "After each notification, the screen stays on for a set time and then turns off.",
+                        active = displayMode == RingDisplayMode.LIMITED,
+                        onEnable = { displayMode = RingDisplayMode.LIMITED; settings.ringDisplayMode = RingDisplayMode.LIMITED }
+                    ) {
+                        Text("Keep screen on for: $limitedDurationSec s")
+                        Slider(limitedDurationSec.toFloat(), {
+                            limitedDurationSec = it.roundToInt().coerceIn(1, 60)
+                            settings.limitedDurationMs = limitedDurationSec * 1000
+                        }, valueRange = 1f..60f, steps = 58)
+                        SwitchRow("Blink during display", limitedBlinkEnabled) {
+                            limitedBlinkEnabled = it
+                            settings.limitedBlinkEnabled = it
+                        }
+                        if (limitedBlinkEnabled) {
+                            BlinkTimingControls(
+                                onSec = limitedBlinkOnSec,
+                                offSec = limitedBlinkOffSec,
+                                onOnChange = {
+                                    limitedBlinkOnSec = it
+                                    settings.limitedBlinkOnMs = (it * 1000).roundToInt()
+                                },
+                                onOffChange = {
+                                    limitedBlinkOffSec = it
+                                    settings.limitedBlinkOffMs = (it * 1000).roundToInt()
+                                }
+                            )
+                        }
+                        SettingGroup {
+                            Text("Minimum gap between rings per app", style = MaterialTheme.typography.titleSmall)
+                            OptionGrid(listOf(0, 15, 30, 60, 120), 5,
+                                isSelected = { cooldownSec == it },
+                                label = { if (it == 0) "Off" else "${it}s" },
+                                onSelect = {
+                                    cooldownSec = it
+                                    settings.notificationCooldownSec = it
+                                })
+                            Text("After a ring ends, further notifications from the same app stay quiet for this long; when the gap ends they are shown together in one ring.",
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                    DisplayModeOption(
+                        title = "2. Periodic",
+                        description = "Shows the ring for a set time, turns the screen off, then wakes it again at the chosen interval.",
+                        active = displayMode == RingDisplayMode.PERIODIC,
+                        onEnable = { displayMode = RingDisplayMode.PERIODIC; settings.ringDisplayMode = RingDisplayMode.PERIODIC }
+                    ) {
+                        Text("Keep screen on for: $periodicOnSec s")
+                        Slider(periodicOnSec.toFloat(), {
+                            periodicOnSec = it.roundToInt().coerceIn(1, 60)
+                            settings.periodicOnMs = periodicOnSec * 1000
+                        }, valueRange = 1f..60f, steps = 58)
+                        Text("Repeat every: $periodicIntervalMin min")
+                        Slider(periodicIntervalMin.toFloat(), {
+                            periodicIntervalMin = it.roundToInt().coerceIn(1, 60)
+                            settings.periodicIntervalMs = periodicIntervalMin * 60_000
+                        }, valueRange = 1f..60f, steps = 58)
+                        Text("Number of repeats", style = MaterialTheme.typography.titleSmall)
+                        OptionGrid(listOf(1, 2, 3, 5, 10, 0), 3,
+                            isSelected = { periodicRepeatCount == it },
+                            label = { if (it == 0) "∞" else it.toString() },
+                            onSelect = {
+                                periodicRepeatCount = it
+                                settings.periodicRepeatCount = it
+                            })
+                        Text(if (periodicRepeatCount == 0) "Unlimited: repeats until you turn the screen on."
+                            else "Repeats $periodicRepeatCount time${if (periodicRepeatCount == 1) "" else "s"}.",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (exactAlarmOk) {
+                            Text("Repeat is scheduled with Android's alarm service, so it still fires while the phone is asleep. In deep Doze Android may stretch the gap to about 9 minutes.",
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        } else {
+                            Text("Exact alarm access is off, so repeats may be delayed or skipped while the phone sleeps. Allow the Alarms and reminders permission to make mode 2 repeat on time.",
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                            Button(onClick = { Permissions.openExactAlarmSettings(ctx) }, modifier = Modifier.fillMaxWidth()) {
+                                Text("Allow exact alarms")
+                            }
+                        }
+                        SwitchRow("Blink while visible", periodicBlinkEnabled) {
+                            periodicBlinkEnabled = it
+                            settings.periodicBlinkEnabled = it
+                        }
+                        if (periodicBlinkEnabled) {
+                            BlinkTimingControls(
+                                onSec = periodicBlinkOnSec,
+                                offSec = periodicBlinkOffSec,
+                                onOnChange = {
+                                    periodicBlinkOnSec = it
+                                    settings.periodicBlinkOnMs = (it * 1000).roundToInt()
+                                },
+                                onOffChange = {
+                                    periodicBlinkOffSec = it
+                                    settings.periodicBlinkOffMs = (it * 1000).roundToInt()
+                                }
+                            )
+                        }
+                    }
+                    DisplayModeOption(
+                        title = "3. Always on",
+                        description = "Keeps the screen on with the ring until you unlock the phone, or for the selected time limit.",
+                        active = displayMode == RingDisplayMode.ALWAYS_ON,
+                        onEnable = { displayMode = RingDisplayMode.ALWAYS_ON; settings.ringDisplayMode = RingDisplayMode.ALWAYS_ON }
+                    ) {
+                        Text("Stay on for", style = MaterialTheme.typography.titleSmall)
+                        OptionGrid(listOf(2, 5, 10, 15, 0), 3,
+                            isSelected = { alwaysTimeoutMinutes == it },
+                            label = { if (it == 0) "∞" else "$it min" },
+                            onSelect = {
+                                alwaysTimeoutMinutes = it
+                                settings.alwaysOnTimeoutMinutes = it
+                            })
+                        Text(if (alwaysTimeoutMinutes == 0) "Unlimited: stays on until you unlock the phone."
+                            else "Turns the screen off after $alwaysTimeoutMinutes minutes if the phone is still locked.",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        SwitchRow("Blink while waiting for unlock", alwaysBlinkEnabled) {
+                            alwaysBlinkEnabled = it
+                            settings.alwaysBlinkEnabled = it
+                        }
+                        if (alwaysBlinkEnabled) {
+                            BlinkTimingControls(
+                                onSec = alwaysBlinkOnSec,
+                                offSec = alwaysBlinkOffSec,
+                                onOnChange = {
+                                    alwaysBlinkOnSec = it
+                                    settings.alwaysBlinkOnMs = (it * 1000).roundToInt()
+                                },
+                                onOffChange = {
+                                    alwaysBlinkOffSec = it
+                                    settings.alwaysBlinkOffMs = (it * 1000).roundToInt()
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+
+            item {
+                SectionCard("Battery & wake-ups") {
+                    Text("These options reduce how often the screen wakes and how much work it does while the ring is visible.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    SettingGroup {
+                        Text("Blink rendering", style = MaterialTheme.typography.titleSmall)
+                        OptionGrid(listOf(BlinkRenderQuality.SMOOTH, BlinkRenderQuality.BALANCED, BlinkRenderQuality.BATTERY_SAVER), 3,
+                            isSelected = { blinkQuality == it },
+                            label = {
+                                when (it) {
+                                    BlinkRenderQuality.SMOOTH -> "Smooth"
+                                    BlinkRenderQuality.BALANCED -> "Balanced"
+                                    BlinkRenderQuality.BATTERY_SAVER -> "Battery saver"
+                                }
+                            },
+                            onSelect = {
+                                blinkQuality = it
+                                settings.blinkRenderQuality = it
+                            })
+                        Text("Smooth redraws on every frame. Balanced draws at about 20 fps. Battery saver removes the fade and only redraws when the ring switches between on and off.",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    SettingGroup {
+                        Text("Simultaneous notifications", style = MaterialTheme.typography.titleSmall)
+                        OptionGrid(listOf(NotificationMergeStyle.OFF, NotificationMergeStyle.AUTO, NotificationMergeStyle.SEQUENTIAL), 3,
+                            isSelected = { mergeStyle == it },
+                            label = {
+                                when (it) {
+                                    NotificationMergeStyle.OFF -> "Off"
+                                    NotificationMergeStyle.AUTO -> "Auto"
+                                    NotificationMergeStyle.SEQUENTIAL -> "One by one"
+                                }
+                            },
+                            onSelect = {
+                                mergeStyle = it
+                                settings.mergeSimultaneousStyle = it
+                            })
+                        Text("Auto merges notifications that arrive together into one screen wake: a single multi-color ring when the apps share the same ring style and color splitting is on, otherwise the rings play one after another in the same screen-on window. Off keeps one wake per notification.",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    SettingGroup {
+                        SwitchRow("Don't wake while the phone is in a pocket", proximityGuard) {
+                            proximityGuard = it
+                            settings.proximityGuardEnabled = it
+                        }
+                        Text("Uses the proximity sensor. A notification that arrives while the phone is covered stays quiet, and the ring is shown when you take the phone out (within a minute).",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    SettingGroup {
+                        SwitchRow("Keep the monitoring notification", keepAliveNotification) {
+                            keepAliveNotification = it
+                            settings.keepAliveNotificationEnabled = it
+                            ServiceHealth.check(ctx)
+                        }
+                        Text("Shows the ongoing \"NotchGlow is active\" notification that keeps background monitoring at a higher priority. Turning it off removes the notification; phones with strict battery savers may then miss rings.",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+
+            }
         }
     }
     if (inAppPreviewAllowed) {
@@ -1072,7 +1075,7 @@ fun MainScreen(settings: RingSettings) {
     if (showPreviewPermissionHelp) AlertDialog(
         onDismissRequest = { showPreviewPermissionHelp = false },
         title = { Text("Permissions required") },
-        text = { Text("This is only an in-app preview. For NotchGlow to work over other apps when notifications arrive, grant Notification access and Accessibility in the Necessary permissions section above. Open that section and complete the steps there.") },
+        text = { Text("This is only an in-app preview. For NotchGlow to work over other apps when notifications arrive, grant Notification access and Accessibility in the Settings tab under Necessary permissions. Open that tab and complete the steps there.") },
         confirmButton = { TextButton(onClick = { showPreviewPermissionHelp = false }) { Text("Got it") } }
     )
 
@@ -1805,6 +1808,7 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
     var panX by remember { mutableFloatStateOf(0f) }
     var canvasTool by remember { mutableStateOf(CanvasTool.PAINT) }
     var compact by remember { mutableStateOf(settings.pixelArtCompact) }
+    var pixelArtBrightnessPercent by remember { mutableIntStateOf(settings.pixelArtAlwaysOnBrightnessPercent) }
     var pixelAppSearch by remember { mutableStateOf("") }
     var dialogPixelApp by remember { mutableStateOf<AppInfo?>(null) }
     var assignmentRefresh by remember { mutableIntStateOf(0) }
@@ -2016,8 +2020,8 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
                 SectionHeading("Settings")
                 PixelArtModeDropdown(mode, onSelect = { setMode(it) })
                 Text(when (mode) {
-                    PixelArtMode.WITH_RING -> "Pixel Art and the camera ring work together, using the same timing, blinking and brightness as the ring."
-                    PixelArtMode.ALONE -> "Only Pixel Art is shown; the camera ring stays hidden. Timing, blinking and brightness follow the ring settings."
+                    PixelArtMode.WITH_RING -> "Pixel Art and the camera ring work together, using the same timing and blinking as the ring, with its own brightness setting below."
+                    PixelArtMode.ALONE -> "Only Pixel Art is shown; the camera ring stays hidden. Timing and blinking follow the ring settings; brightness has its own setting below."
                     PixelArtMode.OFF -> "Pixel Art is disabled. The camera ring works normally."
                 }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 PixelArtDefaultDesignDropdown(allDesigns, defaultDesignId) { id ->
@@ -2041,7 +2045,21 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
                         settings.pixelArtCompact = true
                     }
                 }
-                Text("Pixel Art follows the ring's Notification display mode, screen brightness and per-app selection. It has no separate timer, blink or brightness settings.",
+                SettingGroup {
+                    Text("Pixel Art brightness (manual): $pixelArtBrightnessPercent%")
+                    Slider(
+                        pixelArtBrightnessPercent.toFloat(),
+                        {
+                            pixelArtBrightnessPercent = it.roundToInt().coerceIn(0, 100)
+                            settings.pixelArtAlwaysOnBrightnessPercent = pixelArtBrightnessPercent
+                        },
+                        valueRange = 0f..100f,
+                        steps = 99
+                    )
+                    Text("Controls the phone display brightness whenever Pixel Art is shown. It is separate from the ring brightness in the Notch Glow tab (Light appearance). This is an AOD-like fallback, not hardware Always-On Display, and it can use more battery.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Text("Pixel Art follows the ring's Notification display mode and per-app selection. It has no separate timer or blink settings; its brightness can be adjusted separately above.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
@@ -2401,7 +2419,7 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
         val contactNames = remember(app.pkg, assignmentRefresh) { settings.contactNames(app.pkg) }
         AlertDialog(
             onDismissRequest = { dialogPixelApp = null; assignmentRefresh++ },
-            containerColor = Color(0xFF1B1418),
+            containerColor = Color(0xFF212222),
             title = { Text(app.label) },
             text = {
                 Column(
@@ -2665,7 +2683,8 @@ private fun AboutAppScreen(modifier: Modifier = Modifier) {
                 ) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("♥", color = Color.White, style = MaterialTheme.typography.titleLarge)
+                    Icon(painterResource(R.drawable.ic_heart), contentDescription = null,
+                        tint = Color.White, modifier = Modifier.size(24.dp))
                     Text("Support NotchGlow", style = MaterialTheme.typography.titleLarge)
                 }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.75f))
@@ -2837,7 +2856,7 @@ private fun PermissionRow(
     }
 }
 
-private val CardGray = Color(0xFF151014)
+private val CardGray = Color(0xFF212222)
 /** Gap between neighbouring option buttons, horizontally and vertically (rows use the same value). */
 private val ChipGap = 8.dp
 /** Gap between a label and the controls it belongs to. */
@@ -2886,8 +2905,8 @@ private fun DisplayModeOption(
 ) {
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-            .background(if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else Color(0xFF1B1418))
-            .border(1.dp, if (active) MaterialTheme.colorScheme.primary else Color(0xFF2C2027), RoundedCornerShape(12.dp))
+            .background(if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f) else Color(0xFF1A1A1A))
+            .border(1.dp, if (active) MaterialTheme.colorScheme.primary else Color(0xFF333333), RoundedCornerShape(12.dp))
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
@@ -2942,7 +2961,7 @@ private fun LabeledGroup(label: String, content: @Composable ColumnScope.() -> U
     }
 }
 
-/** Filled action button: deep wine container (#300F20) with light text for contrast. */
+/** Filled action button: steel blue container (#2B5D7A) with white text for contrast. */
 @Composable
 private fun Button(
     onClick: () -> Unit,
@@ -2955,10 +2974,10 @@ private fun Button(
         modifier = modifier,
         enabled = enabled,
         colors = androidx.compose.material3.ButtonDefaults.buttonColors(
-            containerColor = Color(0xFF300F20),
-            contentColor = Color(0xFFF2E4EA),
-            disabledContainerColor = Color(0xFF241C21),
-            disabledContentColor = Color(0xFF8A7F84)
+            containerColor = Color(0xFF2B5D7A),
+            contentColor = Color(0xFFFFFFFF),
+            disabledContainerColor = Color(0xFF1E3A4A),
+            disabledContentColor = Color(0xFF8A9AA5)
         ),
         content = content
     )
@@ -2983,12 +3002,65 @@ private fun OptionChip(label: String, selected: Boolean, modifier: Modifier = Mo
     }
 }
 
-/** Tab bar glyph: centred inside a fixed box so it never sits low in the bar. */
+private fun tabIconRes(tab: MainTab): Int = when (tab) {
+    MainTab.NOTCH_GLOW -> R.drawable.ic_tab_notch
+    MainTab.PIXEL_ART -> R.drawable.ic_tab_pixel
+    MainTab.ABOUT_APP -> R.drawable.ic_tab_about
+    MainTab.SETTINGS -> R.drawable.ic_tab_settings
+}
+
+/**
+ * Four equal-width tabs. The active tab is a rounded rectangle that bleeds past the bottom edge
+ * of the screen, and the four indicators together span the full screen width.
+ */
 @Composable
-private fun TabGlyph(glyph: String, size: androidx.compose.ui.unit.TextUnit, selected: Boolean) {
-    Box(Modifier.size(34.dp), contentAlignment = Alignment.Center) {
-        Text(glyph, fontSize = size, lineHeight = size,
-            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+private fun NotchBottomBar(selectedTab: MainTab, onSelect: (MainTab) -> Unit) {
+    val tabs = listOf(
+        MainTab.NOTCH_GLOW to "Notch Glow",
+        MainTab.PIXEL_ART to "Pixel Art",
+        MainTab.ABOUT_APP to "About app",
+        MainTab.SETTINGS to "Settings"
+    )
+    val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val barHeight = 64.dp + navBarBottom
+    Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)) {
+        Row(Modifier.fillMaxWidth().height(barHeight).clipToBounds()) {
+            tabs.forEach { (tab, label) ->
+                val selected = selectedTab == tab
+                Box(
+                    Modifier.weight(1f).fillMaxHeight().clickable { onSelect(tab) },
+                    contentAlignment = Alignment.TopCenter
+                ) {
+                    if (selected) {
+                        Box(
+                            Modifier.fillMaxWidth().requiredHeight(barHeight + 12.dp)
+                                .clip(RoundedCornerShape(20.dp))
+                                .background(MaterialTheme.colorScheme.primary)
+                        )
+                    }
+                    Column(
+                        Modifier.fillMaxWidth().padding(top = 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Icon(
+                            painter = painterResource(tabIconRes(tab)),
+                            contentDescription = label,
+                            tint = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(24.dp)
+                        )
+                        Text(
+                            label,
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center,
+                            color = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -3146,7 +3218,26 @@ private fun InfoButton(onClick: () -> Unit) {
 private fun SwitchRow(label: String, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth().heightIn(min = 36.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(label, Modifier.weight(1f))
-        Switch(checked, onChange, enabled = enabled, modifier = Modifier.scale(0.84f))
+        Switch(
+            checked = checked,
+            onCheckedChange = onChange,
+            enabled = enabled,
+            modifier = Modifier.scale(0.84f),
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = Color.White,
+                checkedTrackColor = MaterialTheme.colorScheme.primary,
+                checkedBorderColor = MaterialTheme.colorScheme.primary,
+                checkedIconColor = MaterialTheme.colorScheme.primary,
+                uncheckedThumbColor = Color(0xFFD6D6D6),
+                uncheckedTrackColor = Color(0xFF3A3A3A),
+                uncheckedBorderColor = Color(0xFF7A7A7A),
+                disabledCheckedThumbColor = Color(0xFFBDBDBD),
+                disabledCheckedTrackColor = Color(0xFF2A4A5C),
+                disabledUncheckedThumbColor = Color(0xFF8A8A8A),
+                disabledUncheckedTrackColor = Color(0xFF2A2A2A),
+                disabledUncheckedBorderColor = Color(0xFF4A4A4A)
+            )
+        )
     }
 }
 
