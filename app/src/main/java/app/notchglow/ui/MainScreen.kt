@@ -12,11 +12,14 @@ import android.widget.Toast
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
@@ -63,6 +66,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -337,7 +341,10 @@ fun MainScreen(settings: RingSettings) {
     var permissionsExpanded by remember { mutableStateOf(settings.permissionsExpanded) }
     var showServiceHelp by remember { mutableStateOf(false) }
     var showPreviewPermissionHelp by remember { mutableStateOf(false) }
-    var selectedTab by remember { mutableStateOf(MainTab.NOTCH_GLOW) }
+    var selectedTab by remember {
+        mutableStateOf(if (settings.firstLaunchCompleted) MainTab.NOTCH_GLOW else MainTab.SETTINGS)
+    }
+    LaunchedEffect(Unit) { settings.firstLaunchCompleted = true }
     // Bumped whenever a per-app setting changes so the live preview re-reads it.
     var previewTick by remember { mutableIntStateOf(0) }
 
@@ -354,7 +361,7 @@ fun MainScreen(settings: RingSettings) {
     // MainScreen's root scope read them, so every slider tick / color tap recomposed the whole
     // screen. They are now observed with snapshotFlow inside the effect, so only the
     // composables that actually display a value recompose.
-    val previewAllowed = appResumed && a11yOk && selectedTab == MainTab.NOTCH_GLOW &&
+    val previewAllowed = enabled && appResumed && a11yOk && selectedTab == MainTab.NOTCH_GLOW &&
         settings.pixelArtMode != PixelArtMode.ALONE
     LaunchedEffect(previewAllowed) {
         if (!previewAllowed) {
@@ -380,7 +387,7 @@ fun MainScreen(settings: RingSettings) {
         }
     }
     // Same preview, but without the service: shown inside the app window while Accessibility is off.
-    val inAppPreviewAllowed = inAppPreview != null && appResumed && permissionsChecked && !a11yOk &&
+    val inAppPreviewAllowed = enabled && inAppPreview != null && appResumed && permissionsChecked && !a11yOk &&
         selectedTab == MainTab.NOTCH_GLOW && settings.pixelArtMode != PixelArtMode.ALONE
     LaunchedEffect(inAppPreviewAllowed) {
         val preview = inAppPreview ?: return@LaunchedEffect
@@ -471,55 +478,6 @@ fun MainScreen(settings: RingSettings) {
                         onOpenSettings = { Permissions.openAccessibilitySettings(ctx) },
                         onDismiss = { lostBannerDismissed = true }
                     )
-                }
-            }
-
-            item {
-                SectionCard("General") {
-                    SettingGroup {
-                        SwitchRow("Enable notification rings", enabled) {
-                            enabled = it
-                            settings.enabled = it
-                            ServiceHealth.check(ctx)
-                        }
-                        SwitchRow("Show app icon below the ring", showIcon) { showIcon = it; settings.showAppIcon = it }
-                        SwitchRow("Use notification app's accent color", useNotifColor) {
-                            useNotifColor = it; settings.useNotificationColor = it
-                        }
-                    }
-                    SettingGroup {
-                        SwitchRow("Split ring colors for simultaneous app notifications", splitNotificationColors) {
-                            splitNotificationColors = it
-                            settings.splitNotificationColors = it
-                        }
-                        if (splitNotificationColors) {
-                            Text("When 2–5 different apps have active notifications, the ring can be divided into sections using each app's color. This global behavior is used only when the notifying app has no app-specific appearance or contact color.", style = MaterialTheme.typography.bodySmall)
-                        }
-                    }
-                    SettingGroup {
-                        SwitchRow("Double-tap to show the real screen", doubleTapReveal) {
-                            doubleTapReveal = it
-                            settings.doubleTapReveal = it
-                        }
-                        Text("While the ring is showing, double-tap the upper part of the screen to remove the black overlay and see the normal lock screen. The bottom part is left untouched for fingerprint and swipe-up gestures.",
-                            style = MaterialTheme.typography.bodySmall)
-                    }
-                }
-            }
-
-            item {
-                SectionCard("Position & ring size") {
-                    Text("Adjust the camera center and ring dimensions here. Manual positioning replaces automatic cutout detection.", style = MaterialTheme.typography.bodySmall)
-                    SettingGroup {
-                        SizeSlider("Ring thickness: ${"%.1f".format(thickness)} dp", thickness, 1f..10f,
-                            enabled = visualStyle.supportsThickness) { thickness = it; settings.thicknessDp = it }
-                        Text("Horizontal camera position: ${(manualX * 100).roundToInt()}%")
-                        Slider(manualX, { manualX = it; settings.manualXFraction = it }, valueRange = 0.1f..0.9f)
-                        Text("Vertical camera position: ${manualY.roundToInt()} dp")
-                        Slider(manualY, { manualY = it; settings.manualYDp = it }, valueRange = 0f..120f)
-                        Text("Cutout radius: ${manualRadius.roundToInt()} dp")
-                        Slider(manualRadius, { manualRadius = it; settings.manualRadiusDp = it }, valueRange = 5f..32f)
-                    }
                 }
             }
 
@@ -623,6 +581,42 @@ fun MainScreen(settings: RingSettings) {
                                     }
                                 }
                             }
+                        }
+                    }
+                }
+            }
+
+            item {
+                SectionCard("Position & ring size") {
+                    Text("Adjust the camera center and ring dimensions here. Manual positioning replaces automatic cutout detection.", style = MaterialTheme.typography.bodySmall)
+                    SettingGroup {
+                        SizeSlider("Ring thickness: ${"%.1f".format(thickness)} dp", thickness, 1f..10f,
+                            enabled = visualStyle.supportsThickness) { thickness = it; settings.thicknessDp = it }
+                        Text("Horizontal camera position: ${(manualX * 100).roundToInt()}%")
+                        Slider(manualX, { manualX = it; settings.manualXFraction = it }, valueRange = 0.1f..0.9f)
+                        Text("Vertical camera position: ${manualY.roundToInt()} dp")
+                        Slider(manualY, { manualY = it; settings.manualYDp = it }, valueRange = 0f..120f)
+                        Text("Cutout radius: ${manualRadius.roundToInt()} dp")
+                        Slider(manualRadius, { manualRadius = it; settings.manualRadiusDp = it }, valueRange = 5f..32f)
+                    }
+                }
+            }
+
+            item {
+                SectionCard("General") {
+                    SettingGroup {
+                        SwitchRow("Show app icon below the ring", showIcon) { showIcon = it; settings.showAppIcon = it }
+                        SwitchRow("Use notification app's accent color", useNotifColor) {
+                            useNotifColor = it; settings.useNotificationColor = it
+                        }
+                    }
+                    SettingGroup {
+                        SwitchRow("Split ring colors for simultaneous app notifications", splitNotificationColors) {
+                            splitNotificationColors = it
+                            settings.splitNotificationColors = it
+                        }
+                        if (splitNotificationColors) {
+                            Text("When 2–5 different apps have active notifications, the ring can be divided into sections using each app's color. This global behavior is used only when the notifying app has no app-specific appearance or contact color.", style = MaterialTheme.typography.bodySmall)
                         }
                     }
                 }
@@ -817,6 +811,16 @@ fun MainScreen(settings: RingSettings) {
                             "Open settings"
                         ) { Permissions.openXiaomiAppPermissions(ctx) }
                     }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.75f))
+                    SettingGroup {
+                        SwitchRow("Enable app", enabled) {
+                            enabled = it
+                            settings.enabled = it
+                            ServiceHealth.check(ctx)
+                        }
+                        Text("Master switch. When off, NotchGlow behaves as if it is not installed: no ring, no Pixel Art, no background notification and no screen wake-ups.",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                     }
                 }
             }
@@ -857,7 +861,7 @@ fun MainScreen(settings: RingSettings) {
                         }
                         SettingGroup {
                             Text("Minimum gap between rings per app", style = MaterialTheme.typography.titleSmall)
-                            OptionGrid(listOf(0, 15, 30, 60, 120), 5,
+                            OptionGrid(listOf(0, 15, 30, 60, 120), 3,
                                 isSelected = { cooldownSec == it },
                                 label = { if (it == 0) "Off" else "${it}s" },
                                 onSelect = {
@@ -1019,6 +1023,14 @@ fun MainScreen(settings: RingSettings) {
                         }
                         Text("Shows the ongoing \"NotchGlow is active\" notification that keeps background monitoring at a higher priority. Turning it off removes the notification; phones with strict battery savers may then miss rings.",
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    SettingGroup {
+                        SwitchRow("Double-tap to show the real screen", doubleTapReveal) {
+                            doubleTapReveal = it
+                            settings.doubleTapReveal = it
+                        }
+                        Text("While the ring is showing, double-tap the upper part of the screen to remove the black overlay and see the normal lock screen. The bottom part is left untouched for fingerprint and swipe-up gestures.",
+                            style = MaterialTheme.typography.bodySmall)
                     }
                 }
             }
@@ -2905,22 +2917,23 @@ private fun DisplayModeOption(
 ) {
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-            .background(if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f) else Color(0xFF1A1A1A))
-            .border(1.dp, if (active) MaterialTheme.colorScheme.primary else Color(0xFF333333), RoundedCornerShape(12.dp))
+            .background(Color(0xFF2A2A2A))
+            .border(1.dp, Color(0xFF3A3A3A), RoundedCornerShape(12.dp))
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(title, style = MaterialTheme.typography.titleMedium,
-                    color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+                    color = MaterialTheme.colorScheme.onSurface)
                 Text(description, style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Spacer(Modifier.width(8.dp))
             OptionChip(if (active) "Enabled" else "Enable", selected = active,
                 modifier = Modifier.width(92.dp),
-                labelColor = if (active) MaterialTheme.colorScheme.primary else Color.Unspecified) {
+                labelColor = if (active) Color.White else Color.Unspecified,
+                selectedContainerColor = MaterialTheme.colorScheme.primary) {
                 if (!active) onEnable()
             }
         }
@@ -2985,7 +2998,7 @@ private fun Button(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun OptionChip(label: String, selected: Boolean, modifier: Modifier = Modifier, enabled: Boolean = true, height: Dp = 36.dp, labelColor: Color = Color.Unspecified, onClick: () -> Unit) {
+private fun OptionChip(label: String, selected: Boolean, modifier: Modifier = Modifier, enabled: Boolean = true, height: Dp = 36.dp, labelColor: Color = Color.Unspecified, selectedContainerColor: Color = Color.Unspecified, onClick: () -> Unit) {
     // Drop the invisible 48 dp touch-target padding so the visible gap really is ChipGap.
     CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
         FilterChip(
@@ -2993,6 +3006,8 @@ private fun OptionChip(label: String, selected: Boolean, modifier: Modifier = Mo
             modifier = (if (height == Dp.Unspecified) modifier else modifier.height(height))
                 .alpha(if (enabled) 1f else 0.38f),
             enabled = enabled,
+            colors = if (selectedContainerColor == Color.Unspecified) FilterChipDefaults.filterChipColors()
+                else FilterChipDefaults.filterChipColors(selectedContainerColor = selectedContainerColor),
             label = {
                 Text(label, Modifier.fillMaxWidth(), textAlign = TextAlign.Center, maxLines = 1,
                     overflow = TextOverflow.Ellipsis, fontSize = 13.sp,
@@ -3010,8 +3025,9 @@ private fun tabIconRes(tab: MainTab): Int = when (tab) {
 }
 
 /**
- * Four equal-width tabs. The active tab is a rounded rectangle that bleeds past the bottom edge
- * of the screen, and the four indicators together span the full screen width.
+ * Bottom navigation with one gray rounded button per tab. Buttons are separated by a gap, have
+ * fully rounded top corners, and extend well past the bottom edge so no bottom rounding is seen.
+ * The selected tab keeps the gray fill but its icon, label and border turn blue.
  */
 @Composable
 private fun NotchBottomBar(selectedTab: MainTab, onSelect: (MainTab) -> Unit) {
@@ -3022,22 +3038,39 @@ private fun NotchBottomBar(selectedTab: MainTab, onSelect: (MainTab) -> Unit) {
         MainTab.SETTINGS to "Settings"
     )
     val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val barHeight = 64.dp + navBarBottom
-    Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)) {
-        Row(Modifier.fillMaxWidth().height(barHeight).clipToBounds()) {
+    val barHeight = 68.dp + navBarBottom
+    val buttonShape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp, bottomStart = 0.dp, bottomEnd = 0.dp)
+    Box(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth().height(barHeight).padding(top = 4.dp, start = 8.dp, end = 8.dp)
+                .clipToBounds(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.Top
+        ) {
             tabs.forEach { (tab, label) ->
                 val selected = selectedTab == tab
+                val interactionSource = remember { MutableInteractionSource() }
+                val pressed by interactionSource.collectIsPressedAsState()
+                val highlighted = selected || pressed
                 Box(
-                    Modifier.weight(1f).fillMaxHeight().clickable { onSelect(tab) },
+                    Modifier.weight(1f).fillMaxHeight()
+                        .clickable(
+                            interactionSource = interactionSource,
+                            indication = LocalIndication.current
+                        ) { onSelect(tab) },
                     contentAlignment = Alignment.TopCenter
                 ) {
-                    if (selected) {
-                        Box(
-                            Modifier.fillMaxWidth().requiredHeight(barHeight + 12.dp)
-                                .clip(RoundedCornerShape(20.dp))
-                                .background(MaterialTheme.colorScheme.primary)
-                        )
-                    }
+                    Box(
+                        Modifier.fillMaxWidth()
+                            .requiredHeight(barHeight + 24.dp)
+                            .clip(buttonShape)
+                            .background(Color(0xFF2A2A2A))
+                            .border(
+                                width = 1.5.dp,
+                                color = if (highlighted) MaterialTheme.colorScheme.primary else Color(0xFF3A3A3A),
+                                shape = buttonShape
+                            )
+                    )
                     Column(
                         Modifier.fillMaxWidth().padding(top = 8.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -3046,16 +3079,16 @@ private fun NotchBottomBar(selectedTab: MainTab, onSelect: (MainTab) -> Unit) {
                         Icon(
                             painter = painterResource(tabIconRes(tab)),
                             contentDescription = label,
-                            tint = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                            tint = if (highlighted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(24.dp)
                         )
                         Text(
                             label,
-                            fontSize = 11.sp,
+                            fontSize = 10.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             textAlign = TextAlign.Center,
-                            color = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
+                            color = if (highlighted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
