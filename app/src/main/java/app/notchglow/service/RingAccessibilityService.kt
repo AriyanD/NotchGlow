@@ -95,8 +95,6 @@ class RingAccessibilityService : AccessibilityService() {
     /** 0 = unlimited (until the user turns the screen on). */
     private var periodicTotal = 0
     private var periodicShown = 0
-    /** Monotonic start time of the current visible Periodic pulse. */
-    private var periodicPulseStartedAt = 0L
     /** Specs of the notification session Periodic repeats; survives the screen going off between pulses. */
     private var periodicSpecs: List<OverlaySpec> = emptyList()
 
@@ -174,6 +172,10 @@ class RingAccessibilityService : AccessibilityService() {
             key == "all_apps_default_enabled" || key.startsWith("app_override_")
         ) {
             handler.post { revalidateSession() }
+        } else if (key == "always_on_brightness_percent" ||
+            key == "pixel_art_always_on_brightness_percent"
+        ) {
+            handler.post { refreshOverlayBrightness() }
         }
     }
     private var settingsListenerRegistered = false
@@ -307,11 +309,15 @@ class RingAccessibilityService : AccessibilityService() {
         }
         if ((!persistentUntilUnlock && !keepBlackUntilScreenOff) || event == null) return
 
-        // Keep biometric UI usable on devices that need a black OLED backing layer.
+        // Keep an actual biometric prompt/dialog usable on devices that need a black OLED backing
+        // layer. Only real prompt windows count: the always-present lock-screen fingerprint icon
+        // or UDFPS window also reports classes containing "fingerprint"/"biometric", and hiding the
+        // ring for those made every ring vanish a moment after the screen woke up.
         val sourcePackage = event.packageName?.toString().orEmpty()
         val sourceClass = event.className?.toString()?.lowercase().orEmpty()
         val biometricUi = keepBlackUntilScreenOff && sourcePackage == "com.android.systemui" &&
-            (sourceClass.contains("fingerprint") || sourceClass.contains("biometric"))
+            (sourceClass.contains("biometricprompt") || sourceClass.contains("fingerprintdialog") ||
+                sourceClass.contains("authcontainer"))
         val unlocked = !(getSystemService(KEYGUARD_SERVICE) as KeyguardManager).isKeyguardLocked
 
         if (biometricUi || (persistentUntilUnlock && unlocked)) {
@@ -473,9 +479,9 @@ class RingAccessibilityService : AccessibilityService() {
     /** Re-applies the brightness setting to an overlay that is already on screen. */
     private fun refreshOverlayBrightness() {
         val view = ringView ?: return
-        if (previewActive) return
         val settings = RingSettings(this)
-        val percent = if (view.pixelArtEnabled) {
+        // The settings preview shows the ring only, so it follows the ring brightness.
+        val percent = if (!previewActive && view.pixelArtEnabled) {
             settings.pixelArtAlwaysOnBrightnessPercent
         } else {
             settings.alwaysOnBrightnessPercent
@@ -609,6 +615,7 @@ class RingAccessibilityService : AccessibilityService() {
         val ringActive = settings.enabled && settings.pixelArtMode != PixelArtMode.ALONE
         applySpecAppearance(view, settings, spec, null, resources.displayMetrics, spec.sender,
             pixelArtActive, ringActive, pixelArtDesign)
+        refreshOverlayBrightness()
         view.invalidate()
         return true
     }
@@ -973,7 +980,7 @@ class RingAccessibilityService : AccessibilityService() {
                     WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
                     WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
                     WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
-                    (if (persistentUntilUnlock) WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON else 0) or
+                    (if (!preview) WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON else 0) or
                     (if (!preview && keyguardLocked) WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED else 0),
                 PixelFormat.TRANSLUCENT
             ).apply {
@@ -981,14 +988,13 @@ class RingAccessibilityService : AccessibilityService() {
                 layoutInDisplayCutoutMode =
                     WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
                 // Pixel Art has its own manual brightness; the ring brightness applies otherwise.
-                if (!preview) {
-                    val brightnessPercent = if (pixelArtActive) {
-                        settings.pixelArtAlwaysOnBrightnessPercent
-                    } else {
-                        settings.alwaysOnBrightnessPercent
-                    }
-                    screenBrightness = brightnessPercent.coerceIn(0, 100) / 100f
+                // The settings preview shows the ring, so it uses the ring brightness too.
+                val brightnessPercent = if (!preview && pixelArtActive) {
+                    settings.pixelArtAlwaysOnBrightnessPercent
+                } else {
+                    settings.alwaysOnBrightnessPercent
                 }
+                screenBrightness = brightnessPercent.coerceIn(0, 100) / 100f
             }
 
             try {
@@ -997,13 +1003,22 @@ class RingAccessibilityService : AccessibilityService() {
                 if (!preview && keyguardLocked && settings.doubleTapReveal) addRevealCatcher()
                 // Attach the black, show-when-locked overlay before waking the panel.
                 // This avoids a visible interval where the normal keyguard is exposed.
-                if (!preview && displayWasDark) {
-                    val windowMs = when (mode) {
-                        RingDisplayMode.LIMITED -> settings.limitedDurationMs.toLong() + 1500L
-                        RingDisplayMode.PERIODIC -> settings.periodicOnMs.toLong() + 1500L
-                        RingDisplayMode.ALWAYS_ON -> 2500L
+                if (!preview) {
+                    if (persistentUntilUnlock) {
+                        // Always on: hold the wake lock for the whole session. A short timeout let
+                        // the panel sleep after a couple of seconds, and a dim wake lock forced the
+                        // brightness to a fixed dim value regardless of the brightness slider.
+                        val limitMs = settings.alwaysOnTimeoutMinutes
+                            .takeIf { it > 0 }?.let { it * 60_000L } ?: 0L
+                        acquireWake(limitMs, hold = true)
+                    } else if (displayWasDark) {
+                        val windowMs = when (mode) {
+                            RingDisplayMode.LIMITED -> settings.limitedDurationMs.toLong() + 1500L
+                            RingDisplayMode.PERIODIC -> settings.periodicOnMs.toLong() + 1500L
+                            else -> 2500L
+                        }
+                        acquireWake(windowMs)
                     }
-                    acquireWake(windowMs, dim = persistentUntilUnlock)
                 }
                 if (preview) {
                     view.setPreview()
@@ -1026,8 +1041,6 @@ class RingAccessibilityService : AccessibilityService() {
                             return@postGuarded
                         }
                         periodicShown++
-
-                        periodicPulseStartedAt = SystemClock.elapsedRealtime()
                     }
                     val count = specs.size.coerceAtLeast(1)
                     val windowMs = when (mode) {
@@ -1040,6 +1053,8 @@ class RingAccessibilityService : AccessibilityService() {
                         count > 1 -> (windowMs / count).coerceAtLeast(600L)
                         else -> windowMs
                     }
+                    windowEndsAt = if (mode == RingDisplayMode.ALWAYS_ON) 0L
+                        else SystemClock.elapsedRealtime() + sequenceSlotMs
                     if (mode == RingDisplayMode.ALWAYS_ON && count == 1) {
                         view.startPersistentMotion(blinkOn, blinkOff, frameMs, fade)
                     } else {
@@ -1185,10 +1200,10 @@ class RingAccessibilityService : AccessibilityService() {
             if (periodicTotal != 0 && periodicShown >= periodicTotal) {
                 cancelPeriodicSchedule()
             } else {
+                // The interval is the screen-off time: it starts counting after this window ends
+                // and the display goes dark, not from the moment the ring appeared.
                 val interval = RingSettings(this).periodicIntervalMs.toLong().coerceAtLeast(1000L)
-                val elapsed = SystemClock.elapsedRealtime() - periodicPulseStartedAt
-                val delay = (interval - elapsed).coerceAtLeast(1000L)
-                schedulePeriodicAlarm(delay)
+                schedulePeriodicAlarm(interval)
             }
         }
         finishEffectsAndSleep(view)
@@ -1392,17 +1407,21 @@ class RingAccessibilityService : AccessibilityService() {
         ignoreNextScreenOn = false
         currentSpecs = emptyList()
         currentSpecIndex = 0
+        windowEndsAt = 0L
     }
 
     @Suppress("DEPRECATION")
-    private fun acquireWake(timeoutMs: Long, dim: Boolean = false) {
+    private fun acquireWake(timeoutMs: Long, hold: Boolean = false) {
         releaseWake()
         val powerManager = getSystemService(POWER_SERVICE) as PowerManager
-        val screenLock = if (dim) PowerManager.SCREEN_DIM_WAKE_LOCK else PowerManager.SCREEN_BRIGHT_WAKE_LOCK
+        // Always a full-brightness wake lock: brightness is decided only by the brightness
+        // setting applied to the overlay window, never by a dim wake lock.
         wakeLock = powerManager.newWakeLock(
-            screenLock or PowerManager.ACQUIRE_CAUSES_WAKEUP,
+            PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP,
             "NotchGlow:wake"
-        ).also { it.acquire(timeoutMs) }
+        ).also {
+            if (hold && timeoutMs <= 0L) it.acquire() else it.acquire(timeoutMs.coerceAtLeast(1000L))
+        }
     }
 
     private fun releaseWake() {

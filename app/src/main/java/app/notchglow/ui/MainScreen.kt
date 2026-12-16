@@ -2835,25 +2835,24 @@ private fun PermissionRow(
             Text(title, style = MaterialTheme.typography.titleSmall)
             Text(status, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
         }
-        val badgeColor = when {
-            warn -> Color.Red.copy(alpha = if (warnPulse) 0.95f else 0.25f)
-            granted -> MaterialTheme.colorScheme.primary
-            else -> MaterialTheme.colorScheme.surfaceVariant
+        // The button keeps one neutral color in every state; only the "i" letter is colored:
+        // red (pulsing) while the permission is missing, green once it is really granted.
+        val letterColor = when {
+            warn -> Color(0xFFE53935).copy(alpha = if (warnPulse) 1f else 0.45f)
+            granted -> Color(0xFF43A047)
+            else -> MaterialTheme.colorScheme.onSurfaceVariant
         }
         Box(
             Modifier.size(30.dp).clip(CircleShape)
-                .background(badgeColor)
-                .border(if (warn) 1.5.dp else 0.dp, if (warn) Color.Red else Color.Transparent, CircleShape)
+                .background(Color(0xFF2A2A2A))
+                .border(1.dp, MaterialTheme.colorScheme.outline, CircleShape)
                 .clickable { showInfo = true },
             contentAlignment = Alignment.Center
         ) {
             Text("i",
-                color = when {
-                    warn -> Color.White
-                    granted -> MaterialTheme.colorScheme.onPrimary
-                    else -> MaterialTheme.colorScheme.onSurfaceVariant
-                },
-                style = MaterialTheme.typography.titleSmall)
+                color = letterColor,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold)
         }
         Spacer(Modifier.width(8.dp))
         Button(onAction) { Text(actionLabel) }
@@ -3024,10 +3023,29 @@ private fun tabIconRes(tab: MainTab): Int = when (tab) {
     MainTab.SETTINGS -> R.drawable.ic_tab_settings
 }
 
+/** Bottom corner radius of the physical display, so tab buttons match the screen's curve. */
+@Composable
+private fun rememberScreenCornerRadius(): Dp {
+    val context = LocalContext.current
+    return remember(context) {
+        val px = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            runCatching {
+                val wm = context.getSystemService(android.view.WindowManager::class.java)
+                val insets = wm.currentWindowMetrics.windowInsets
+                // 3 = RoundedCorner.POSITION_BOTTOM_LEFT, 2 = POSITION_BOTTOM_RIGHT.
+                val r = insets.getRoundedCorner(3)?.radius ?: insets.getRoundedCorner(2)?.radius
+                r ?: 0
+            }.getOrDefault(0)
+        } else 0
+        if (px > 0) (px / context.resources.displayMetrics.density).dp else 24.dp
+    }
+}
+
 /**
- * Persistent bottom navigation, following SpeakCoach's compact dock proportions.
- * The dock itself has a rounded upper edge; each tab tile has a deliberately flat top edge.
- * The same surface continues behind Android's navigation buttons so no content leaks underneath.
+ * Bottom navigation: one separate gray button per tab with a gap between them. Each button has
+ * fully rounded top corners (matching the screen corner radius) and a flat bottom edge that sits
+ * on the screen edge, so no bottom rounding is ever visible. The active tab keeps the same
+ * button shape and turns its border, icon and label blue with a subtle blue fill.
  */
 @Composable
 private fun NotchBottomBar(selectedTab: MainTab, onSelect: (MainTab) -> Unit) {
@@ -3038,53 +3056,48 @@ private fun NotchBottomBar(selectedTab: MainTab, onSelect: (MainTab) -> Unit) {
         MainTab.SETTINGS to "Settings"
     )
     val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val dockShape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
-    val tabShape = RoundedCornerShape(
-        topStart = 0.dp, topEnd = 0.dp,
-        bottomStart = 12.dp, bottomEnd = 12.dp
-    )
-
-    Column(
+    val corner = rememberScreenCornerRadius()
+    val buttonShape = RoundedCornerShape(topStart = corner, topEnd = corner, bottomStart = 0.dp, bottomEnd = 0.dp)
+    Row(
         Modifier
             .fillMaxWidth()
-            .clip(dockShape)
-            .background(MaterialTheme.colorScheme.surface)
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, dockShape)
-            .padding(start = 8.dp, end = 8.dp, top = 5.dp, bottom = navBarBottom)
+            .padding(start = 8.dp, end = 8.dp, top = 4.dp, bottom = navBarBottom)
+            .height(64.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(
-            Modifier.fillMaxWidth().height(52.dp),
-            horizontalArrangement = Arrangement.spacedBy(7.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            tabs.forEach { (tab, label) ->
-                val selected = selectedTab == tab
-                val interactionSource = remember { MutableInteractionSource() }
-                val pressed by interactionSource.collectIsPressedAsState()
-                val highlighted = selected || pressed
+        tabs.forEach { (tab, label) ->
+            val selected = selectedTab == tab
+            val interactionSource = remember { MutableInteractionSource() }
+            val pressed by interactionSource.collectIsPressedAsState()
+            val highlighted = selected || pressed
+            Box(
+                Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .clip(buttonShape)
+                    .background(if (highlighted) Color(0xFF22384A) else Color(0xFF2A2A2A))
+                    .border(
+                        width = 1.5.dp,
+                        color = if (highlighted) MaterialTheme.colorScheme.primary else Color(0xFF3A3A3A),
+                        shape = buttonShape
+                    )
+                    .clickable(
+                        interactionSource = interactionSource,
+                        indication = LocalIndication.current
+                    ) { onSelect(tab) },
+                contentAlignment = Alignment.Center
+            ) {
                 Column(
-                    Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .clip(tabShape)
-                        .background(
-                            if (selected) MaterialTheme.colorScheme.secondaryContainer
-                            else Color.Transparent
-                        )
-                        .clickable(
-                            interactionSource = interactionSource,
-                            indication = LocalIndication.current
-                        ) { onSelect(tab) }
-                        .padding(vertical = 3.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     Icon(
                         painter = painterResource(tabIconRes(tab)),
                         contentDescription = label,
                         tint = if (highlighted) MaterialTheme.colorScheme.primary
                             else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(22.dp)
+                        modifier = Modifier.size(24.dp)
                     )
                     Text(
                         label,
