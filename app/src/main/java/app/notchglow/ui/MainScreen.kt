@@ -520,6 +520,7 @@ fun MainScreen(settings: RingSettings) {
                             steps = 99
                         )
                         Text("Controls the phone display brightness whenever a notification ring is shown. It applies to every display mode. Pixel Art has its own manual brightness slider in the Pixel Art tab. This is an AOD-like fallback, not hardware Always-On Display, and it can use more battery.", style = MaterialTheme.typography.bodySmall)
+                        BrightnessPermissionNote()
                     }
                 }
             }
@@ -2071,6 +2072,7 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
                     )
                     Text("Controls the phone display brightness whenever Pixel Art is shown. It is separate from the ring brightness in the Notch Glow tab (Light appearance). This is an AOD-like fallback, not hardware Always-On Display, and it can use more battery.",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    BrightnessPermissionNote()
                 }
                 Text("Pixel Art follows the ring's Notification display mode and per-app selection. It has no separate timer or blink settings; its brightness can be adjusted separately above.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -2971,6 +2973,31 @@ private fun LabeledGroup(label: String, content: @Composable ColumnScope.() -> U
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(LabelGap)) {
         Text(label, style = MaterialTheme.typography.titleSmall)
         content()
+    }
+}
+
+/**
+ * Brightness sliders only take effect on many phones when NotchGlow may change the system
+ * brightness. Shows a clear explanation and a button until that permission is granted.
+ */
+@Composable
+private fun BrightnessPermissionNote() {
+    val ctx = LocalContext.current
+    var granted by remember { mutableStateOf(Permissions.canControlSystemBrightness(ctx)) }
+    LifecycleResumeEffect(Unit) {
+        granted = Permissions.canControlSystemBrightness(ctx)
+        onPauseOrDispose { }
+    }
+    if (granted) return
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+            "Brightness is not applied yet: allow \"Modify system settings\" for NotchGlow. Without it most phones ignore this slider on the lock screen. Your own brightness is restored after every notification.",
+            style = MaterialTheme.typography.bodySmall,
+            color = Color(0xFFE0A030)
+        )
+        Button(onClick = { Permissions.openWriteSettings(ctx) }, modifier = Modifier.fillMaxWidth()) {
+            Text("Allow brightness control")
+        }
     }
 }
 
