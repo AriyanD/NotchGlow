@@ -444,14 +444,14 @@ class RingSettings(context: Context) {
     var periodicBlinkOffMs: Int
         get() = prefs.getInt("periodic_blink_off_ms", 1000).coerceIn(250, 10_000)
         set(v) { prefs.edit().putInt("periodic_blink_off_ms", v.coerceIn(250, 10_000)).apply() }
-    /** 0 means unlimited (until the user turns the screen on). */
+    /** 0 means unlimited (until the user turns the screen on). Defaults to a balanced 5 repeats. */
     var periodicRepeatCount: Int
-        get() = prefs.getInt("periodic_repeat_count", 0).coerceIn(0, 999)
+        get() = prefs.getInt("periodic_repeat_count", 5).coerceIn(0, 999)
         set(v) { prefs.edit().putInt("periodic_repeat_count", v.coerceIn(0, 999)).apply() }
 
-    /** Mode 3: how long Always on keeps the screen on. 0 means unlimited (until unlock). */
+    /** Mode 3: how long Always on keeps the screen on. 0 means unlimited (until unlock). Defaults to 10 minutes. */
     var alwaysOnTimeoutMinutes: Int
-        get() = prefs.getInt("always_on_timeout_minutes", 0).coerceIn(0, 1440)
+        get() = prefs.getInt("always_on_timeout_minutes", 10).coerceIn(0, 1440)
         set(v) { prefs.edit().putInt("always_on_timeout_minutes", v.coerceIn(0, 1440)).apply() }
     var alwaysBlinkEnabled: Boolean
         get() = prefs.getBoolean("always_blink_enabled", prefs.getBoolean("blink_while_locked", true))
