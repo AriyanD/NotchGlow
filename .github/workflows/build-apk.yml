@@ -18,6 +18,7 @@ on:
       - new7
       - '1'
       - '2'
+      - '3'
       - feature/battery-modes
       - main
   workflow_dispatch:
