@@ -220,6 +220,11 @@ class RingSettings(context: Context) {
     var pixelArtCompact: Boolean
         get() = prefs.getBoolean("pixel_art_compact", false)
         set(v) { prefs.edit().putBoolean("pixel_art_compact", v).apply() }
+
+    /** False until the first launch finished, so the app can open on the Settings tab once. */
+    var firstLaunchCompleted: Boolean
+        get() = prefs.getBoolean("first_launch_completed", false)
+        set(v) { prefs.edit().putBoolean("first_launch_completed", v).apply() }
     var selectedPixelArtDesignId: String?
         get() = prefs.getString("pixel_art_selected_design", null)
         set(v) { prefs.edit().putString("pixel_art_selected_design", v).apply() }
