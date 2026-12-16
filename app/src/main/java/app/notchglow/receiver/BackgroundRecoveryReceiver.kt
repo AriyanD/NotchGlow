@@ -22,7 +22,7 @@ class BackgroundRecoveryReceiver : BroadcastReceiver() {
             action != Intent.ACTION_USER_UNLOCKED
         ) return
         val settings = RingSettings(context)
-        if (!settings.enabled && settings.pixelArtMode == PixelArtMode.OFF) return
+        if (!settings.enabled) return
 
         runCatching {
             ServiceHealth.ensureAccessibilityEnabled(context)
