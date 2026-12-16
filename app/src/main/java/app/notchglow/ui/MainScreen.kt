@@ -3025,9 +3025,9 @@ private fun tabIconRes(tab: MainTab): Int = when (tab) {
 }
 
 /**
- * Bottom navigation with one gray rounded button per tab. Buttons are separated by a gap, have
- * fully rounded top corners, and extend well past the bottom edge so no bottom rounding is seen.
- * The selected tab keeps the gray fill but its icon, label and border turn blue.
+ * Persistent bottom navigation, following SpeakCoach's compact dock proportions.
+ * The dock itself has a rounded upper edge; each tab tile has a deliberately flat top edge.
+ * The same surface continues behind Android's navigation buttons so no content leaks underneath.
  */
 @Composable
 private fun NotchBottomBar(selectedTab: MainTab, onSelect: (MainTab) -> Unit) {
@@ -3038,59 +3038,63 @@ private fun NotchBottomBar(selectedTab: MainTab, onSelect: (MainTab) -> Unit) {
         MainTab.SETTINGS to "Settings"
     )
     val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val barHeight = 68.dp + navBarBottom
-    val buttonShape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp, bottomStart = 0.dp, bottomEnd = 0.dp)
-    Box(Modifier.fillMaxWidth()) {
+    val dockShape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
+    val tabShape = RoundedCornerShape(
+        topStart = 0.dp, topEnd = 0.dp,
+        bottomStart = 12.dp, bottomEnd = 12.dp
+    )
+
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(dockShape)
+            .background(MaterialTheme.colorScheme.surface)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, dockShape)
+            .padding(start = 8.dp, end = 8.dp, top = 5.dp, bottom = navBarBottom)
+    ) {
         Row(
-            Modifier.fillMaxWidth().height(barHeight).padding(top = 4.dp, start = 8.dp, end = 8.dp)
-                .clipToBounds(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.Top
+            Modifier.fillMaxWidth().height(52.dp),
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
             tabs.forEach { (tab, label) ->
                 val selected = selectedTab == tab
                 val interactionSource = remember { MutableInteractionSource() }
                 val pressed by interactionSource.collectIsPressedAsState()
                 val highlighted = selected || pressed
-                Box(
-                    Modifier.weight(1f).fillMaxHeight()
+                Column(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .clip(tabShape)
+                        .background(
+                            if (selected) MaterialTheme.colorScheme.secondaryContainer
+                            else Color.Transparent
+                        )
                         .clickable(
                             interactionSource = interactionSource,
                             indication = LocalIndication.current
-                        ) { onSelect(tab) },
-                    contentAlignment = Alignment.TopCenter
+                        ) { onSelect(tab) }
+                        .padding(vertical = 3.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
                 ) {
-                    Box(
-                        Modifier.fillMaxWidth()
-                            .requiredHeight(barHeight + 24.dp)
-                            .clip(buttonShape)
-                            .background(Color(0xFF2A2A2A))
-                            .border(
-                                width = 1.5.dp,
-                                color = if (highlighted) MaterialTheme.colorScheme.primary else Color(0xFF3A3A3A),
-                                shape = buttonShape
-                            )
+                    Icon(
+                        painter = painterResource(tabIconRes(tab)),
+                        contentDescription = label,
+                        tint = if (highlighted) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(22.dp)
                     )
-                    Column(
-                        Modifier.fillMaxWidth().padding(top = 8.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        Icon(
-                            painter = painterResource(tabIconRes(tab)),
-                            contentDescription = label,
-                            tint = if (highlighted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(24.dp)
-                        )
-                        Text(
-                            label,
-                            fontSize = 10.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            textAlign = TextAlign.Center,
-                            color = if (highlighted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
+                    Text(
+                        label,
+                        fontSize = 10.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center,
+                        color = if (highlighted) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
         }
