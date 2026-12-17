@@ -7,6 +7,7 @@ import android.util.Log
 import app.notchglow.data.RingSettings
 import app.notchglow.data.PixelArtMode
 import app.notchglow.service.KeepAliveService
+import app.notchglow.service.RingAccessibilityService
 import app.notchglow.util.Permissions
 import app.notchglow.util.ServiceHealth
 
@@ -25,6 +26,9 @@ class BackgroundRecoveryReceiver : BroadcastReceiver() {
         if (!settings.enabled) return
 
         runCatching {
+            if (RingAccessibilityService.instance == null) {
+                RingAccessibilityService.restoreBorrowedBrightness(context)
+            }
             ServiceHealth.ensureAccessibilityEnabled(context)
             ServiceHealth.requestListenerRebindIfNeeded(context)
             if (settings.keepAliveNotificationEnabled &&

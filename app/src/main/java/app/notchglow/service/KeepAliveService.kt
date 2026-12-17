@@ -15,6 +15,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import app.notchglow.MainActivity
 import app.notchglow.R
+import app.notchglow.util.ServiceHealth
 
 /**
  * User-visible foreground process that keeps notification monitoring at a higher
@@ -29,6 +30,12 @@ class KeepAliveService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // A restarted process may have missed the overlay service restoring a borrowed brightness,
+        // or the notification listener may need a rebind after the system killed it.
+        if (RingAccessibilityService.instance == null) {
+            RingAccessibilityService.restoreBorrowedBrightness(this)
+        }
+        runCatching { ServiceHealth.requestListenerRebindIfNeeded(this) }
         runCatching {
             val notification = buildNotification()
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {

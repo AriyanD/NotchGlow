@@ -6,8 +6,6 @@ import android.graphics.Color
 import android.provider.AlarmClock
 import android.telecom.TelecomManager
 import android.util.Base64
-import org.json.JSONArray
-import org.json.JSONObject
 import app.notchglow.ring.RingStyle
 import java.util.Locale
 
@@ -338,44 +336,20 @@ class RingSettings(context: Context) {
     }
 
     /** Export all preferences, including app/contact rules and the complete Pixel Art gallery. */
-    fun exportBackupJson(): String {
-        val values = JSONObject()
-        prefs.all.forEach { (key, value) ->
-            val entry = JSONObject()
-            when (value) {
-                is String -> entry.put("type", "string").put("value", value)
-                is Boolean -> entry.put("type", "boolean").put("value", value)
-                is Int -> entry.put("type", "int").put("value", value)
-                is Long -> entry.put("type", "long").put("value", value)
-                is Float -> entry.put("type", "float").put("value", value.toDouble())
-                is Set<*> -> { entry.put("type", "string_set"); entry.put("value", JSONArray(value.filterIsInstance<String>())) }
-            }
-            values.put(key, entry)
-        }
-        return JSONObject().put("format", "notchglow-settings-backup").put("version", 1)
-            .put("preferences", values).toString(2)
-    }
+    fun exportBackupJson(): String = SettingsBackup.encode(prefs.all)
 
     /** Restore a validated NotchGlow backup, replacing the complete preference set. */
     fun restoreBackupJson(json: String): Boolean = runCatching {
-        val root = JSONObject(json)
-        require(root.optString("format") == "notchglow-settings-backup" && root.optInt("version") == 1)
-        val values = root.getJSONObject("preferences")
+        val values = SettingsBackup.decode(json) ?: error("Invalid or unsupported NotchGlow backup")
         val editor = prefs.edit().clear()
-        val keys = values.keys()
-        while (keys.hasNext()) {
-            val key = keys.next()
-            val entry = values.getJSONObject(key)
-            when (entry.getString("type")) {
-                "string" -> editor.putString(key, entry.getString("value"))
-                "boolean" -> editor.putBoolean(key, entry.getBoolean("value"))
-                "int" -> editor.putInt(key, entry.getInt("value"))
-                "long" -> editor.putLong(key, entry.getLong("value"))
-                "float" -> editor.putFloat(key, entry.getDouble("value").toFloat())
-                "string_set" -> {
-                    val array = entry.getJSONArray("value")
-                    editor.putStringSet(key, (0 until array.length()).map { array.getString(it) }.toSet())
-                }
+        values.forEach { (key, value) ->
+            when (value) {
+                is String -> editor.putString(key, value)
+                is Boolean -> editor.putBoolean(key, value)
+                is Int -> editor.putInt(key, value)
+                is Long -> editor.putLong(key, value)
+                is Float -> editor.putFloat(key, value)
+                is Set<*> -> editor.putStringSet(key, value.filterIsInstance<String>().toSet())
                 else -> error("Unsupported preference type")
             }
         }

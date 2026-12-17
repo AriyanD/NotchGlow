@@ -40,6 +40,7 @@ import app.notchglow.data.PixelArtMode
 import app.notchglow.ring.ContactPreviewDraft
 import app.notchglow.ring.RingView
 import app.notchglow.ring.configureRingAppearance
+import app.notchglow.util.ServiceHealth
 
 /** One ring appearance to show; a sequence of them is shown inside a single screen wake. */
 private data class OverlaySpec(
@@ -124,15 +125,23 @@ class RingAccessibilityService : AccessibilityService() {
     /**
      * Safety net for [normalScreenOverride]: if the wake for an unhandled notification did not
      * turn the display on (for example on Android 14+ without the "Turn screen on" permission),
-     * the flag must not stay set forever and block every later ring.
+     * or the normal lock screen was left (unlocked) without the expected broadcast, the flag
+     * must not stay set forever and block every later ring and wake-up.
      */
-    private val normalScreenCheckRunnable = Runnable {
+    private val normalScreenCheckRunnable: Runnable = Runnable {
         if (!normalScreenOverride) return@Runnable
-        val interactive = (getSystemService(POWER_SERVICE) as PowerManager).isInteractive
-        if (!interactive) {
+        val powerManager = getSystemService(POWER_SERVICE) as PowerManager
+        val interactive = powerManager.isInteractive
+        val keyguardLocked = (getSystemService(KEYGUARD_SERVICE) as KeyguardManager).isKeyguardLocked
+        if (!interactive || !keyguardLocked) {
             normalScreenOverride = false
             releaseWake()
             resumePeriodicAfterNormalScreen()
+        } else {
+            // Still on the normal lock screen: keep checking so a missed SCREEN_OFF or
+            // USER_PRESENT can never leave the override set for good.
+            handler.removeCallbacks(normalScreenCheckRunnable)
+            handler.postDelayed(normalScreenCheckRunnable, NORMAL_SCREEN_RECHECK_MS)
         }
     }
     private val displayEndRunnable = Runnable { onDisplayWindowEnded() }
@@ -251,6 +260,9 @@ class RingAccessibilityService : AccessibilityService() {
         runCatching { RingSettings(this).accessibilityWasGranted = true }
         // A previous run may have been killed while it still held the borrowed brightness.
         restoreSystemBrightness()
+        // If the notification listener was unbound while the app was in the background, ask
+        // Android to bind it again now that the overlay service is alive.
+        runCatching { ServiceHealth.requestListenerRebindIfNeeded(this) }
         val filter = IntentFilter().apply {
             addAction(Intent.ACTION_SCREEN_OFF)
             addAction(Intent.ACTION_SCREEN_ON)
@@ -377,6 +389,8 @@ class RingAccessibilityService : AccessibilityService() {
             settingsListenerRegistered = false
         }
         stopProximity()
+        handler.removeCallbacks(normalScreenCheckRunnable)
+        normalScreenOverride = false
         cancelPeriodicSchedule()
         digestRunnables.values.forEach { handler.removeCallbacks(it) }
         digestRunnables.clear()
@@ -452,6 +466,14 @@ class RingAccessibilityService : AccessibilityService() {
         if (!settings.enabled) return false
         return pkg == null || settings.isAppEnabled(pkg)
     }
+
+    /**
+     * True when the resolved Pixel Art (saved design or the current canvas) has at least one lit
+     * cell. An empty design would otherwise paint nothing on the opaque black overlay, leaving a
+     * completely black screen until the window ends.
+     */
+    private fun pixelArtHasContent(settings: RingSettings, design: PixelArtDesign?): Boolean =
+        (design?.colors ?: settings.pixelArtColors()).any { it != 0 }
 
     /**
      * Called whenever a relevant setting changes. Anything queued or already on screen for an app
@@ -534,41 +556,57 @@ class RingAccessibilityService : AccessibilityService() {
      * call fails quietly and only the window brightness is used.
      */
     private fun applySystemBrightness(percent: Int) {
-        runCatching {
-            val resolver = contentResolver
-            val prefs = brightnessPrefs
-            if (!prefs.contains(KEY_BRIGHTNESS_BACKUP)) {
-                val mode = Settings.System.getInt(resolver, Settings.System.SCREEN_BRIGHTNESS_MODE,
+        val resolver = contentResolver
+        val prefs = brightnessPrefs
+        val hadBackup = prefs.contains(KEY_BRIGHTNESS_BACKUP)
+        val originalMode: Int
+        val originalValue: Int
+        try {
+            originalMode = if (hadBackup) {
+                prefs.getInt(KEY_BRIGHTNESS_MODE_BACKUP, Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL)
+            } else {
+                Settings.System.getInt(resolver, Settings.System.SCREEN_BRIGHTNESS_MODE,
                     Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL)
-                val value = Settings.System.getInt(resolver, Settings.System.SCREEN_BRIGHTNESS, 128)
-                prefs.edit()
-                    .putInt(KEY_BRIGHTNESS_BACKUP, value)
-                    .putInt(KEY_BRIGHTNESS_MODE_BACKUP, mode)
-                    .commit()
             }
-            Settings.System.putInt(resolver, Settings.System.SCREEN_BRIGHTNESS_MODE,
+            originalValue = if (hadBackup) prefs.getInt(KEY_BRIGHTNESS_BACKUP, -1)
+            else Settings.System.getInt(resolver, Settings.System.SCREEN_BRIGHTNESS, 128)
+        } catch (t: Throwable) {
+            Log.w(TAG, "Unable to read system brightness: $t")
+            return
+        }
+        if (!hadBackup) {
+            prefs.edit()
+                .putInt(KEY_BRIGHTNESS_BACKUP, originalValue)
+                .putInt(KEY_BRIGHTNESS_MODE_BACKUP, originalMode)
+                .commit()
+        }
+        val target = (percent.coerceIn(0, 100) * 255 / 100).coerceIn(1, 255)
+        val applied = runCatching {
+            val modeOk = Settings.System.putInt(resolver, Settings.System.SCREEN_BRIGHTNESS_MODE,
                 Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL)
-            val target = (percent.coerceIn(0, 100) * 255 / 100).coerceIn(1, 255)
-            Settings.System.putInt(resolver, Settings.System.SCREEN_BRIGHTNESS, target)
-        }.onFailure {
+            val valueOk = Settings.System.putInt(resolver, Settings.System.SCREEN_BRIGHTNESS, target)
+            modeOk && valueOk
+        }.getOrElse {
             Log.w(TAG, "System brightness not applied (grant WRITE_SECURE_SETTINGS or WRITE_SETTINGS): $it")
-            // Nothing was changed, so there is nothing to restore later.
-            brightnessPrefs.edit().remove(KEY_BRIGHTNESS_BACKUP).remove(KEY_BRIGHTNESS_MODE_BACKUP).apply()
+            false
+        }
+        if (!applied) {
+            // Never leave the phone darker than the user had it: put the original values back.
+            runCatching {
+                if (originalValue >= 0) {
+                    Settings.System.putInt(resolver, Settings.System.SCREEN_BRIGHTNESS, originalValue)
+                }
+                Settings.System.putInt(resolver, Settings.System.SCREEN_BRIGHTNESS_MODE, originalMode)
+            }
+            if (!hadBackup) {
+                prefs.edit().remove(KEY_BRIGHTNESS_BACKUP).remove(KEY_BRIGHTNESS_MODE_BACKUP).apply()
+            }
         }
     }
 
     /** Gives the phone back the brightness and mode it had before NotchGlow borrowed it. */
     private fun restoreSystemBrightness() {
-        val prefs = brightnessPrefs
-        if (!prefs.contains(KEY_BRIGHTNESS_BACKUP)) return
-        val value = prefs.getInt(KEY_BRIGHTNESS_BACKUP, -1)
-        val mode = prefs.getInt(KEY_BRIGHTNESS_MODE_BACKUP, Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL)
-        runCatching {
-            val resolver = contentResolver
-            if (value >= 0) Settings.System.putInt(resolver, Settings.System.SCREEN_BRIGHTNESS, value)
-            Settings.System.putInt(resolver, Settings.System.SCREEN_BRIGHTNESS_MODE, mode)
-        }
-        prefs.edit().remove(KEY_BRIGHTNESS_BACKUP).remove(KEY_BRIGHTNESS_MODE_BACKUP).commit()
+        restoreBorrowedBrightness(this)
     }
 
     /**
@@ -596,8 +634,7 @@ class RingAccessibilityService : AccessibilityService() {
             ignoreNextScreenOn = true
             ignoreScreenOnUntil = now + SCREEN_ON_IGNORE_SHORT_MS
             acquireWake(UNHANDLED_WAKE_TIMEOUT_MS)
-            handler.removeCallbacks(normalScreenCheckRunnable)
-            handler.postDelayed(normalScreenCheckRunnable, NORMAL_SCREEN_CHECK_MS)
+            scheduleNormalScreenCheck()
             return
         }
         // A ring is on screen: stop it for good, then step aside completely.
@@ -613,11 +650,15 @@ class RingAccessibilityService : AccessibilityService() {
         handler.removeCallbacks(alwaysOnTimeoutRunnable)
         hideRing()
         normalScreenOverride = true
+        scheduleNormalScreenCheck()
         if (interactive) return
         // This wake is ours: it must not look like the user waking the phone.
         ignoreNextScreenOn = true
         ignoreScreenOnUntil = now + SCREEN_ON_IGNORE_SHORT_MS
         acquireWake(UNHANDLED_WAKE_TIMEOUT_MS)
+    }
+
+    private fun scheduleNormalScreenCheck() {
         handler.removeCallbacks(normalScreenCheckRunnable)
         handler.postDelayed(normalScreenCheckRunnable, NORMAL_SCREEN_CHECK_MS)
     }
@@ -632,7 +673,8 @@ class RingAccessibilityService : AccessibilityService() {
         val settings = RingSettings(this)
         if (!settings.enabled || settings.ringDisplayMode != RingDisplayMode.PERIODIC ||
             RingNotificationListener.trackedRingKeyCount <= 0 ||
-            (periodicTotal != 0 && periodicShown >= periodicTotal)
+            (periodicTotal != 0 && periodicShown >= periodicTotal) ||
+            !(getSystemService(KEYGUARD_SERVICE) as KeyguardManager).isKeyguardLocked
         ) {
             cancelPeriodicSchedule()
             return
@@ -654,9 +696,17 @@ class RingAccessibilityService : AccessibilityService() {
         currentBaseColor = spec.color
         currentSenderName = spec.sender
         currentNotificationColors = spec.colors
-        val pixelArtActive = settings.enabled && settings.pixelArtMode != PixelArtMode.OFF
-        val pixelArtDesign = if (pixelArtActive) settings.resolvePixelArtDesign(spec.pkg, spec.sender) else null
-        val ringActive = settings.enabled && settings.pixelArtMode != PixelArtMode.ALONE
+        val appSelected = spec.pkg == null || settings.isAppEnabled(spec.pkg)
+        val pixelArtRequested = settings.enabled &&
+            settings.pixelArtMode != PixelArtMode.OFF && appSelected
+        val resolvedPixelArt = if (pixelArtRequested)
+            settings.resolvePixelArtDesign(spec.pkg, spec.sender) else null
+        val pixelArtActive = pixelArtRequested && pixelArtHasContent(settings, resolvedPixelArt)
+        val pixelArtDesign = if (pixelArtActive) resolvedPixelArt else null
+        // Pixel Art ALONE with an empty design must never leave a blank black screen: fall back to
+        // the ring so the user still sees something on the lock screen.
+        val ringActive = settings.enabled && appSelected &&
+            (settings.pixelArtMode != PixelArtMode.ALONE || !pixelArtActive)
         applySpecAppearance(view, settings, spec, null, resources.displayMetrics, spec.sender,
             pixelArtActive, ringActive, pixelArtDesign)
         overlayShowsPixelArt = pixelArtActive
@@ -963,11 +1013,15 @@ class RingAccessibilityService : AccessibilityService() {
             val draft = if (preview) previewContactDraft else contactDraft
             // Pixel Art follows the ring's per-app enablement and has no separate schedule.
             val appSelectedForEffects = sourcePackage == null || settings.isAppEnabled(sourcePackage)
-            val pixelArtActive = !preview && settings.enabled && settings.pixelArtMode != PixelArtMode.OFF && appSelectedForEffects
-            val pixelArtDesign = if (pixelArtActive)
+            val pixelArtRequested = !preview && settings.enabled &&
+                settings.pixelArtMode != PixelArtMode.OFF && appSelectedForEffects
+            val resolvedPixelArt = if (pixelArtRequested)
                 settings.resolvePixelArtDesign(sourcePackage, effectiveSender) else null
-            val ringActive = preview || (settings.enabled && settings.pixelArtMode != PixelArtMode.ALONE &&
-                appSelectedForEffects)
+            val pixelArtActive = pixelArtRequested && pixelArtHasContent(settings, resolvedPixelArt)
+            val pixelArtDesign = if (pixelArtActive) resolvedPixelArt else null
+            // Fall back to the ring when Pixel Art ALONE has no lit pixels to draw.
+            val ringActive = preview || (settings.enabled && appSelectedForEffects &&
+                (settings.pixelArtMode != PixelArtMode.ALONE || !pixelArtActive))
             if (!preview && !ringActive && !pixelArtActive) {
                 if (continuePeriodic) cancelPeriodicSchedule()
                 return@postGuarded
@@ -1270,9 +1324,12 @@ class RingAccessibilityService : AccessibilityService() {
         currentBaseColor = spec.color
         currentNotificationColors = spec.colors
         val appSelected = spec.pkg == null || settings.isAppEnabled(spec.pkg)
-        val pixelArtActive = settings.enabled && settings.pixelArtMode != PixelArtMode.OFF && appSelected
-        val pixelArtDesign = if (pixelArtActive) settings.resolvePixelArtDesign(spec.pkg, spec.sender) else null
-        val ringActive = settings.enabled && settings.pixelArtMode != PixelArtMode.ALONE && appSelected
+        val pixelArtRequested = settings.enabled && settings.pixelArtMode != PixelArtMode.OFF && appSelected
+        val resolvedPixelArt = if (pixelArtRequested) settings.resolvePixelArtDesign(spec.pkg, spec.sender) else null
+        val pixelArtActive = pixelArtRequested && pixelArtHasContent(settings, resolvedPixelArt)
+        val pixelArtDesign = if (pixelArtActive) resolvedPixelArt else null
+        val ringActive = settings.enabled && appSelected &&
+            (settings.pixelArtMode != PixelArtMode.ALONE || !pixelArtActive)
         applySpecAppearance(view, settings, spec, null, resources.displayMetrics, spec.sender,
             pixelArtActive, ringActive, pixelArtDesign)
         overlayShowsPixelArt = pixelArtActive
@@ -1512,6 +1569,8 @@ class RingAccessibilityService : AccessibilityService() {
         private const val UNHANDLED_WAKE_TIMEOUT_MS = 5_000L
         /** How long to wait for that wake before giving up the normal-screen reservation. */
         private const val NORMAL_SCREEN_CHECK_MS = 2_500L
+        /** Re-check interval while the normal lock screen is still showing. */
+        private const val NORMAL_SCREEN_RECHECK_MS = 5_000L
         private const val PROXIMITY_MAX_WAIT_MS = 60_000L
         private const val PERIODIC_REQUEST_CODE = 4102
         private const val ACTION_PERIODIC_PULSE = "app.notchglow.action.PERIODIC_PULSE"
@@ -1537,6 +1596,33 @@ class RingAccessibilityService : AccessibilityService() {
             } else {
                 pending = request
                 Log.w(TAG, "Accessibility service not connected; ring queued")
+            }
+        }
+
+        /**
+         * Restores a brightness/mode borrowed by a ring session, even if the service process was
+         * killed before it could restore it itself. Keeps the backup when Android rejects the write
+         * so a later call can retry instead of leaving the screen permanently dim.
+         */
+        fun restoreBorrowedBrightness(context: Context) {
+            val prefs = context.getSharedPreferences(SETTINGS_PREFS_NAME, Context.MODE_PRIVATE)
+            if (!prefs.contains(KEY_BRIGHTNESS_BACKUP)) return
+            val value = prefs.getInt(KEY_BRIGHTNESS_BACKUP, -1)
+            val mode = prefs.getInt(KEY_BRIGHTNESS_MODE_BACKUP, Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL)
+            val resolver = context.contentResolver
+            val restored = runCatching {
+                val valueOk = value < 0 ||
+                    Settings.System.putInt(resolver, Settings.System.SCREEN_BRIGHTNESS, value)
+                val modeOk = Settings.System.putInt(resolver, Settings.System.SCREEN_BRIGHTNESS_MODE, mode)
+                valueOk && modeOk
+            }.getOrElse {
+                Log.w(TAG, "Unable to restore system brightness: $it")
+                false
+            }
+            if (restored) {
+                prefs.edit().remove(KEY_BRIGHTNESS_BACKUP).remove(KEY_BRIGHTNESS_MODE_BACKUP).commit()
+            } else {
+                Log.w(TAG, "System brightness restore was rejected; keeping the backup for a retry")
             }
         }
 

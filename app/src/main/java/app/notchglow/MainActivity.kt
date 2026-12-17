@@ -9,6 +9,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.Surface
 import app.notchglow.data.RingSettings
+import app.notchglow.service.RingAccessibilityService
 import app.notchglow.ui.MainScreen
 import app.notchglow.util.ServiceHealth
 
@@ -50,6 +51,11 @@ class MainActivity : ComponentActivity() {
     }
     override fun onResume() {
         super.onResume()
+        // If the process was killed while a ring had borrowed the system brightness, heal it here
+        // as soon as the user opens the app, even if the overlay service is not connected yet.
+        if (RingAccessibilityService.instance == null) {
+            RingAccessibilityService.restoreBorrowedBrightness(this)
+        }
         ServiceHealth.check(this)
     }
 }

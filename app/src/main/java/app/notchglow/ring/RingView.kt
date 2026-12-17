@@ -1,6 +1,5 @@
 package app.notchglow.ring
 
-import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BlendMode
@@ -15,9 +14,9 @@ import android.graphics.RadialGradient
 import android.graphics.Shader
 import android.graphics.SweepGradient
 import android.os.SystemClock
+import android.view.Choreographer
 import android.view.View
 import android.view.WindowInsets
-import android.view.animation.LinearInterpolator
 import androidx.core.graphics.ColorUtils
 import app.notchglow.util.LedGlow
 import kotlin.math.PI
@@ -57,10 +56,18 @@ class RingView(context: Context) : View(context) {
             if (field == value) return
             field = value
             if (!previewMode) return
+            val now = SystemClock.uptimeMillis()
             if (value) {
-                animator?.pause()
+                if (animationRunning && animationPausedAtMs == 0L) {
+                    animationPausedAtMs = now
+                    Choreographer.getInstance().removeFrameCallback(animationFrame)
+                }
             } else {
-                animator?.resume()
+                if (animationPausedAtMs != 0L) {
+                    animationPausedTotalMs += now - animationPausedAtMs
+                    animationPausedAtMs = 0L
+                }
+                if (animationRunning) Choreographer.getInstance().postFrameCallback(animationFrame)
                 invalidate()
             }
         }
@@ -83,7 +90,36 @@ class RingView(context: Context) : View(context) {
     private var cy = 0f
     private var r = 0f
     private var t = 0f
-    private var animator: ValueAnimator? = null
+    // Time-driven animation instead of ValueAnimator: ValueAnimator is paused or skipped
+    // entirely when the system "Animator duration scale" is 0 ("Remove animations", some
+    // battery savers). That left the black overlay on screen with the ring stuck at alpha 0,
+    // i.e. a completely black screen. The frame clock below always advances while attached.
+    private var animationRunning = false
+    private var animationLoop = false
+    private var animationDurationMs = 1L
+    private var animationStartMs = 0L
+    private var animationPausedAtMs = 0L
+    private var animationPausedTotalMs = 0L
+    private val animationFrame = object : Choreographer.FrameCallback {
+        override fun doFrame(frameTimeNanos: Long) {
+            if (!animationRunning) return
+            if (previewMode && animationPaused) return
+            val now = SystemClock.uptimeMillis()
+            val elapsed = (now - animationStartMs - animationPausedTotalMs).coerceAtLeast(0L)
+            if (animationDurationMs <= 0L) {
+                t = 1f
+                animationRunning = false
+            } else if (animationLoop) {
+                t = (elapsed % animationDurationMs).toFloat() / animationDurationMs.toFloat()
+            } else {
+                val fraction = elapsed.toFloat() / animationDurationMs.toFloat()
+                t = fraction.coerceIn(0f, 1f)
+                if (fraction >= 1f) animationRunning = false
+            }
+            invalidate()
+            if (animationRunning) Choreographer.getInstance().postFrameCallback(this)
+        }
+    }
     private var blinkAlpha = 1f
     // Blink is derived from the clock on every frame (not from a ValueAnimator), so it cannot get
     // stuck at alpha 0 if the animator is ended/skipped by the system. The same alpha is applied
@@ -114,6 +150,7 @@ class RingView(context: Context) : View(context) {
     }
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
+        stopTimeAnimation()
         cancelBlinkTick()
         pixelArtBitmap?.recycle()
         pixelArtBitmap = null
@@ -131,7 +168,7 @@ class RingView(context: Context) : View(context) {
         if (mx != null && my != null) {
             cx = mx
             cy = my
-            r = manualRadiusPx ?: (10 * resources.displayMetrics.density)
+            r = manualRadiusPx?.takeIf { it > 0f } ?: (10 * resources.displayMetrics.density)
             return
         }
         val dm = resources.displayMetrics
@@ -154,38 +191,23 @@ class RingView(context: Context) : View(context) {
         frameMs: Long = 0L,
         fade: Boolean = true
     ) {
-        animator?.cancel()
+        stopTimeAnimation()
         previewMode = false
         persistentMode = false
         configureBlink(blinkOnMs, blinkOffMs, frameMs, fade)
         t = 0f
         invalidate()
-        animator = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = durationMs
-            interpolator = LinearInterpolator()
-            addUpdateListener { t = it.animatedFraction; invalidate() }
-            start()
-        }
+        startTimeAnimation(durationMs.coerceAtLeast(1L), loop = false)
     }
 
     fun setPreview() {
-        animator?.cancel()
-        animator = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 1_800L
-            repeatMode = ValueAnimator.RESTART
-            repeatCount = ValueAnimator.INFINITE
-            interpolator = LinearInterpolator()
-            addUpdateListener {
-                t = it.animatedValue as Float
-                invalidate()
-            }
-            start()
-        }
+        stopTimeAnimation()
         configureBlink(0L, 0L)
         previewMode = true
         persistentMode = false
         t = 0f
         invalidate()
+        startTimeAnimation(1_800L, loop = true)
     }
 
     fun startPersistentMotion(
@@ -194,36 +216,37 @@ class RingView(context: Context) : View(context) {
         frameMs: Long = 0L,
         fade: Boolean = true
     ) {
-        animator?.cancel()
-        animator = null
+        stopTimeAnimation()
         previewMode = false
         persistentMode = true
         configureBlink(blinkOnMs, blinkOffMs, frameMs, fade)
         t = 0.5f
-        when (motionStyle) {
-            RingStyle.PULSE -> {
-                animator = ValueAnimator.ofFloat(0f, 1f).apply {
-                    duration = 1_200L
-                    repeatMode = ValueAnimator.RESTART
-                    repeatCount = ValueAnimator.INFINITE
-                    interpolator = LinearInterpolator()
-                    addUpdateListener { t = it.animatedValue as Float; invalidate() }
-                    start()
-                }
-            }
-            RingStyle.SWEEP -> {
-                animator = ValueAnimator.ofFloat(0f, 1f).apply {
-                    duration = 1_800L
-                    repeatMode = ValueAnimator.RESTART
-                    repeatCount = ValueAnimator.INFINITE
-                    interpolator = LinearInterpolator()
-                    addUpdateListener { t = it.animatedValue as Float; invalidate() }
-                    start()
-                }
-            }
-            else -> Unit
+        val loopMs = when (motionStyle) {
+            RingStyle.PULSE -> 1_200L
+            RingStyle.SWEEP -> 1_800L
+            else -> 0L
         }
+        if (loopMs > 0L) startTimeAnimation(loopMs, loop = true)
         invalidate()
+    }
+
+    private fun startTimeAnimation(durationMs: Long, loop: Boolean) {
+        stopTimeAnimation()
+        animationDurationMs = durationMs.coerceAtLeast(1L)
+        animationLoop = loop
+        animationStartMs = SystemClock.uptimeMillis()
+        animationPausedTotalMs = 0L
+        animationPausedAtMs = if (previewMode && animationPaused) animationStartMs else 0L
+        animationRunning = true
+        if (animationPausedAtMs == 0L) Choreographer.getInstance().postFrameCallback(animationFrame)
+    }
+
+    private fun stopTimeAnimation() {
+        if (!animationRunning && animationPausedAtMs == 0L) return
+        animationRunning = false
+        animationPausedAtMs = 0L
+        animationPausedTotalMs = 0L
+        Choreographer.getInstance().removeFrameCallback(animationFrame)
     }
 
     private fun configureBlink(onMs: Long, offMs: Long, frameMs: Long = 0L, fade: Boolean = true) {
@@ -243,8 +266,7 @@ class RingView(context: Context) : View(context) {
     }
 
     fun stop() {
-        animator?.cancel()
-        animator = null
+        stopTimeAnimation()
         cancelBlinkTick()
         blinkAlpha = 1f
         blinkOnMs = 0L
@@ -260,8 +282,7 @@ class RingView(context: Context) : View(context) {
      * on screen. This clears both the ring strokes and their Paint shadow glow.
      */
     fun finishAnimation() {
-        animator?.cancel()
-        animator = null
+        stopTimeAnimation()
         previewMode = false
         t = 1f
         invalidate()
@@ -342,6 +363,14 @@ class RingView(context: Context) : View(context) {
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
+        // Never leave a black window with nothing drawn if the window insets never arrived
+        // (some ROMs skip them for accessibility overlays). Fall back to the default camera spot.
+        if (width > 0 && height > 0 && r <= 0f) {
+            val dm = resources.displayMetrics
+            cx = manualCenterX ?: (width / 2f)
+            cy = manualCenterY ?: (24f * dm.density)
+            r = manualRadiusPx?.takeIf { it > 0f } ?: (10f * dm.density)
+        }
         if (blinkOnMs > 0L && blinkOffMs > 0L) {
             val elapsed = SystemClock.uptimeMillis() - blinkStartMs
             blinkAlpha = blinkOnOffAlpha(elapsed, blinkOnMs, blinkOffMs)

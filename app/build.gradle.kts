@@ -95,4 +95,6 @@ dependencies {
     implementation(libs.androidx.lifecycle.runtime.compose)
 
     testImplementation("junit:junit:4.13.2")
+    // Real org.json implementation for JVM unit tests (android.jar only ships stubs).
+    testImplementation("org.json:json:20231013")
 }

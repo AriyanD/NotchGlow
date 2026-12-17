@@ -762,7 +762,7 @@ fun MainScreen(settings: RingSettings) {
             }
             item {
                 SectionCard("Backup and restore") {
-                    Text("Backup includes all preferences, app/contact customizations and saved Pixel Art designs.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Backup includes all preferences, app/contact customizations, the complete saved Pixel Art gallery, the current Pixel Art canvas and every app/contact Pixel Art assignment. Built-in Pixel Art presets are part of the app and are always available after a restore.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                         Button(onClick = { exportBackupLauncher.launch("notchglow-settings-backup.json") }) { Text("Export backup") }
                         Spacer(Modifier.width(10.dp))
