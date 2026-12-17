@@ -100,20 +100,11 @@ class RingAccessibilityService : AccessibilityService() {
     private var periodicSpecs: List<OverlaySpec> = emptyList()
 
     /**
-     * A ring session interrupted by an unhandled app's notification. NotchGlow removes its black
-     * overlay so the phone shows that notification normally; once the display goes dark again the
-     * interrupted session continues from here.
+     * True while the phone's normal lock screen is shown instead of a NotchGlow overlay, after a
+     * notification from an app NotchGlow is not handling. While it is set, no overlay may cover
+     * the lock screen. It is cleared when the display goes dark again or the user unlocks.
      */
-    private data class InterruptedSession(
-        val specs: List<OverlaySpec>,
-        val mode: RingDisplayMode,
-        val remainingWindowMs: Long
-    )
-    private var interruptedSession: InterruptedSession? = null
-    /** True while the phone's normal lock screen is shown instead of a NotchGlow overlay. */
     private var normalScreenOverride = false
-    /** When the visible Limited-time window ends (used to resume after an interruption). */
-    private var windowEndsAt = 0L
 
     // Runs shortly after the last notification behind the ring disappeared.
     private val ringNotificationsClearedRunnable = Runnable {
@@ -121,7 +112,6 @@ class RingAccessibilityService : AccessibilityService() {
         if (RingNotificationListener.trackedRingKeyCount > 0) return@Runnable
         if (previewActive) return@Runnable
         cancelPeriodicSchedule()
-        interruptedSession = null
         val view = ringView ?: return@Runnable
         finishEffectsAndSleep(view)
     }
@@ -130,6 +120,20 @@ class RingAccessibilityService : AccessibilityService() {
     private val sleepFallbackRunnable = Runnable {
         // Sleep request did not take effect in time: stop holding a black screen.
         if (sleepingAfterClear) hideRing()
+    }
+    /**
+     * Safety net for [normalScreenOverride]: if the wake for an unhandled notification did not
+     * turn the display on (for example on Android 14+ without the "Turn screen on" permission),
+     * the flag must not stay set forever and block every later ring.
+     */
+    private val normalScreenCheckRunnable = Runnable {
+        if (!normalScreenOverride) return@Runnable
+        val interactive = (getSystemService(POWER_SERVICE) as PowerManager).isInteractive
+        if (!interactive) {
+            normalScreenOverride = false
+            releaseWake()
+            resumePeriodicAfterNormalScreen()
+        }
     }
     private val displayEndRunnable = Runnable { onDisplayWindowEnded() }
     private val alwaysOnTimeoutRunnable = Runnable { onAlwaysOnTimeout() }
@@ -195,9 +199,13 @@ class RingAccessibilityService : AccessibilityService() {
                         hideRing()
                     } else if (normalScreenOverride) {
                         // The normal lock screen was shown for an unhandled notification and the
-                        // display is dark again: continue whatever NotchGlow was doing before.
+                        // display is dark again. End the override; the ring that was interrupted is
+                        // NOT resumed, because bringing the black overlay back would hide the normal
+                        // lock screen and the notification that interrupted it.
                         normalScreenOverride = false
-                        resumeAfterNormalScreen()
+                        handler.removeCallbacks(normalScreenCheckRunnable)
+                        hideRing()
+                        resumePeriodicAfterNormalScreen()
                     } else if (!persistentUntilUnlock) {
                         // A timed window ended or the user turned the display off. Do not leave a
                         // black overlay behind. A user power-off during a Periodic pulse stops the
@@ -227,6 +235,9 @@ class RingAccessibilityService : AccessibilityService() {
                     suppressed.clear()
                     digestRunnables.values.forEach { handler.removeCallbacks(it) }
                     digestRunnables.clear()
+                    // The user unlocked the phone: the normal lock screen is gone.
+                    normalScreenOverride = false
+                    handler.removeCallbacks(normalScreenCheckRunnable)
                     if (ringView != null || previewActive) hideRing()
                 }
             }
@@ -470,10 +481,6 @@ class RingAccessibilityService : AccessibilityService() {
         periodicSpecs = periodicSpecs.filter { effectsWanted(settings, it.pkg) }
         if (periodicActive && periodicSpecs.isEmpty()) cancelPeriodicSchedule()
 
-        interruptedSession?.let { session ->
-            if (session.specs.none { effectsWanted(settings, it.pkg) }) interruptedSession = null
-        }
-
         if (ringView != null && currentSpecs.none { effectsWanted(settings, it.pkg) }) {
             cancelPeriodicSchedule()
             hideRing()
@@ -567,8 +574,9 @@ class RingAccessibilityService : AccessibilityService() {
     /**
      * A notification from an app NotchGlow is NOT handling (app switched off, rings disabled, or
      * "Enable app" off) arrived. The phone must show it exactly like a normal phone would, even
-     * while a ring is on screen: any visible ring/black overlay is removed, the display is woken
-     * fully, and the interrupted session is remembered so it continues after the screen goes dark.
+     * while a ring is on screen: any visible ring/black overlay is removed and the normal lock
+     * screen is left alone. The interrupted ring is not resumed later; otherwise its black overlay
+     * would come back over the normal lock screen and hide the notification that interrupted it.
      */
     private fun yieldToNormalLockScreen() {
         // Called on the service handler: remove our overlay and let Android show the alert.
@@ -588,85 +596,48 @@ class RingAccessibilityService : AccessibilityService() {
             ignoreNextScreenOn = true
             ignoreScreenOnUntil = now + SCREEN_ON_IGNORE_SHORT_MS
             acquireWake(UNHANDLED_WAKE_TIMEOUT_MS)
+            handler.removeCallbacks(normalScreenCheckRunnable)
+            handler.postDelayed(normalScreenCheckRunnable, NORMAL_SCREEN_CHECK_MS)
             return
         }
-        // A ring is on screen: remember what it was doing, then step aside completely.
-        captureInterruptedSession(now)
+        // A ring is on screen: stop it for good, then step aside completely.
+        val interruptedMode = activeMode
+        if (interruptedMode == RingDisplayMode.PERIODIC) {
+            // Keep the Periodic schedule data; the next pulse is planned after the normal
+            // screen goes dark again (never an immediate overlay over the notification).
+            cancelPeriodicAlarm()
+        } else {
+            cancelPeriodicSchedule()
+        }
         handler.removeCallbacks(displayEndRunnable)
         handler.removeCallbacks(alwaysOnTimeoutRunnable)
         hideRing()
         normalScreenOverride = true
         if (interactive) return
-        // This wake is ours: it must not look like the user waking the phone, otherwise a
-        // Periodic schedule for a still-unread notification of a selected app would be cancelled.
+        // This wake is ours: it must not look like the user waking the phone.
         ignoreNextScreenOn = true
         ignoreScreenOnUntil = now + SCREEN_ON_IGNORE_SHORT_MS
         acquireWake(UNHANDLED_WAKE_TIMEOUT_MS)
+        handler.removeCallbacks(normalScreenCheckRunnable)
+        handler.postDelayed(normalScreenCheckRunnable, NORMAL_SCREEN_CHECK_MS)
     }
 
-    /** Stores the visible session (if any) so it can continue after the normal screen goes dark. */
-    private fun captureInterruptedSession(now: Long) {
-        val mode = activeMode ?: return
-        val specs = currentSpecs.drop(currentSpecIndex)
-        if (specs.isEmpty()) return
-        interruptedSession = when (mode) {
-            RingDisplayMode.PERIODIC -> if (periodicActive) {
-                InterruptedSession(specs, mode, remainingWindowMs = 0L)
-            } else null
-            RingDisplayMode.LIMITED -> InterruptedSession(
-                specs, mode, remainingWindowMs = (windowEndsAt - now).coerceAtLeast(0L)
-            )
-            // Always on ends when the display goes dark, exactly like a normal Always-on session.
-            RingDisplayMode.ALWAYS_ON -> null
-        }
-    }
-
-    /** Called on SCREEN_OFF after the normal lock screen was shown for an unhandled notification. */
-    private fun resumeAfterNormalScreen() {
-        val session = interruptedSession
-        interruptedSession = null
+    /**
+     * Continues a Periodic schedule after the normal lock screen was shown for an unhandled app.
+     * The pulse that was interrupted is not shown again immediately; only the next pulse, after
+     * the configured off interval, is planned.
+     */
+    private fun resumePeriodicAfterNormalScreen() {
+        if (!periodicActive) return
         val settings = RingSettings(this)
-        if (!settings.enabled) {
+        if (!settings.enabled || settings.ringDisplayMode != RingDisplayMode.PERIODIC ||
+            RingNotificationListener.trackedRingKeyCount <= 0 ||
+            (periodicTotal != 0 && periodicShown >= periodicTotal)
+        ) {
             cancelPeriodicSchedule()
             return
         }
-        val keyguardLocked = (getSystemService(KEYGUARD_SERVICE) as KeyguardManager).isKeyguardLocked
-        if (!keyguardLocked) {
-            cancelPeriodicSchedule()
-            return
-        }
-        if (session == null) {
-            // No ring was on screen: a Periodic repetition may have been waiting between pulses.
-            if (periodicActive) {
-                if (periodicTotal != 0 && periodicShown >= periodicTotal) {
-                    cancelPeriodicSchedule()
-                } else {
-                    schedulePeriodicAlarm(settings.periodicIntervalMs.toLong().coerceAtLeast(1000L))
-                }
-            }
-            return
-        }
-        when (session.mode) {
-            RingDisplayMode.PERIODIC -> {
-                if (!periodicActive) return
-                if (periodicTotal != 0 && periodicShown >= periodicTotal) {
-                    cancelPeriodicSchedule()
-                    return
-                }
-                // The off interval starts now, after the normal screen has gone dark.
-                schedulePeriodicAlarm(settings.periodicIntervalMs.toLong().coerceAtLeast(1000L))
-            }
-            RingDisplayMode.LIMITED -> {
-                val specs = session.specs.filter { effectsWanted(settings, it.pkg) }
-                if (specs.isEmpty()) return
-                if (session.remainingWindowMs < MIN_RESUME_WINDOW_MS) {
-                    recordCooldownFor(session.specs)
-                    return
-                }
-                showOverlay(specs, screenOffAtPost = true, windowOverrideMs = session.remainingWindowMs)
-            }
-            RingDisplayMode.ALWAYS_ON -> Unit
-        }
+        schedulePeriodicAlarm(settings.periodicIntervalMs.toLong().coerceAtLeast(1000L))
     }
 
     private fun RingRequest.toSpec() = OverlaySpec(color, sourcePackage, notificationColors, senderName)
@@ -933,7 +904,6 @@ class RingAccessibilityService : AccessibilityService() {
         screenOffAtPost: Boolean = true,
         continuePeriodic: Boolean = false,
         contactDraft: ContactPreviewDraft? = null,
-        windowOverrideMs: Long? = null,
     ) {
         if (specs.isEmpty()) return
         postGuarded {
@@ -1114,7 +1084,7 @@ class RingAccessibilityService : AccessibilityService() {
                     }
                     val count = specs.size.coerceAtLeast(1)
                     val windowMs = when (mode) {
-                        RingDisplayMode.LIMITED -> windowOverrideMs ?: settings.limitedDurationMs.toLong()
+                        RingDisplayMode.LIMITED -> settings.limitedDurationMs.toLong()
                         RingDisplayMode.PERIODIC -> settings.periodicOnMs.toLong()
                         RingDisplayMode.ALWAYS_ON -> 0L
                     }
@@ -1123,8 +1093,6 @@ class RingAccessibilityService : AccessibilityService() {
                         count > 1 -> (windowMs / count).coerceAtLeast(600L)
                         else -> windowMs
                     }
-                    windowEndsAt = if (mode == RingDisplayMode.ALWAYS_ON) 0L
-                        else SystemClock.elapsedRealtime() + sequenceSlotMs
                     if (mode == RingDisplayMode.ALWAYS_ON && count == 1) {
                         view.startPersistentMotion(blinkOn, blinkOff, frameMs, fade)
                     } else {
@@ -1321,7 +1289,6 @@ class RingAccessibilityService : AccessibilityService() {
         } else {
             view.start(sequenceSlotMs, blinkOn, blinkOff, frameMs, fade)
             handler.postDelayed(displayEndRunnable, sequenceSlotMs)
-            windowEndsAt = SystemClock.elapsedRealtime() + sequenceSlotMs
         }
     }
 
@@ -1480,7 +1447,6 @@ class RingAccessibilityService : AccessibilityService() {
         ignoreNextScreenOn = false
         currentSpecs = emptyList()
         currentSpecIndex = 0
-        windowEndsAt = 0L
     }
 
     @Suppress("DEPRECATION")
@@ -1544,8 +1510,8 @@ class RingAccessibilityService : AccessibilityService() {
         private const val PROXIMITY_READ_TIMEOUT_MS = 300L
         /** How long the display stays awake for an unhandled app notification (normal screen). */
         private const val UNHANDLED_WAKE_TIMEOUT_MS = 5_000L
-        /** A remaining ring window shorter than this is not worth waking the panel for. */
-        private const val MIN_RESUME_WINDOW_MS = 600L
+        /** How long to wait for that wake before giving up the normal-screen reservation. */
+        private const val NORMAL_SCREEN_CHECK_MS = 2_500L
         private const val PROXIMITY_MAX_WAIT_MS = 60_000L
         private const val PERIODIC_REQUEST_CODE = 4102
         private const val ACTION_PERIODIC_PULSE = "app.notchglow.action.PERIODIC_PULSE"

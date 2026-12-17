@@ -5,6 +5,10 @@
     <!-- Needed to wake the screen (black background + ring) when a notification arrives while it is off. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Android 14+ only turns the screen on for a wake lock when the user grants this special
+         app access permission (Settings > Special app access > Turn screen on). Without it the
+         deprecated ACQUIRE_CAUSES_WAKEUP flag is ignored and the panel stays dark. -->
+    <uses-permission android:name="android.permission.TURN_SCREEN_ON" />
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />

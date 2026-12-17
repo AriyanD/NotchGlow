@@ -328,6 +328,7 @@ fun MainScreen(settings: RingSettings) {
     // False until the first permission check ran, so the in-app preview and its warning never flash for users who already granted access.
     var permissionsChecked by remember { mutableStateOf(false) }
     var exactAlarmOk by remember { mutableStateOf(Permissions.canScheduleExactAlarms(ctx)) }
+    var turnScreenOnOk by remember { mutableStateOf(Permissions.canTurnScreenOn(ctx)) }
     // Preview drawn inside this app's own window; used only while Accessibility is not enabled.
     val inAppPreview = remember {
         generateSequence(ctx) { (it as? android.content.ContextWrapper)?.baseContext }
@@ -339,6 +340,7 @@ fun MainScreen(settings: RingSettings) {
         a11yOk = Permissions.isAccessibilityEnabled(ctx)
         a11yRunning = RingAccessibilityService.instance != null
         exactAlarmOk = Permissions.canScheduleExactAlarms(ctx)
+        turnScreenOnOk = Permissions.canTurnScreenOn(ctx)
         if (a11yOk) { settings.accessibilityWasGranted = true; a11yWasGranted = true }
         permissionsChecked = true
         onPauseOrDispose {
@@ -807,7 +809,7 @@ fun MainScreen(settings: RingSettings) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Text(
-                                        "Complete the setup steps in order: allow restricted settings first on Android 13+ when installed from an APK, then grant Notification access and Accessibility. Xiaomi options help keep the service running in the background.",
+                                        "Complete the setup steps in order: allow restricted settings first on Android 13+ when installed from an APK, then grant Notification access and Accessibility. On Android 14+, also allow Turn screen on so the ring can wake the display while the phone is locked. Xiaomi options help keep the service running in the background.",
                                         style = MaterialTheme.typography.bodySmall
                                     )
                                     Text(
@@ -858,6 +860,18 @@ fun MainScreen(settings: RingSettings) {
                             warn = !a11yOk,
                             granted = a11yOk
                         ) { Permissions.openAccessibilitySettings(ctx) }
+                        PermissionRow(
+                            "4. Turn screen on",
+                            "Android 14+ ignores a wake lock that turns the screen on unless the user allows this special app access. Without it the ring and the normal lock screen stay dark while the phone is locked. Open the Turn screen on list and allow NotchGlow. On Android 13 and older this permission is not needed.",
+                            when {
+                                Build.VERSION.SDK_INT < 34 -> "Not needed on this Android version"
+                                turnScreenOnOk -> "Allowed"
+                                else -> "Required on Android 14+"
+                            },
+                            "Open settings",
+                            warn = !turnScreenOnOk,
+                            granted = turnScreenOnOk
+                        ) { Permissions.openTurnScreenOnSettings(ctx) }
                         PermissionRow(
                             "Auto-start / background launch",
                             "Recommended on Xiaomi / HyperOS, OPPO, Realme, vivo and Huawei. Allow NotchGlow to start automatically and run in the background. The button opens the closest startup manager available on this phone.",
