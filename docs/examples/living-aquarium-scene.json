@@ -238,7 +238,16 @@
             "fill": "#F58A32",
             "stroke": "#FFF0D5",
             "strokeWidth": 1.2,
-            "glow": 0.22
+            "glow": 0.22,
+            "gradient": {
+              "type": "linear",
+              "angle": 18,
+              "colors": [
+                "#D95F24",
+                "#FFB05C",
+                "#FFF0D5"
+              ]
+            }
           },
           {
             "id": "tail-joint",
