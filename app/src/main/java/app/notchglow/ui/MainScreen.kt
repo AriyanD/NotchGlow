@@ -362,6 +362,7 @@ fun MainScreen(settings: RingSettings) {
     var enabled by remember { mutableStateOf(settings.enabled) }
     var doubleTapReveal by remember { mutableStateOf(settings.doubleTapReveal) }
     var alwaysOnBrightnessPercent by remember { mutableIntStateOf(settings.alwaysOnBrightnessPercent) }
+    var systemBrightnessOverride by remember { mutableStateOf(settings.systemBrightnessOverride) }
     var displayMode by remember { mutableStateOf(settings.ringDisplayMode) }
     var limitedDurationSec by remember { mutableIntStateOf(settings.limitedDurationMs / 1000) }
     var limitedBlinkEnabled by remember { mutableStateOf(settings.limitedBlinkEnabled) }
@@ -589,7 +590,12 @@ fun MainScreen(settings: RingSettings) {
                             valueRange = 0f..100f,
                             steps = 99
                         )
-                        Text("Controls the phone display brightness whenever a notification ring is shown. It applies to every display mode. Pixel Art has its own manual brightness slider in the Pixel Art tab. This is an AOD-like fallback, not hardware Always-On Display, and it can use more battery.", style = MaterialTheme.typography.bodySmall)
+                        Text("Controls the NotchGlow overlay brightness in every display mode. Pixel Art has its own manual brightness slider in the Pixel Art tab.", style = MaterialTheme.typography.bodySmall)
+                        SwitchRow("Also change system-wide brightness", systemBrightnessOverride) {
+                            systemBrightnessOverride = it
+                            settings.systemBrightnessOverride = it
+                        }
+                        Text("When enabled, NotchGlow temporarily changes the phone's system brightness for lock screens that ignore overlay brightness. Your previous brightness and mode are restored when the ring ends.", style = MaterialTheme.typography.bodySmall)
                         BrightnessPermissionNote()
                     }
                 }
