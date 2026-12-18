@@ -44,6 +44,7 @@ internal class CustomSceneSpec(
             val objects = scene.optJSONArray("objects") ?: return null
             if (objects.length() !in 1..48) return null
 
+            val duration = root.optDouble("duration", 8.0).toFloat().coerceIn(1f, 60f)
             val budget = intArrayOf(0)
             val nodes = ArrayList<SceneNode>()
             for (i in 0 until objects.length()) {
@@ -61,7 +62,6 @@ internal class CustomSceneSpec(
 
             val name = root.optString("name", "Scene").trim().take(24).ifBlank { "Scene" }
             val animated = root.optBoolean("animated", true)
-            val duration = root.optDouble("duration", 8.0).toFloat().coerceIn(1f, 60f)
             var extent = 60f
             nodes.forEach { extent = max(extent, measure(it, 0f, 0)) }
             return CustomSceneSpec(name, animated, nodes, text, (extent + 12f).coerceIn(80f, 230f), duration)
