@@ -22,6 +22,7 @@ on:
       - '4'
       - custom-scene-engine
       - custom-scene-engine-next
+      - final
       - feature/battery-modes
       - main
   workflow_dispatch:
