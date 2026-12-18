@@ -162,7 +162,7 @@ class CustomSceneAnimationTest {
     }
 
     @Test
-    fun explicitFixedFacingAndPaletteIndicesArePreserved() {
+    fun orbitAlwaysUsesTangentFacingAndPaletteIndicesArePreserved() {
         val json = """
             {"format":"notchglow-scene","version":1,"scene":{"objects":[
               {"id":"creature","type":"group","ringIndex":2,"segmentIndex":5,
@@ -176,7 +176,7 @@ class CustomSceneAnimationTest {
         val creature = spec!!.nodes.single()
         assertEquals(2, creature.ringIndex)
         assertEquals(5, creature.segmentIndex)
-        assertEquals(false, creature.motion.orientToPath)
+        assertTrue(creature.motion.orientToPath)
         assertTrue(creature.radius >= 60f)
     }
 
