@@ -144,7 +144,6 @@ import app.notchglow.data.PixelArtMode
 import app.notchglow.data.RingDisplayMode
 import app.notchglow.data.PresetPixelArt
 import app.notchglow.ring.ContactPreviewDraft
-import app.notchglow.ring.CustomAnimationSpec
 import app.notchglow.ring.CustomSceneSpec
 import app.notchglow.ring.InAppRingPreview
 import app.notchglow.ring.RingStyle
@@ -3363,7 +3362,7 @@ private fun MotionEffects(selected: RingStyle, visualStyle: RingStyle? = null, o
 /**
  * Prompt shown in "Add new animations". The user copies it and sends it to an AI chat AS IS. The
  * AI first interviews the user (design, static/animated, ring, coloring) and only then answers
- * with a versioned scene JSON file, while older layer-based animation files remain supported.
+ * with a versioned scene JSON file, 
  */
 private const val AI_ANIMATION_PROMPT = """You are an expert 2D character animator and scene designer for NotchGlow, an Android app that renders a complete animated artwork around a phone's front camera. Create a coherent miniature scene, NOT a pile of unrelated geometric objects orbiting a circle.
 
@@ -3593,11 +3592,10 @@ private fun AddAnimationsPanel(store: RingSettings, usedSlots: Int, onChanged: (
             context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
         }.getOrNull()
         val sceneSpec = text?.let { CustomSceneSpec.parse(it) }
-        val legacySpec = text?.let { CustomAnimationSpec.parse(it) }
-        val animationName = sceneSpec?.name ?: legacySpec?.name
-        val animationJson = sceneSpec?.json ?: legacySpec?.json
+        val animationName = sceneSpec?.name
+        val animationJson = sceneSpec?.json
         if (animationName == null || animationJson == null) {
-            Toast.makeText(context, "This file is not a valid NotchGlow scene or legacy animation JSON. Copy the prompt and ask the AI again.", Toast.LENGTH_LONG).show()
+            Toast.makeText(context, "This file is not a valid NotchGlow scene JSON. Copy the prompt and ask the AI again.", Toast.LENGTH_LONG).show()
         } else if (store.addCustomAnimation(animationName, animationJson) == null) {
             Toast.makeText(context, "All ${RingStyle.customSlots.size} animation slots are used. Delete one with its × first.", Toast.LENGTH_LONG).show()
         } else {
@@ -3621,7 +3619,7 @@ private fun AddAnimationsPanel(store: RingSettings, usedSlots: Int, onChanged: (
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text("AI-assisted scene animation", style = MaterialTheme.typography.titleSmall)
-                Text("Copy the prompt below and send it to any AI chat exactly as it is. The AI can build complete scenes with grouped character parts, coordinated movement, animated environments and particles. Older animation JSON files are still supported. Tap Import animation, pick that file, and the new animation appears in the list above.",
+                Text("Copy the prompt below and send it to any AI chat exactly as it is. The AI can build complete scenes with grouped character parts, coordinated movement, animated environments and particles. Import the generated scene JSON file; it will appear in the list above.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ChipGap)) {
                     OptionChip("Copy prompt", selected = false, modifier = Modifier.weight(1f)) {
