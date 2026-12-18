@@ -3362,7 +3362,7 @@ private fun MotionEffects(selected: RingStyle, visualStyle: RingStyle? = null, o
 /**
  * Prompt shown in "Add new animations". The user copies it and sends it to an AI chat AS IS. The
  * AI first interviews the user (design, static/animated, ring, coloring) and only then answers
- * with the JSON file that [CustomAnimationSpec.parse] reads back.
+ * with a versioned scene JSON file, while older layer-based animation files remain supported.
  */
 private const val AI_ANIMATION_PROMPT = """You are an expert 2D character animator and scene designer for NotchGlow, an Android app that renders a complete animated artwork around a phone's front camera. Create a coherent miniature scene, NOT a pile of unrelated geometric objects orbiting a circle.
 
@@ -3601,7 +3601,7 @@ private fun AddAnimationsPanel(store: RingSettings, usedSlots: Int, onChanged: (
             Toast.makeText(context, "All ${RingStyle.customSlots.size} animation slots are used. Delete one with its × first.", Toast.LENGTH_LONG).show()
         } else {
             onChanged()
-            Toast.makeText(context, "\"${spec.name}\" added. Tap it above to use it.", Toast.LENGTH_LONG).show()
+            Toast.makeText(context, "\"${animationName}\" added. Tap it above to use it.", Toast.LENGTH_LONG).show()
         }
     }
 
@@ -3619,8 +3619,8 @@ private fun AddAnimationsPanel(store: RingSettings, usedSlots: Int, onChanged: (
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color(0xFF2A2B2B)).padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text("AI-assisted animation", style = MaterialTheme.typography.titleSmall)
-                Text("Copy the prompt below and send it to any AI chat exactly as it is. The AI will first ask what you want: the design, static or animated, whether to add a ring, and any coloring. Answer its questions; it replies with a JSON file. Tap Import animation, pick that file, and the new animation appears in the list above.",
+                Text("AI-assisted scene animation", style = MaterialTheme.typography.titleSmall)
+                Text("Copy the prompt below and send it to any AI chat exactly as it is. The AI can build complete scenes with grouped character parts, coordinated movement, animated environments and particles. Older animation JSON files are still supported. Tap Import animation, pick that file, and the new animation appears in the list above.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ChipGap)) {
                     OptionChip("Copy prompt", selected = false, modifier = Modifier.weight(1f)) {
