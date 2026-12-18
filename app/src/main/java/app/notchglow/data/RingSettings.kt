@@ -24,6 +24,9 @@ enum class NotificationMergeStyle { OFF, AUTO, SEQUENTIAL }
 
 data class PixelArtDesign(val id: String, val name: String, val rows: Int, val columns: Int, val colors: List<Int>)
 
+/** An animation the user added from an AI-made JSON file; [slot] is the RingStyle it is stored under. */
+data class CustomAnimationEntry(val slot: RingStyle, val name: String)
+
 class RingSettings(context: Context) {
     private val appContext = context.applicationContext
     private val prefs = appContext.getSharedPreferences("notchglow", Context.MODE_PRIVATE)
@@ -606,6 +609,43 @@ class RingSettings(context: Context) {
     }
 
     private fun appMotionKey(pkg: String) = "app_motion_style_$pkg"
+    // ---- Custom animations (AI-made JSON, "Add new animations") ----
+    // Each animation lives in one of RingStyle.customSlots, so the normal visual-style plumbing
+    // (global, per app, per contact, backup/restore) keeps working with no further changes.
+    private fun customJsonKey(slot: RingStyle) = "custom_animation_json_${slot.name}"
+    private fun customNameKey(slot: RingStyle) = "custom_animation_name_${slot.name}"
+
+    fun customAnimationJson(slot: RingStyle): String? =
+        if (slot in RingStyle.customSlots) prefs.getString(customJsonKey(slot), null) else null
+
+    fun customAnimations(): List<CustomAnimationEntry> = RingStyle.customSlots.mapNotNull { slot ->
+        if (!prefs.contains(customJsonKey(slot))) return@mapNotNull null
+        CustomAnimationEntry(slot, prefs.getString(customNameKey(slot), null)?.ifBlank { null } ?: "Custom")
+    }
+
+    /** Stores an already validated animation in the first free slot; null when all slots are used. */
+    fun addCustomAnimation(name: String, json: String): RingStyle? {
+        val slot = RingStyle.customSlots.firstOrNull { !prefs.contains(customJsonKey(it)) } ?: return null
+        prefs.edit().putString(customJsonKey(slot), json).putString(customNameKey(slot), name).apply()
+        return slot
+    }
+
+    /** Removes an animation and switches every place that used it back to the default effect. */
+    fun deleteCustomAnimation(slot: RingStyle) {
+        if (slot !in RingStyle.customSlots) return
+        val edit = prefs.edit()
+        edit.remove(customJsonKey(slot)).remove(customNameKey(slot))
+        for ((key, value) in prefs.all) {
+            if (value != slot.name) continue
+            when {
+                key == "visual_style" -> edit.putString(key, RingStyle.NEON.name)
+                key == "style" -> edit.remove(key)
+                key.startsWith("app_visual_style_") || key.startsWith("contact_visual_style_") -> edit.remove(key)
+            }
+        }
+        edit.apply()
+    }
+
     private fun appVisualKey(pkg: String) = "app_visual_style_$pkg"
     fun appMotionStyle(pkg: String): RingStyle? = prefs.getString(appMotionKey(pkg), null)
         ?.let { runCatching { RingStyle.valueOf(it) }.getOrNull() }

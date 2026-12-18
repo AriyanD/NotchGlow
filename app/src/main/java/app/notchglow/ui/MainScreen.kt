@@ -137,12 +137,14 @@ import androidx.core.graphics.drawable.toBitmap
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import app.notchglow.R
 import app.notchglow.data.BlinkRenderQuality
+import app.notchglow.data.CustomAnimationEntry
 import app.notchglow.data.NotificationMergeStyle
 import app.notchglow.data.RingSettings
 import app.notchglow.data.PixelArtMode
 import app.notchglow.data.RingDisplayMode
 import app.notchglow.data.PresetPixelArt
 import app.notchglow.ring.ContactPreviewDraft
+import app.notchglow.ring.CustomAnimationSpec
 import app.notchglow.ring.InAppRingPreview
 import app.notchglow.ring.RingStyle
 import app.notchglow.service.RingAccessibilityService
@@ -552,7 +554,8 @@ fun MainScreen(settings: RingSettings) {
             item {
                 SectionCard("Light appearance") {
                     MotionEffects(motionStyle, visualStyle) { motionStyle = it; settings.motionStyle = it }
-                    VisualEffects(visualStyle, footer = { VisualStyleNote(visualStyle) }) { option ->
+                    VisualEffects(visualStyle, footer = { VisualStyleNote(visualStyle) }, showCustomManager = true,
+                        onCustomDeleted = { visualStyle = settings.visualStyle }) { option ->
                         visualStyle = option
                         settings.visualStyle = option
                         if (!option.supportsMultiColor) { segmentCount = 1; settings.segmentCount = 1 }
@@ -3356,11 +3359,192 @@ private fun MotionEffects(selected: RingStyle, visualStyle: RingStyle? = null, o
     }
 }
 
+/**
+ * Prompt shown in "Add new animations". The user copies it and sends it to an AI chat AS IS. The
+ * AI first interviews the user (design, static/animated, ring, coloring) and only then answers
+ * with the JSON file that [CustomAnimationSpec.parse] reads back.
+ */
+private const val AI_ANIMATION_PROMPT = """You are an animation designer for NotchGlow, an Android app that draws a glowing animation around the front-camera cutout of a phone. Your job is to design ONE animation and deliver it as a JSON file in the exact format described below.
+
+STEP 1 - INTERVIEW (do this now, before creating anything):
+Do NOT create the file yet and do NOT draw anything yet. Reply ONLY with a short, friendly message asking the human these questions, numbered, all in a single message:
+1. Describe the design you want (subject, mood, main colors, where around the camera things should appear).
+2. Should it be STATIC (a still picture around the camera) or ANIMATED (things move)? If animated, what should move and how (orbit, spin, pulse, blink, drift outward like sparks or bubbles, wobble)?
+3. Do you want a RING (a circle) around the camera? If yes: thin or thick, solid or dashed, and its color. If it is dashed, should it spin?
+4. Do you want any COLORING work on the animation? For example: should some or all parts follow the ring color that you pick inside NotchGlow (so you can recolor the animation later), or keep the fixed colors you described? Do you want parts to glow? If yes, which parts?
+Write the questions in English; after that, answer in whatever language the human writes in. If the human leaves a question unanswered, choose a sensible default and continue. Then WAIT for the human's answers.
+
+STEP 2 - DELIVERY (after the human has answered):
+Your answer must be a downloadable FILE, not text in the chat. Create a file named "notch-animation.json" that contains only the JSON object described below, and hand that file to the human as an attachment or download link (use your file, code or document tool if you have one). Do not type the JSON into the chat, do not use a code block, and do not write any explanation before or after the file.
+
+FORMAT of notch-animation.json:
+{
+  "format": "notchglow-animation",
+  "name": "Orbit Stars",
+  "animated": true,
+  "ring": { "radius": 52, "width": 3, "color": "#7DD3FC", "tint": true, "glow": 0.5, "dashes": 0, "spin": 0 },
+  "layers": [
+    { "shape": "star", "sides": 5, "size": 6, "fill": "#FFE082", "tint": false, "glow": 0.6,
+      "count": 6, "radius": 80, "orbit": 25, "spin": 90, "pulse": { "amount": 0.25, "speed": 0.8 } },
+    { "shape": "circle", "size": 2.5, "fill": "#FFFFFF", "tint": true,
+      "count": 12, "radius": 62, "drift": { "distance": 40, "period": 3 } },
+    { "shape": "heart", "size": 5, "fill": "#FF4D6D", "align": "outward",
+      "count": 3, "radius": 100, "startAngle": 90, "blink": { "amount": 0.5, "speed": 0.6 } }
+  ]
+}
+
+COORDINATES: all numbers are in "design units". The origin (0, 0) is the center of the camera, x grows to the right and y grows downwards. The camera hole itself has a radius of 38, so keep every drawing at least 42 units away from the center and no further than 150 units. Angles are in degrees (0 = right, 90 = down).
+
+TOP LEVEL: "format" (always "notchglow-animation"), "name" (max 20 characters), "animated" (true or false), optional "ring", and "layers" (1 to 40 layers; at least one layer or a ring is required).
+
+RING (optional): "radius" 40-200 (distance from the camera center; use about 48-60 to hug the camera), "width" 0.5-20, "color" hex, "tint" true/false, "glow" 0-1, "dashes" 0-60 (0 = solid circle, otherwise that many arc segments), "spin" degrees per second for dashed rings (only if animated). Omit "ring" completely if the human does not want one.
+
+LAYER FIELDS:
+- "shape": one of "circle", "ring" (hollow circle), "ellipse", "rect", "polygon", "star", "heart", "line", "path".
+- Size: "size" is the radius for circle, ring, polygon, star and heart (default 6). "w" and "h" are the full width and height for ellipse and rect. "w" is the length for line. "path" uses "points": a list of [x, y] pairs between -1 and 1 (3 to 40 points, drawn as a closed shape) scaled by "size". "sides" is the number of sides (polygon) or points (star), 3 to 12; "inner" (0.1-0.9) is the inner radius ratio of a star.
+- Colors: "fill" and/or "stroke" as 6-digit hex like "#FF1744" (never names, never alpha). "strokeWidth" 0.3-30. Ring and line shapes use "stroke" (or "fill") as their line color. "alpha" 0-1.
+- "tint": true means this layer takes the ring color that the human chose inside NotchGlow (its own color is used when the human has not chosen one). Use tint on the parts the human wants to be recolorable; use false for parts that must keep fixed colors.
+- "glow": 0-1 soft halo around each copy of the shape.
+- Placement: "x" and "y" move the whole layer; "count" (1-48) repeats the shape evenly around a circle of "radius" (0-200) from the center; "startAngle" rotates the first copy; "rotation" turns each shape; "align": "outward" makes every copy point away from the camera.
+- Motion (used only when "animated" is true; ignored for static designs): "orbit" = degrees per second the group circles the camera (negative = counter-clockwise); "spin" = degrees per second each shape turns on itself; "pulse" {"amount": 0-1, "speed": cycles per second} grows and shrinks; "blink" {"amount": 0-1, "speed"} fades in and out; "wobble" {"amount": 0-30, "speed"} moves in and out radially; "drift" {"distance": 0-150, "period": seconds} makes copies travel outward and fade, like sparks or bubbles.
+
+RULES:
+1. The file must contain only the JSON object: no markdown, no comments, no trailing commas, no extra text.
+2. At most 300 shapes in total (add up every layer's "count"). Prefer 3 to 8 layers with good use of "count".
+3. For a static design set "animated": false and leave out all motion fields.
+4. Keep the design readable at a small size, centered on the camera, and consistent with what the human asked for.
+5. Use 2 to 6 colors."""
+
 @Composable
-private fun VisualEffects(selected: RingStyle, footer: @Composable () -> Unit = {}, onSelect: (RingStyle) -> Unit) {
+private fun VisualEffects(
+    selected: RingStyle,
+    footer: @Composable () -> Unit = {},
+    showCustomManager: Boolean = false,
+    onCustomDeleted: () -> Unit = {},
+    onSelect: (RingStyle) -> Unit
+) {
+    val ctx = LocalContext.current
+    val store = remember { RingSettings(ctx) }
+    var customs by remember { mutableStateOf(store.customAnimations()) }
+    var pendingDelete by remember { mutableStateOf<RingStyle?>(null) }
+
     LabeledGroup("Visual effects") {
-        OptionGrid(RingStyle.visualStyles, 3, { it == selected }, ::styleLabel, onSelect)
+        OptionGrid(RingStyle.builtinVisualStyles, 3, { it == selected }, ::styleLabel, onSelect)
+        if (customs.isNotEmpty()) {
+            CustomAnimationGrid(customs, selected, showDelete = showCustomManager, onSelect = onSelect,
+                onDelete = { pendingDelete = it })
+        }
+        if (showCustomManager) {
+            AddAnimationsPanel(store, customs.size) { customs = store.customAnimations() }
+        }
         footer()
+    }
+
+    pendingDelete?.let { slot ->
+        val name = customs.firstOrNull { it.slot == slot }?.name ?: "this animation"
+        AlertDialog(
+            onDismissRequest = { pendingDelete = null },
+            title = { Text("Delete animation?") },
+            text = {
+                Text("Delete \"$name\"? Anywhere it is currently used switches back to the default effect. This cannot be undone.")
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    store.deleteCustomAnimation(slot)
+                    customs = store.customAnimations()
+                    pendingDelete = null
+                    onCustomDeleted()
+                }) { Text("Delete") }
+            },
+            dismissButton = { TextButton(onClick = { pendingDelete = null }) { Text("Cancel") } }
+        )
+    }
+}
+
+/** User-added animations, laid out exactly like the built-in effects; the × asks before deleting. */
+@Composable
+private fun CustomAnimationGrid(
+    items: List<CustomAnimationEntry>,
+    selected: RingStyle,
+    showDelete: Boolean,
+    onSelect: (RingStyle) -> Unit,
+    onDelete: (RingStyle) -> Unit
+) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(ChipGap)) {
+        items.chunked(3).forEach { rowItems ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ChipGap)) {
+                rowItems.forEach { item ->
+                    Box(Modifier.weight(1f)) {
+                        OptionChip(item.name, item.slot == selected, Modifier.fillMaxWidth()) { onSelect(item.slot) }
+                        if (showDelete) {
+                            Box(
+                                Modifier.align(Alignment.TopEnd).offset(x = 5.dp, y = (-7).dp).size(22.dp)
+                                    .clip(CircleShape).background(Color(0xEE000000))
+                                    .border(1.dp, MaterialTheme.colorScheme.outline, CircleShape)
+                                    .clickable { onDelete(item.slot) },
+                                contentAlignment = Alignment.Center
+                            ) { Text("×", color = Color.White, style = MaterialTheme.typography.labelLarge) }
+                        }
+                    }
+                }
+                repeat(3 - rowItems.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
+    }
+}
+
+/** Collapsible "Add new animations" box: copy the AI prompt, then import the JSON file the AI returns. */
+@Composable
+private fun AddAnimationsPanel(store: RingSettings, usedSlots: Int, onChanged: () -> Unit) {
+    val context = LocalContext.current
+    var expanded by remember { mutableStateOf(false) }
+    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        val text = runCatching {
+            context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+        }.getOrNull()
+        val spec = text?.let { CustomAnimationSpec.parse(it) }
+        if (spec == null) {
+            Toast.makeText(context, "This file is not a valid animation JSON. Copy the prompt and ask the AI again.", Toast.LENGTH_LONG).show()
+        } else if (store.addCustomAnimation(spec.name, spec.json) == null) {
+            Toast.makeText(context, "All ${RingStyle.customSlots.size} animation slots are used. Delete one with its × first.", Toast.LENGTH_LONG).show()
+        } else {
+            onChanged()
+            Toast.makeText(context, "\"${spec.name}\" added. Tap it above to use it.", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { expanded = !expanded }
+                .padding(vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("Add new animations", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+            Text(if (expanded) "▲" else "▼", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (expanded) {
+            Column(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color(0xFF2A2B2B)).padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text("AI-assisted animation", style = MaterialTheme.typography.titleSmall)
+                Text("Copy the prompt below and send it to any AI chat exactly as it is. The AI will first ask what you want: the design, static or animated, whether to add a ring, and any coloring. Answer its questions; it replies with a JSON file. Tap Import animation, pick that file, and the new animation appears in the list above.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ChipGap)) {
+                    OptionChip("Copy prompt", selected = false, modifier = Modifier.weight(1f)) {
+                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        clipboard.setPrimaryClip(ClipData.newPlainText("Animation AI prompt", AI_ANIMATION_PROMPT))
+                        Toast.makeText(context, "Prompt copied. Paste it into an AI chat and send it as it is.", Toast.LENGTH_LONG).show()
+                    }
+                    OptionChip("Import animation", selected = false, modifier = Modifier.weight(1f)) {
+                        importLauncher.launch(arrayOf("application/json", "text/plain", "text/*", "*/*"))
+                    }
+                }
+                Text("$usedSlots of ${RingStyle.customSlots.size} slots used. Delete an animation with the × on its button to free a slot.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
     }
 }
 
@@ -3379,6 +3563,7 @@ private fun VisualStyleNote(style: RingStyle) {
         RingStyle.FIRE -> "Fire: a bright corona, animated flame tongues and rising embers surround the camera. Multi-color sections color the flames by their angular position."
         RingStyle.HEARTS -> "Natural colors are used until you pick an app, contact or default ring color. More rings add extra heart rings."
         RingStyle.VINES -> "Vines: two animated vines, leaves, flowers and a flying butterfly wrap around the camera. Multi-color sections divide the vines, leaves and flowers into independently colored arcs; the butterfly keeps its blue palette."
+        in RingStyle.customSlots -> "Custom animation made with AI. Parts marked as recolorable follow your ring color; every other part keeps the colors it was designed with. Thickness, nested rings, multi-color sections and Sweep do not apply to it."
         in RingStyle.fixedPaletteStyles -> "Fixed colors; the ring color setting does not apply to this theme."
         else -> null
     }

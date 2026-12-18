@@ -425,7 +425,21 @@ class RingView(context: Context) : View(context) {
     private var themeStyle: RingStyle? = null
     private var themeRenderer: ThemeRenderer? = null
 
+    private val customStore by lazy { app.notchglow.data.RingSettings(context) }
+    private var themeJson: String? = null
+
     private fun rendererFor(style: RingStyle): ThemeRenderer {
+        if (style in RingStyle.customSlots) {
+            // User-added animation: rebuild when the slot was replaced or deleted.
+            val json = customStore.customAnimationJson(style)
+            themeRenderer?.let { if (themeStyle == style && themeJson == json) return it }
+            val spec = json?.let { CustomAnimationSpec.parse(it) }
+            val custom: ThemeRenderer = if (spec != null) CustomAnimationRenderer(spec) else BlankThemeRenderer()
+            themeStyle = style
+            themeJson = json
+            themeRenderer = custom
+            return custom
+        }
         themeRenderer?.let { if (themeStyle == style) return it }
         val created: ThemeRenderer = when (style) {
             RingStyle.GALAXY -> GalaxyRenderer()
