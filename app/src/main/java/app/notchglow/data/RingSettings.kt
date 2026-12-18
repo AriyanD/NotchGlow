@@ -616,16 +616,17 @@ class RingSettings(context: Context) {
     private fun customNameKey(slot: RingStyle) = "custom_animation_name_${slot.name}"
 
     fun customAnimationJson(slot: RingStyle): String? =
-        if (slot in RingStyle.customSlots) prefs.getString(customJsonKey(slot), null) else null
+        if (slot in RingStyle.customSlots) prefs.getString(customJsonKey(slot), null)
+            ?.takeIf { it.contains("\"format\"") && it.contains("notchglow-scene") } else null
 
     fun customAnimations(): List<CustomAnimationEntry> = RingStyle.customSlots.mapNotNull { slot ->
-        if (!prefs.contains(customJsonKey(slot))) return@mapNotNull null
+        val json = customAnimationJson(slot) ?: return@mapNotNull null
         CustomAnimationEntry(slot, prefs.getString(customNameKey(slot), null)?.ifBlank { null } ?: "Custom")
     }
 
-    /** Stores an already validated animation in the first free slot; null when all slots are used. */
+    /** Stores an already validated scene in the first free scene slot; null when all slots are used. */
     fun addCustomAnimation(name: String, json: String): RingStyle? {
-        val slot = RingStyle.customSlots.firstOrNull { !prefs.contains(customJsonKey(it)) } ?: return null
+        val slot = RingStyle.customSlots.firstOrNull { customAnimationJson(it) == null } ?: return null
         prefs.edit().putString(customJsonKey(slot), json).putString(customNameKey(slot), name).apply()
         return slot
     }
