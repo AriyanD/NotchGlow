@@ -28,7 +28,6 @@ internal class CustomSceneSpec(
         private const val MAX_DEPTH = 8
         private const val MAX_CHILDREN = 32
         private const val MAX_POINTS = 64
-        private const val MAX_PARTICLES = 80
 
         fun parse(raw: String): CustomSceneSpec? {
             if (raw.length > MAX_CHARS) return null
@@ -70,12 +69,7 @@ internal class CustomSceneSpec(
         private fun measure(node: SceneNode, parent: Float, depth: Int): Float {
             if (depth > MAX_DEPTH) return parent
             val origin = parent + hypot(node.x, node.y)
-            val reach = when (node.kind) {
-                SceneNodeKind.WATER -> node.outerRadius
-                SceneNodeKind.PARTICLES -> node.radius + node.travel
-                SceneNodeKind.SHAPE -> max(node.size, max(node.width, node.height))
-                SceneNodeKind.GROUP -> 0f
-            }
+            val reach = if (node.kind == SceneNodeKind.SHAPE) max(node.size, max(node.width, node.height)) else 0f
             var result = max(parent, origin + reach)
             if (node.motion.path.isNotEmpty()) result = max(result, origin + node.radius)
             node.children.forEach { result = max(result, measure(it, origin, depth + 1)) }
@@ -87,8 +81,6 @@ internal class CustomSceneSpec(
             val kind = when (o.optString("type", "shape").lowercase()) {
                 "group", "character" -> SceneNodeKind.GROUP
                 "shape", "path" -> SceneNodeKind.SHAPE
-                "water", "water_ring" -> SceneNodeKind.WATER
-                "particles", "emitter" -> SceneNodeKind.PARTICLES
                 else -> return null
             }
             val shape = when (o.optString("shape", "path").lowercase()) {
@@ -99,9 +91,9 @@ internal class CustomSceneSpec(
                 "line" -> SceneShape.LINE
                 "star" -> SceneShape.STAR
                 "heart" -> SceneShape.HEART
-                else -> if (kind == SceneNodeKind.SHAPE) return null else SceneShape.PATH
+                else -> return null
             }
-            val points = parsePoints(o.optJSONArray("points")) ?: if (kind == SceneNodeKind.SHAPE && shape == SceneShape.PATH) return null else emptyList()
+            val points = parsePoints(o.optJSONArray("points")) ?: if (shape == SceneShape.PATH) return null else emptyList()
             val gradientObject = o.optJSONObject("gradient")
             val gradientColors = parseGradient(gradientObject) ?: return null
             val gradientType = gradientObject?.optString("type", "linear")?.lowercase() ?: "linear"
@@ -150,20 +142,8 @@ internal class CustomSceneSpec(
                 motion = motion,
                 keyframes = keyframes,
                 children = children,
-                innerRadius = o.num("innerRadius", 48f, 38f, 200f),
-                outerRadius = o.num("outerRadius", 100f, 40f, 220f),
-                waveAmplitude = o.num("waveAmplitude", 2.5f, 0f, 18f),
-                waveCount = o.optInt("waveCount", 5).coerceIn(1, 16),
-                speed = o.num("speed", 1f, 0.05f, 8f),
-                radius = o.num("radius", 90f, 0f, 200f),
-                travel = o.num("travel", 30f, 0f, 150f),
-                particleCount = o.optInt("count", 16).coerceIn(1, MAX_PARTICLES),
-                particleSize = o.num("particleSize", 2f, 0.3f, 10f),
-                behavior = o.optString("behavior", "rise").lowercase()
             ).also {
-                if (kind == SceneNodeKind.WATER && it.outerRadius <= it.innerRadius) return null
-                if (kind == SceneNodeKind.PARTICLES && it.behavior !in setOf("rise", "orbit", "flow")) return null
-                if (kind == SceneNodeKind.SHAPE && it.shape == SceneShape.PATH &&
+                if (it.kind == SceneNodeKind.SHAPE && it.shape == SceneShape.PATH &&
                     (it.points.size < 2 || (it.closed && it.points.size < 3))) return null
             }
         }
@@ -270,7 +250,7 @@ internal class CustomSceneSpec(
     }
 }
 
-internal enum class SceneNodeKind { GROUP, SHAPE, WATER, PARTICLES }
+internal enum class SceneNodeKind { GROUP, SHAPE }
 internal enum class SceneShape { CIRCLE, ELLIPSE, RECT, PATH, LINE, STAR, HEART }
 
 internal class SceneKeyframe(val at: Float, val x: Float?, val y: Float?, val rotation: Float?, val scale: Float?, val opacity: Float?, val points: List<Pair<Float, Float>>?)
@@ -315,15 +295,5 @@ internal class SceneNode(
     val closed: Boolean,
     val motion: SceneMotion,
     val keyframes: List<SceneKeyframe>,
-    val children: List<SceneNode>,
-    val innerRadius: Float,
-    val outerRadius: Float,
-    val waveAmplitude: Float,
-    val waveCount: Int,
-    val speed: Float,
-    val radius: Float,
-    val travel: Float,
-    val particleCount: Int,
-    val particleSize: Float,
-    val behavior: String
+    val children: List<SceneNode>
 )
