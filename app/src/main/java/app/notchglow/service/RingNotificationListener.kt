@@ -122,7 +122,7 @@ class RingNotificationListener : NotificationListenerService() {
         if (pkg == packageName) return
         // "Enable app" is the master switch: when off, behave as if NotchGlow is not installed.
         if (!settings.enabled) {
-            if (isAlertingNotification(sbn)) RingAccessibilityService.onUnhandledNotification()
+            // With the master switch off, leave notification wake behavior entirely to Android.
             return
         }
         val notification = sbn.notification ?: return
