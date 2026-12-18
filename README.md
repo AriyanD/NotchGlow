@@ -177,10 +177,10 @@ To create an animation, open **Visual effects → Add new animations**, copy the
 
 These two ready-made JSON examples are available to download and import. They are documentation examples, not automatically installed app presets, and they do not use a personal-animation slot unless you import them:
 
-- [Living Aquarium](https://raw.githubusercontent.com/AriyanD/NotchGlow/custom-scene-engine-next/docs/examples/living-aquarium-scene.json): a scene with a swimming fish, moving anemone tentacles, animated water and particles.
-- [Moonlit Firefly](https://raw.githubusercontent.com/AriyanD/NotchGlow/custom-scene-engine-next/docs/examples/moonlit-firefly-scene.json): a firefly with moving wings, a glowing abdomen, a flight path and light particles.
+- [Living Aquarium](https://raw.githubusercontent.com/AriyanD/NotchGlow/custom-scene-engine-next/docs/examples/living-aquarium-scene.json): a scene with a swimming fish and environmental details built from generic shapes and paths.
+- [Moonlit Firefly](https://raw.githubusercontent.com/AriyanD/NotchGlow/custom-scene-engine-next/docs/examples/moonlit-firefly-scene.json): a firefly with moving wings, a glowing abdomen, a flight path and individually authored glowing details.
 
-Download a JSON file and select it through **Import animation**. The examples demonstrate the scene engine and can also serve as starting points for new AI-generated scenes.
+Download a JSON file and select it through **Import animation**. The examples use only generic groups, shapes, paths and motion. The engine has no built-in water, bubble or particle elements; the AI must author every detail using the general scene tools.
 
 ## Project structure
 
