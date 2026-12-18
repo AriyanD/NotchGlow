@@ -94,7 +94,7 @@ internal class CustomSceneSpec(
                 else -> if (kind == SceneNodeKind.SHAPE) return null else SceneShape.PATH
             }
             val points = parsePoints(o.optJSONArray("points")) ?: if (kind == SceneNodeKind.SHAPE && shape == SceneShape.PATH) return null else emptyList()
-            val motion = parseMotion(o.optJSONObject("motion"))
+            val motion = parseMotion(o.optJSONObject("motion")) ?: return null
             val childrenJson = o.optJSONArray("children") ?: JSONArray()
             if (childrenJson.length() > MAX_CHILDREN) return null
             val children = ArrayList<SceneNode>()
@@ -159,7 +159,7 @@ internal class CustomSceneSpec(
             return out
         }
 
-        private fun parseMotion(o: JSONObject?): SceneMotion {
+        private fun parseMotion(o: JSONObject?): SceneMotion? {
             if (o == null) return SceneMotion()
             val travel = parsePoints(o.optJSONArray("path")) ?: emptyList()
             if (o.has("path") && travel.size < 2) return null
