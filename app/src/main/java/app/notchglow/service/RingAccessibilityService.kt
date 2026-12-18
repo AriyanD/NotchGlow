@@ -211,7 +211,8 @@ class RingAccessibilityService : AccessibilityService() {
         ) {
             handler.post { revalidateSession() }
         } else if (key == "always_on_brightness_percent" ||
-            key == "pixel_art_always_on_brightness_percent"
+            key == "pixel_art_always_on_brightness_percent" ||
+            key == "system_brightness_override"
         ) {
             handler.post { refreshOverlayBrightness() }
         }
@@ -604,6 +605,10 @@ class RingAccessibilityService : AccessibilityService() {
      * call fails quietly and only the window brightness is used.
      */
     private fun applySystemBrightness(percent: Int) {
+        if (!RingSettings(this).systemBrightnessOverride) {
+            restoreSystemBrightness()
+            return
+        }
         val resolver = contentResolver
         val prefs = brightnessPrefs
         val hadBackup = prefs.contains(KEY_BRIGHTNESS_BACKUP)
@@ -639,6 +644,12 @@ class RingAccessibilityService : AccessibilityService() {
             false
         }
         if (applied) {
+            // Remember exactly what NotchGlow wrote so a manual user adjustment is not overwritten
+            // when the session ends. The mode is tracked separately for mode-only user changes.
+            prefs.edit()
+                .putInt(KEY_BRIGHTNESS_LAST_APPLIED, target)
+                .putInt(KEY_BRIGHTNESS_MODE_LAST_APPLIED, Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL)
+                .commit()
             // If this process dies before the session ends, an alarm still gives the brightness back.
             Watchdog.armBrightnessGuard(this)
         }
@@ -651,7 +662,12 @@ class RingAccessibilityService : AccessibilityService() {
                 Settings.System.putInt(resolver, Settings.System.SCREEN_BRIGHTNESS_MODE, originalMode)
             }
             if (!hadBackup) {
-                prefs.edit().remove(KEY_BRIGHTNESS_BACKUP).remove(KEY_BRIGHTNESS_MODE_BACKUP).apply()
+                prefs.edit()
+                    .remove(KEY_BRIGHTNESS_BACKUP)
+                    .remove(KEY_BRIGHTNESS_MODE_BACKUP)
+                    .remove(KEY_BRIGHTNESS_LAST_APPLIED)
+                    .remove(KEY_BRIGHTNESS_MODE_LAST_APPLIED)
+                    .apply()
             }
         }
     }
@@ -1584,6 +1600,8 @@ class RingAccessibilityService : AccessibilityService() {
         private const val SETTINGS_PREFS_NAME = "notchglow"
         private const val KEY_BRIGHTNESS_BACKUP = "sys_brightness_backup"
         private const val KEY_BRIGHTNESS_MODE_BACKUP = "sys_brightness_mode_backup"
+        private const val KEY_BRIGHTNESS_LAST_APPLIED = "sys_brightness_last_applied"
+        private const val KEY_BRIGHTNESS_MODE_LAST_APPLIED = "sys_brightness_mode_last_applied"
         private const val SCREEN_ON_IGNORE_MS = 6_000L
         private const val SCREEN_ON_IGNORE_SHORT_MS = 2_000L
         private const val REVEAL_AREA_FRACTION = 0.7f
@@ -1661,18 +1679,39 @@ class RingAccessibilityService : AccessibilityService() {
             if (!prefs.contains(KEY_BRIGHTNESS_BACKUP)) return
             val value = prefs.getInt(KEY_BRIGHTNESS_BACKUP, -1)
             val mode = prefs.getInt(KEY_BRIGHTNESS_MODE_BACKUP, Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL)
+            val lastAppliedValue = prefs.getInt(KEY_BRIGHTNESS_LAST_APPLIED, -1)
+            val lastAppliedMode = prefs.getInt(
+                KEY_BRIGHTNESS_MODE_LAST_APPLIED,
+                Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL
+            )
             val resolver = context.contentResolver
-            val restored = runCatching {
-                val valueOk = value < 0 ||
-                    Settings.System.putInt(resolver, Settings.System.SCREEN_BRIGHTNESS, value)
-                val modeOk = Settings.System.putInt(resolver, Settings.System.SCREEN_BRIGHTNESS_MODE, mode)
-                valueOk && modeOk
-            }.getOrElse {
-                Log.w(TAG, "Unable to restore system brightness: $it")
-                false
-            }
-            if (restored) {
-                prefs.edit().remove(KEY_BRIGHTNESS_BACKUP).remove(KEY_BRIGHTNESS_MODE_BACKUP).commit()
+
+            // Restore each setting only if it still has the value NotchGlow last wrote. If reading
+            // fails, still attempt restoration: leaving a dim display is worse than a best-effort
+            // restore. Tracking mode separately also preserves a user's Auto/Manual-only change.
+            val currentValue = runCatching {
+                Settings.System.getInt(resolver, Settings.System.SCREEN_BRIGHTNESS)
+            }.getOrNull()
+            val currentMode = runCatching {
+                Settings.System.getInt(resolver, Settings.System.SCREEN_BRIGHTNESS_MODE)
+            }.getOrNull()
+            val restoreValue = currentValue == null || lastAppliedValue < 0 || currentValue == lastAppliedValue
+            val restoreMode = currentMode == null || currentMode == lastAppliedMode
+
+            val valueOk = !restoreValue || value < 0 || runCatching {
+                Settings.System.putInt(resolver, Settings.System.SCREEN_BRIGHTNESS, value)
+            }.getOrDefault(false)
+            val modeOk = !restoreMode || runCatching {
+                Settings.System.putInt(resolver, Settings.System.SCREEN_BRIGHTNESS_MODE, mode)
+            }.getOrDefault(false)
+
+            if (valueOk && modeOk) {
+                prefs.edit()
+                    .remove(KEY_BRIGHTNESS_BACKUP)
+                    .remove(KEY_BRIGHTNESS_MODE_BACKUP)
+                    .remove(KEY_BRIGHTNESS_LAST_APPLIED)
+                    .remove(KEY_BRIGHTNESS_MODE_LAST_APPLIED)
+                    .commit()
                 Watchdog.cancelBrightnessGuard(context)
             } else {
                 Log.w(TAG, "System brightness restore was rejected; keeping the backup for a retry")
