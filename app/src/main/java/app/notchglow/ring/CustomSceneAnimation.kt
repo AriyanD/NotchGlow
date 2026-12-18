@@ -261,10 +261,10 @@ internal class CustomSceneSpec(
                 pulsePeriod = o.num("pulsePeriod", 2f, 0.15f, 30f),
                 path = travel,
                 pathPeriod = o.num("pathPeriod", 8f, 0.5f, 120f),
-                // Tangential orientation is the natural default for a subject travelling
-                // around a closed orbit. Set false only when the design intentionally keeps
-                // a fixed facing direction.
-                orientToPath = o.optBoolean("orientToPath", travel.isNotEmpty())
+                // Any object travelling on a closed scene path follows the path tangent.
+                // This keeps its longitudinal axis perpendicular to the orbit radius and
+                // prevents the fixed-horizontal-facing bug in older AI-authored files.
+                orientToPath = travel.isNotEmpty()
             )
         }
 
