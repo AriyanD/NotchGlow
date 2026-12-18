@@ -6,6 +6,7 @@ import android.graphics.Color
 import android.provider.AlarmClock
 import android.telecom.TelecomManager
 import android.util.Base64
+import app.notchglow.ring.CustomSceneSpec
 import app.notchglow.ring.RingStyle
 import java.util.Locale
 
@@ -121,6 +122,33 @@ class RingSettings(context: Context) {
             }
             editor.apply()
         }
+        purgeInvalidCustomSceneData()
+    }
+
+    /** Permanently removes obsolete or broken custom-animation records without touching other settings. */
+    private fun purgeInvalidCustomSceneData() {
+        val editor = prefs.edit()
+        var changed = false
+        for (slot in RingStyle.customSlots) {
+            val jsonKey = "custom_animation_json_${slot.name}"
+            val nameKey = "custom_animation_name_${slot.name}"
+            val raw = runCatching { prefs.getString(jsonKey, null) }.getOrNull()
+            val invalidScene = raw != null && CustomSceneSpec.parse(raw) == null
+            val orphanedName = raw == null && prefs.contains(nameKey)
+            if (!invalidScene && !orphanedName) continue
+
+            editor.remove(jsonKey).remove(nameKey)
+            for ((key, value) in prefs.all) {
+                if (value != slot.name) continue
+                when {
+                    key == "visual_style" -> editor.putString(key, RingStyle.NEON.name)
+                    key == "style" -> editor.remove(key)
+                    key.startsWith("app_visual_style_") || key.startsWith("contact_visual_style_") -> editor.remove(key)
+                }
+            }
+            changed = true
+        }
+        if (changed) editor.apply()
     }
 
     var skipAlarmsAndCalls: Boolean
