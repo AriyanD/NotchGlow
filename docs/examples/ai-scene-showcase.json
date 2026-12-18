@@ -7,6 +7,39 @@
   "scene": {
     "objects": [
       {
+        "id": "camera-ring-inner",
+        "type": "shape",
+        "shape": "ellipse",
+        "width": 164,
+        "height": 116,
+        "stroke": "#8FEAFF",
+        "strokeWidth": 1.6,
+        "glow": 0.38,
+        "ringIndex": 0
+      },
+      {
+        "id": "camera-ring-middle",
+        "type": "shape",
+        "shape": "ellipse",
+        "width": 190,
+        "height": 136,
+        "stroke": "#FFB45F",
+        "strokeWidth": 1.4,
+        "glow": 0.34,
+        "ringIndex": 1
+      },
+      {
+        "id": "camera-ring-outer",
+        "type": "shape",
+        "shape": "ellipse",
+        "width": 216,
+        "height": 156,
+        "stroke": "#B89CFF",
+        "strokeWidth": 1.2,
+        "glow": 0.3,
+        "ringIndex": 2
+      },
+      {
         "id": "flight-path-glow",
         "type": "shape",
         "shape": "ellipse",
@@ -23,7 +56,7 @@
       {
         "id": "dragon-flight",
         "type": "group",
-        "radius": 17,
+        "radius": 100,
         "motion": {
           "path": [
             [
@@ -52,7 +85,7 @@
             ]
           ],
           "pathPeriod": 8,
-          "orientToPath": false,
+          "orientToPath": true,
           "bobY": 1.4,
           "bobPeriod": 2.8
         },
@@ -1032,7 +1065,8 @@
         "motion": {
           "pulse": 0.45,
           "pulsePeriod": 2.2
-        }
+        },
+        "segmentIndex": 0
       },
       {
         "id": "spark-b",
@@ -1048,7 +1082,8 @@
         "motion": {
           "pulse": 0.4,
           "pulsePeriod": 1.7
-        }
+        },
+        "segmentIndex": 1
       },
       {
         "id": "spark-c",
@@ -1064,7 +1099,8 @@
         "motion": {
           "pulse": 0.35,
           "pulsePeriod": 2.8
-        }
+        },
+        "segmentIndex": 2
       },
       {
         "id": "spark-d",
@@ -1080,7 +1116,8 @@
         "motion": {
           "pulse": 0.35,
           "pulsePeriod": 2.5
-        }
+        },
+        "segmentIndex": 3
       },
       {
         "id": "spark-e",
