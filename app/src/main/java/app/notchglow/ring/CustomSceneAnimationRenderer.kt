@@ -208,6 +208,7 @@ internal class CustomSceneAnimationRenderer(private val spec: CustomSceneSpec) :
 
     /** A living annular water mass with independent moving contours and refracted highlights. */
     private fun drawWater(canvas: Canvas, node: SceneNode, time: Float) {
+        paint.shader = null
         val phase = if (spec.animated) time * node.speed else 0f
         val steps = 144
         path.rewind()
@@ -270,6 +271,8 @@ internal class CustomSceneAnimationRenderer(private val spec: CustomSceneSpec) :
 
     /** Deterministic particles: no per-frame allocation or random-number generation. */
     private fun drawParticles(canvas: Canvas, node: SceneNode, time: Float) {
+        paint.shader = null
+        paint.style = Paint.Style.FILL
         val color = node.fill ?: Color.WHITE
         val period = max(0.5f, 5f / node.speed)
         for (i in 0 until node.particleCount) {
