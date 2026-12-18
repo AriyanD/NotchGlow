@@ -144,4 +144,46 @@ class CustomSceneAnimationTest {
         assertNull(CustomSceneSpec.parse(json))
     }
 
+    @Test
+    fun rootOrbitIsMovedOutsideCameraUsingFullSubjectBoundsAndFacesAlongPathByDefault() {
+        val json = """
+            {"format":"notchglow-scene","version":1,"scene":{"objects":[
+              {"id":"bug","type":"group","radius":17,
+               "motion":{"path":[[-1,0],[0,-1],[1,0],[0,1]]},
+               "children":[{"id":"body","type":"shape","shape":"ellipse",
+                 "width":30,"height":16,"fill":"#FFAA33"}]}
+            ]}}
+        """.trimIndent()
+        val spec = CustomSceneSpec.parse(json)
+        assertNotNull(spec)
+        val bug = spec!!.nodes.single()
+        assertEquals(80f, bug.radius, 0.001f)
+        assertTrue(bug.motion.orientToPath)
+    }
+
+    @Test
+    fun explicitFixedFacingAndPaletteIndicesArePreserved() {
+        val json = """
+            {"format":"notchglow-scene","version":1,"scene":{"objects":[
+              {"id":"creature","type":"group","ringIndex":2,"segmentIndex":5,
+               "motion":{"path":[[-1,0],[0,-1],[1,0],[0,1]],"orientToPath":false},
+               "children":[{"id":"body","type":"shape","shape":"ellipse",
+                 "width":20,"height":12,"fill":"#FFAA33"}]}
+            ]}}
+        """.trimIndent()
+        val spec = CustomSceneSpec.parse(json)
+        assertNotNull(spec)
+        val creature = spec!!.nodes.single()
+        assertEquals(2, creature.ringIndex)
+        assertEquals(5, creature.segmentIndex)
+        assertEquals(false, creature.motion.orientToPath)
+        assertTrue(creature.radius >= 60f)
+    }
+
+    @Test
+    fun customScenesExposeNestedAndMulticolorSettings() {
+        assertTrue(RingStyle.CUSTOM_1.supportsNestedRings)
+        assertTrue(RingStyle.CUSTOM_1.supportsMultiColor)
+    }
+
 }
