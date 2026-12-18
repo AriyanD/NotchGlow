@@ -3142,7 +3142,7 @@ private fun BrightnessPermissionNote() {
     if (granted) return
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(
-            "Brightness is not applied yet: allow \"Modify system settings\" for NotchGlow. Without it most phones ignore this slider on the lock screen. Your own brightness is restored after every notification.",
+            "To use the system-wide brightness option, allow \"Modify system settings\" for NotchGlow. Without it, NotchGlow still controls the overlay brightness, but some lock screens may ignore that overlay setting. Your previous system brightness is restored after the ring ends.",
             style = MaterialTheme.typography.bodySmall,
             color = Color(0xFFE0A030)
         )
