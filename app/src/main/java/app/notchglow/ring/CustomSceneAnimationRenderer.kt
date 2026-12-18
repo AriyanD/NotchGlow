@@ -28,11 +28,11 @@ internal class CustomSceneAnimationRenderer(private val spec: CustomSceneSpec) :
 
     override fun render(canvas: Canvas, p: ThemeParams) {
         val time = if (spec.animated) t else 0f
-        spec.nodes.forEach { drawNode(canvas, it, time, 0) }
+        spec.nodes.forEach { drawNode(canvas, it, time, p, 0) }
         paint.shader = null
     }
 
-    private fun drawNode(canvas: Canvas, node: SceneNode, time: Float, depth: Int) {
+    private fun drawNode(canvas: Canvas, node: SceneNode, time: Float, params: ThemeParams, depth: Int) {
         if (depth > 8) return
         when (node.kind) {
             SceneNodeKind.WATER, SceneNodeKind.PARTICLES -> {
@@ -50,8 +50,8 @@ internal class CustomSceneAnimationRenderer(private val spec: CustomSceneSpec) :
                 canvas.translate(x, y)
                 canvas.rotate(rotation)
                 canvas.scale(node.scale * pulse, node.scale * pulse)
-                if (node.kind == SceneNodeKind.WATER) drawWater(canvas, node, time)
-                else drawParticles(canvas, node, time)
+                if (node.kind == SceneNodeKind.WATER) drawWater(canvas, node, time, params)
+                else drawParticles(canvas, node, time, params)
                 canvas.restore()
             }
             SceneNodeKind.GROUP, SceneNodeKind.SHAPE -> {
@@ -71,8 +71,8 @@ internal class CustomSceneAnimationRenderer(private val spec: CustomSceneSpec) :
                 canvas.translate(x, y)
                 canvas.rotate(node.rotation + spin + sway + pathAngle)
                 canvas.scale(node.scale * pulse, node.scale * pulse)
-                if (node.kind == SceneNodeKind.SHAPE) drawShape(canvas, node)
-                node.children.forEach { drawNode(canvas, it, time, depth + 1) }
+                if (node.kind == SceneNodeKind.SHAPE) drawShape(canvas, node, params)
+                node.children.forEach { drawNode(canvas, it, time, params, depth + 1) }
                 canvas.restore()
             }
         }
@@ -103,8 +103,13 @@ internal class CustomSceneAnimationRenderer(private val spec: CustomSceneSpec) :
         return PathPoint(x, y, Math.toDegrees(kotlin.math.atan2(dy, dx).toDouble()).toFloat())
     }
 
-    private fun drawShape(canvas: Canvas, node: SceneNode) {
-        val base = node.fill ?: node.gradientColors.firstOrNull() ?: node.stroke ?: Color.WHITE
+    private fun resolveColor(node: SceneNode, color: Int, params: ThemeParams): Int =
+        if (node.tint && params.custom) mixColor(params.color, color, 0.28f) else color
+
+    private fun drawShape(canvas: Canvas, node: SceneNode, params: ThemeParams) {
+        val base = node.fill?.let { resolveColor(node, it, params) }
+            ?: node.gradientColors.firstOrNull()?.let { resolveColor(node, it, params) }
+            ?: node.stroke?.let { resolveColor(node, it, params) } ?: Color.WHITE
         paint.shader = null
         if (node.glow > 0f) {
             paint.style = Paint.Style.STROKE
@@ -119,7 +124,7 @@ internal class CustomSceneAnimationRenderer(private val spec: CustomSceneSpec) :
             paint.style = Paint.Style.FILL
             if (node.gradientColors.size >= 2) {
                 val extent = max(node.size, max(node.width, node.height) * 0.5f).coerceAtLeast(1f)
-                val colors = node.gradientColors.map { withAlpha(it, node.opacity) }.toIntArray()
+                val colors = node.gradientColors.map { withAlpha(resolveColor(node, it, params), node.opacity) }.toIntArray()
                 val angle = Math.toRadians(node.gradientAngle.toDouble())
                 val dx = cos(angle).toFloat() * extent
                 val dy = sin(angle).toFloat() * extent
@@ -131,7 +136,7 @@ internal class CustomSceneAnimationRenderer(private val spec: CustomSceneSpec) :
                 paint.color = Color.WHITE
             } else {
                 paint.shader = null
-                paint.color = withAlpha(node.fill ?: Color.WHITE, node.opacity)
+                paint.color = withAlpha(resolveColor(node, node.fill ?: Color.WHITE, params), node.opacity)
             }
             drawGeometry(canvas, node)
             paint.shader = null
@@ -142,7 +147,7 @@ internal class CustomSceneAnimationRenderer(private val spec: CustomSceneSpec) :
             paint.strokeWidth = node.strokeWidth
             paint.strokeCap = Paint.Cap.ROUND
             paint.strokeJoin = Paint.Join.ROUND
-            paint.color = withAlpha(it, node.opacity)
+            paint.color = withAlpha(resolveColor(node, it, params), node.opacity)
             drawGeometry(canvas, node)
         }
     }
@@ -207,7 +212,7 @@ internal class CustomSceneAnimationRenderer(private val spec: CustomSceneSpec) :
     }
 
     /** A living annular water mass with independent moving contours and refracted highlights. */
-    private fun drawWater(canvas: Canvas, node: SceneNode, time: Float) {
+    private fun drawWater(canvas: Canvas, node: SceneNode, time: Float, params: ThemeParams) {
         paint.shader = null
         val phase = if (spec.animated) time * node.speed else 0f
         val steps = 144
@@ -227,7 +232,7 @@ internal class CustomSceneAnimationRenderer(private val spec: CustomSceneSpec) :
             path.lineTo(cos(a) * r, sin(a) * r)
         }
         path.close()
-        val water = node.fill ?: Color.rgb(24, 155, 205)
+        val water = node.fill?.let { resolveColor(node, it, params) } ?: Color.rgb(24, 155, 205)
         paint.style = Paint.Style.FILL
         paint.color = withAlpha(water, node.opacity * 0.38f)
         canvas.drawPath(path, paint)
@@ -235,10 +240,10 @@ internal class CustomSceneAnimationRenderer(private val spec: CustomSceneSpec) :
         paint.style = Paint.Style.STROKE
         paint.strokeCap = Paint.Cap.ROUND
         paint.strokeWidth = 2.1f
-        paint.color = withAlpha(node.stroke ?: Color.rgb(118, 230, 255), node.opacity * 0.52f)
+        paint.color = withAlpha(node.stroke?.let { resolveColor(node, it, params) } ?: Color.rgb(118, 230, 255), node.opacity * 0.52f)
         traceWave(canvas, node.outerRadius, node.waveAmplitude, phase, node.waveCount, steps)
         paint.strokeWidth = 1.1f
-        paint.color = withAlpha(node.stroke ?: Color.WHITE, node.opacity * 0.28f)
+        paint.color = withAlpha(node.stroke?.let { resolveColor(node, it, params) } ?: Color.WHITE, node.opacity * 0.28f)
         traceWave(canvas, (node.innerRadius + node.outerRadius) * 0.5f, node.waveAmplitude * 0.35f, -phase * 1.3f, node.waveCount + 3, steps)
         // Moving caustic arcs provide direction and a sense of flowing water.
         for (i in 0 until 5) {
@@ -270,10 +275,10 @@ internal class CustomSceneAnimationRenderer(private val spec: CustomSceneSpec) :
     }
 
     /** Deterministic particles: no per-frame allocation or random-number generation. */
-    private fun drawParticles(canvas: Canvas, node: SceneNode, time: Float) {
+    private fun drawParticles(canvas: Canvas, node: SceneNode, time: Float, params: ThemeParams) {
         paint.shader = null
         paint.style = Paint.Style.FILL
-        val color = node.fill ?: Color.WHITE
+        val color = node.fill?.let { resolveColor(node, it, params) } ?: Color.WHITE
         val period = max(0.5f, 5f / node.speed)
         for (i in 0 until node.particleCount) {
             val seed = i * 2.3999631f
