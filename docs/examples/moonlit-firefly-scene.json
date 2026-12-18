@@ -23,7 +23,7 @@
       {
         "id": "firefly-flight",
         "type": "group",
-        "radius": 58,
+        "radius": 90,
         "motion": {
           "path": [
             [
@@ -56,7 +56,7 @@
             ]
           ],
           "pathPeriod": 10.5,
-          "orientToPath": false,
+          "orientToPath": true,
           "bobY": 2,
           "bobPeriod": 2.4
         },
