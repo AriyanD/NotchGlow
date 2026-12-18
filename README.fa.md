@@ -109,6 +109,17 @@
 | `.github/workflows/build-apk.yml` | تست CI و ساخت APK |
 | `.github/workflows/release.yml` | انتشار نسخهٔ امضاشده و نسخه‌دار |
 
+## انیمیشن‌های سفارشی و فایل‌های نمونه
+
+برای ساخت انیمیشن، در بخش **Visual effects** گزینهٔ **Add new animations** را باز کنید، prompt را کپی و به یک مدل هوش مصنوعی بدهید؛ سپس فایل JSON خروجی را با **Import animation** وارد کنید.
+
+دو فایل زیر نمونه‌های آماده و قابل‌واردکردن هستند؛ به‌صورت خودکار نصب نمی‌شوند و تا وقتی واردشان نکنید فضایی از فهرست انیمیشن‌های شخصی اشغال نمی‌کنند:
+
+- [Living Aquarium](https://raw.githubusercontent.com/AriyanD/NotchGlow/custom-scene-engine-next/docs/examples/living-aquarium-scene.json): صحنهٔ آکواریوم با ماهی متحرک، شاخک‌های گیاه دریایی، آب و ذرات.
+- [Moonlit Firefly](https://raw.githubusercontent.com/AriyanD/NotchGlow/custom-scene-engine-next/docs/examples/moonlit-firefly-scene.json): کرم شب‌تاب با بال‌های متحرک، بخش نورانی چشمک‌زن، مسیر پرواز و ذرات نور.
+
+فایل JSON را دانلود کنید و در برنامه از **Import animation** انتخابش کنید. این نمونه‌ها برای آزمایش موتور صحنه و الگو گرفتن هنگام ساخت انیمیشن‌های جدید هستند؛ محدود به همین دو طرح نیستید.
+
 ## مجوز
 
 MIT. فایل [LICENSE](LICENSE) را ببینید.
