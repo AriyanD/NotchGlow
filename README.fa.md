@@ -113,7 +113,7 @@
 
 برای ساخت انیمیشن، در بخش **Visual effects** گزینهٔ **Add new animations** را باز کنید، prompt را کپی و به یک مدل هوش مصنوعی بدهید؛ سپس فایل JSON خروجی را با **Import animation** وارد کنید.
 
-دو فایل زیر نمونه‌های آماده و قابل‌واردکردن هستند؛ به‌صورت خودکار نصب نمی‌شوند و تا وقتی واردشان نکنید فضایی از فهرست انیمیشن‌های شخصی اشغال نمی‌کنند:
+سه فایل زیر نمونه‌های آماده و قابل‌واردکردن هستند؛ به‌صورت خودکار نصب نمی‌شوند و تا وقتی واردشان نکنید فضایی از فهرست انیمیشن‌های شخصی اشغال نمی‌کنند:
 
 - [Living Aquarium](https://raw.githubusercontent.com/AriyanD/NotchGlow/custom-scene-engine-next/docs/examples/living-aquarium-scene.json): صحنهٔ آکواریوم با ماهی متحرک و جزئیات محیطی ساخته‌شده از شکل‌ها و مسیرهای عمومی.
 - [Moonlit Firefly](https://raw.githubusercontent.com/AriyanD/NotchGlow/custom-scene-engine-next/docs/examples/moonlit-firefly-scene.json): کرم شب‌تاب با بال‌های متحرک، شکم نورانی، مسیر پرواز با جهت‌گیری مماس و جزئیات نورانی مستقل.
