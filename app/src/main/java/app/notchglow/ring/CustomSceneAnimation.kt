@@ -201,6 +201,7 @@ internal class CustomSceneSpec(
                 )
             }
             if (frames.first().at != 0f) return null
+            if (frames.any { it.points != null } && frames.any { it.points == null }) return null
             return frames
         }
 
