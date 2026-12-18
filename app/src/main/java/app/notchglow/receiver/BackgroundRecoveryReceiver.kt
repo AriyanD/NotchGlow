@@ -10,6 +10,7 @@ import app.notchglow.service.KeepAliveService
 import app.notchglow.service.RingAccessibilityService
 import app.notchglow.util.Permissions
 import app.notchglow.util.ServiceHealth
+import app.notchglow.util.Watchdog
 
 /**
  * Re-checks system-bound service access after boot or an app update.
@@ -23,12 +24,17 @@ class BackgroundRecoveryReceiver : BroadcastReceiver() {
             action != Intent.ACTION_USER_UNLOCKED
         ) return
         val settings = RingSettings(context)
-        if (!settings.enabled) return
-
+        // Always heal a borrowed brightness first, even when the master switch is off: otherwise a
+        // phone whose ring session was killed stays dark although NotchGlow is turned off.
         runCatching {
             if (RingAccessibilityService.instance == null) {
                 RingAccessibilityService.restoreBorrowedBrightness(context)
             }
+        }
+        if (!settings.enabled) return
+
+        runCatching {
+            Watchdog.scheduleHealthCheck(context)
             ServiceHealth.ensureAccessibilityEnabled(context)
             ServiceHealth.requestListenerRebindIfNeeded(context)
             if (settings.keepAliveNotificationEnabled &&

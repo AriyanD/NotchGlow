@@ -362,6 +362,16 @@ class RingView(context: Context) : View(context) {
     }
 
     override fun onDraw(canvas: Canvas) {
+        // An exception here would kill the whole process (and Android then stops rebinding the
+        // accessibility service). Skip the frame instead.
+        try {
+            drawContent(canvas)
+        } catch (t: Throwable) {
+            android.util.Log.e("NotchGlow", "RingView draw failed", t)
+        }
+    }
+
+    private fun drawContent(canvas: Canvas) {
         super.onDraw(canvas)
         // Never leave a black window with nothing drawn if the window insets never arrived
         // (some ROMs skip them for accessibility overlays). Fall back to the default camera spot.

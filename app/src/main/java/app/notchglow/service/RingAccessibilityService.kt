@@ -19,6 +19,7 @@ import android.media.AudioManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.Message
 import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings
@@ -41,6 +42,7 @@ import app.notchglow.ring.ContactPreviewDraft
 import app.notchglow.ring.RingView
 import app.notchglow.ring.configureRingAppearance
 import app.notchglow.util.ServiceHealth
+import app.notchglow.util.Watchdog
 
 /** One ring appearance to show; a sequence of them is shown inside a single screen wake. */
 private data class OverlaySpec(
@@ -74,7 +76,29 @@ data class RingRequest(
 
 class RingAccessibilityService : AccessibilityService() {
     private lateinit var wm: WindowManager
-    private val handler = Handler(Looper.getMainLooper())
+    private val handler: Handler = GuardedHandler()
+
+    /**
+     * Every runnable of this service runs through here. An uncaught exception in any of them used
+     * to kill the process: Android then marks the accessibility service as crashed (never rebound
+     * until toggled by hand) and the borrowed system brightness was never given back, leaving the
+     * phone dark even with NotchGlow switched off. Now the failure is contained and the overlay
+     * and brightness are cleaned up.
+     */
+    private inner class GuardedHandler : Handler(Looper.getMainLooper()) {
+        override fun dispatchMessage(msg: Message) {
+            try {
+                super.dispatchMessage(msg)
+            } catch (t: Throwable) {
+                Log.e(TAG, "Service task failed; clearing overlay", t)
+                runCatching {
+                    cancelPeriodicSchedule()
+                    previewActive = false
+                    removeOverlay(clearBlackSession = true)
+                }
+            }
+        }
+    }
     private var ringView: RingView? = null
     private var touchCatcher: View? = null
     private var wakeLock: PowerManager.WakeLock? = null
@@ -262,7 +286,10 @@ class RingAccessibilityService : AccessibilityService() {
         restoreSystemBrightness()
         // If the notification listener was unbound while the app was in the background, ask
         // Android to bind it again now that the overlay service is alive.
-        runCatching { ServiceHealth.requestListenerRebindIfNeeded(this) }
+        runCatching { ServiceHealth.requestListenerRebindIfNeeded(this, escalate = false) }
+        // If the listener is still unbound a few seconds later (typical after Force stop), force it.
+        handler.postDelayed({ runCatching { ServiceHealth.requestListenerRebindIfNeeded(this) } }, 5_000L)
+        runCatching { if (RingSettings(this).enabled) Watchdog.scheduleHealthCheck(this) }
         val filter = IntentFilter().apply {
             addAction(Intent.ACTION_SCREEN_OFF)
             addAction(Intent.ACTION_SCREEN_ON)
@@ -398,6 +425,27 @@ class RingAccessibilityService : AccessibilityService() {
         hideRing()
         if (instance === this) instance = null
         super.onDestroy()
+    }
+
+    /**
+     * Alarm-driven safety check while a ring has borrowed the system brightness. Gives the
+     * brightness back if no overlay is showing, drops an overlay that outlived its screen-on
+     * period, and otherwise re-arms itself.
+     */
+    fun onBrightnessGuardTick() {
+        handler.post {
+            if (ringView == null) {
+                restoreSystemBrightness()
+                return@post
+            }
+            val interactive = (getSystemService(POWER_SERVICE) as PowerManager).isInteractive
+            if (!interactive && !previewActive) {
+                cancelPeriodicSchedule()
+                hideRing()
+            } else {
+                Watchdog.armBrightnessGuard(this)
+            }
+        }
     }
 
     /**
@@ -589,6 +637,10 @@ class RingAccessibilityService : AccessibilityService() {
         }.getOrElse {
             Log.w(TAG, "System brightness not applied (grant WRITE_SECURE_SETTINGS or WRITE_SETTINGS): $it")
             false
+        }
+        if (applied) {
+            // If this process dies before the session ends, an alarm still gives the brightness back.
+            Watchdog.armBrightnessGuard(this)
         }
         if (!applied) {
             // Never leave the phone darker than the user had it: put the original values back.
@@ -1621,6 +1673,7 @@ class RingAccessibilityService : AccessibilityService() {
             }
             if (restored) {
                 prefs.edit().remove(KEY_BRIGHTNESS_BACKUP).remove(KEY_BRIGHTNESS_MODE_BACKUP).commit()
+                Watchdog.cancelBrightnessGuard(context)
             } else {
                 Log.w(TAG, "System brightness restore was rejected; keeping the backup for a retry")
             }
