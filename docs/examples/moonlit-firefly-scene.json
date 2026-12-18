@@ -348,32 +348,6 @@
         ]
       },
       {
-        "id": "light-trail",
-        "type": "particles",
-        "count": 16,
-        "radius": 66,
-        "travel": 24,
-        "particleSize": 1.25,
-        "speed": 0.58,
-        "behavior": "flow",
-        "fill": "#DFFF86",
-        "glow": 0.85,
-        "opacity": 0.72
-      },
-      {
-        "id": "distant-stars",
-        "type": "particles",
-        "count": 20,
-        "radius": 110,
-        "travel": 12,
-        "particleSize": 1.05,
-        "speed": 0.22,
-        "behavior": "orbit",
-        "fill": "#B8D7FF",
-        "glow": 0.65,
-        "opacity": 0.7
-      },
-      {
         "id": "soft-orbit",
         "type": "shape",
         "shape": "ellipse",
@@ -385,6 +359,166 @@
         "closed": false,
         "motion": {
           "rotateSpeed": 3.5
+        }
+      },
+      {
+        "id": "glow-speck-1",
+        "type": "shape",
+        "shape": "circle",
+        "x": -82,
+        "y": -42,
+        "size": 0.7,
+        "fill": "#DFFF86",
+        "opacity": 0.72,
+        "glow": 0.8,
+        "motion": {
+          "bobY": 3,
+          "bobX": 2,
+          "bobPeriod": 1.8
+        }
+      },
+      {
+        "id": "glow-speck-2",
+        "type": "shape",
+        "shape": "circle",
+        "x": -54,
+        "y": 20,
+        "size": 1.0499999999999998,
+        "fill": "#DFFF86",
+        "opacity": 0.72,
+        "glow": 0.8,
+        "motion": {
+          "bobY": 4,
+          "bobX": 2,
+          "bobPeriod": 1.98
+        }
+      },
+      {
+        "id": "glow-speck-3",
+        "type": "shape",
+        "shape": "circle",
+        "x": 28,
+        "y": -68,
+        "size": 1.4,
+        "fill": "#DFFF86",
+        "opacity": 0.72,
+        "glow": 0.8,
+        "motion": {
+          "bobY": 5,
+          "bobX": 2,
+          "bobPeriod": 2.16
+        }
+      },
+      {
+        "id": "glow-speck-4",
+        "type": "shape",
+        "shape": "circle",
+        "x": 72,
+        "y": 52,
+        "size": 0.7,
+        "fill": "#DFFF86",
+        "opacity": 0.72,
+        "glow": 0.8,
+        "motion": {
+          "bobY": 6,
+          "bobX": 2,
+          "bobPeriod": 2.34
+        }
+      },
+      {
+        "id": "glow-speck-5",
+        "type": "shape",
+        "shape": "circle",
+        "x": 96,
+        "y": -12,
+        "size": 1.0499999999999998,
+        "fill": "#DFFF86",
+        "opacity": 0.72,
+        "glow": 0.8,
+        "motion": {
+          "bobY": 3,
+          "bobX": 2,
+          "bobPeriod": 2.52
+        }
+      },
+      {
+        "id": "glow-speck-6",
+        "type": "shape",
+        "shape": "circle",
+        "x": -22,
+        "y": 78,
+        "size": 1.4,
+        "fill": "#DFFF86",
+        "opacity": 0.72,
+        "glow": 0.8,
+        "motion": {
+          "bobY": 4,
+          "bobX": 2,
+          "bobPeriod": 2.7
+        }
+      },
+      {
+        "id": "glow-speck-7",
+        "type": "shape",
+        "shape": "circle",
+        "x": 46,
+        "y": -82,
+        "size": 0.7,
+        "fill": "#DFFF86",
+        "opacity": 0.72,
+        "glow": 0.8,
+        "motion": {
+          "bobY": 5,
+          "bobX": 2,
+          "bobPeriod": 2.88
+        }
+      },
+      {
+        "id": "glow-speck-8",
+        "type": "shape",
+        "shape": "circle",
+        "x": -68,
+        "y": 42,
+        "size": 1.0499999999999998,
+        "fill": "#DFFF86",
+        "opacity": 0.72,
+        "glow": 0.8,
+        "motion": {
+          "bobY": 6,
+          "bobX": 2,
+          "bobPeriod": 3.06
+        }
+      },
+      {
+        "id": "glow-speck-9",
+        "type": "shape",
+        "shape": "circle",
+        "x": 12,
+        "y": 6,
+        "size": 1.4,
+        "fill": "#DFFF86",
+        "opacity": 0.72,
+        "glow": 0.8,
+        "motion": {
+          "bobY": 3,
+          "bobX": 2,
+          "bobPeriod": 3.24
+        }
+      },
+      {
+        "id": "glow-speck-10",
+        "type": "shape",
+        "shape": "circle",
+        "x": 84,
+        "y": -54,
+        "size": 0.7,
+        "fill": "#DFFF86",
+        "opacity": 0.72,
+        "glow": 0.8,
+        "motion": {
+          "bobY": 4,
+          "bobX": 2,
+          "bobPeriod": 3.42
         }
       }
     ]
