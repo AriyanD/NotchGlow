@@ -107,7 +107,7 @@ internal class CustomSceneSpec(
             val gradientType = gradientObject?.optString("type", "linear")?.lowercase() ?: "linear"
             if (gradientObject != null && gradientType !in setOf("linear", "radial")) return null
             val motion = parseMotion(o.optJSONObject("motion")) ?: return null
-            val keyframes = parseKeyframes(o.optJSONArray("keyframes")) ?: return null
+            val keyframes = parseKeyframes(o.optJSONArray("keyframes"), 60f) ?: return null
             val childrenJson = o.optJSONArray("children") ?: JSONArray()
             if (childrenJson.length() > MAX_CHILDREN) return null
             val children = ArrayList<SceneNode>()
@@ -169,7 +169,7 @@ internal class CustomSceneSpec(
         }
 
 
-        private fun parseKeyframes(arr: JSONArray?): List<SceneKeyframe>? {
+        private fun parseKeyframes(arr: JSONArray?, maxDuration: Float): List<SceneKeyframe>? {
             if (arr == null) return emptyList()
             if (arr.length() !in 2..32) return null
             val frames = ArrayList<SceneKeyframe>()
@@ -177,7 +177,7 @@ internal class CustomSceneSpec(
             for (i in 0 until arr.length()) {
                 val o = arr.optJSONObject(i) ?: return null
                 val at = o.optDouble("at", Double.NaN).toFloat()
-                if (!at.isFinite() || at !in 0f..60f || at <= previous) return null
+                if (!at.isFinite() || at !in 0f..maxDuration || at <= previous) return null
                 previous = at
                 fun optional(key: String, min: Float, max: Float): Float? {
                     if (!o.has(key)) return null
