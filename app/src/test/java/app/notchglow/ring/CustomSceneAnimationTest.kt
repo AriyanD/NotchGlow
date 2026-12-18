@@ -82,12 +82,36 @@ class CustomSceneAnimationTest {
     }
 
     @Test
-    fun legacyAnimationFormatRemainsSupported() {
+    fun parsesSmoothTransformKeyframes() {
         val json = """
-            {"format":"notchglow-animation","name":"Old Stars","animated":true,
-             "layers":[{"shape":"star","sides":5,"size":5,"fill":"#FFFFFF","count":4,"radius":70}]}
+            {"format":"notchglow-scene","version":1,"duration":6,
+             "scene":{"objects":[
+               {"id":"character","type":"group",
+                "keyframes":[
+                  {"at":0,"x":-20,"y":0,"rotation":0,"scale":1,"opacity":1},
+                  {"at":3,"x":20,"y":-8,"rotation":45,"scale":1.2,"opacity":0.7},
+                  {"at":6,"x":-20,"y":0,"rotation":0,"scale":1,"opacity":1}
+                ],
+                "children":[{"id":"body","type":"shape","shape":"circle","size":8,"fill":"#FFFFFF"}]}
+             ]}}
         """.trimIndent()
-        assertNotNull(CustomAnimationSpec.parse(json))
+        val spec = CustomSceneSpec.parse(json)
+        assertNotNull(spec)
+        assertEquals(6f, spec!!.duration, 0.001f)
+        assertEquals(3, spec.nodes.single().keyframes.size)
+        assertEquals(20f, spec.nodes.single().keyframes[1].x!!, 0.001f)
+    }
+
+    @Test
+    fun rejectsUnorderedKeyframes() {
+        val json = """
+            {"format":"notchglow-scene","version":1,
+             "scene":{"objects":[
+               {"id":"character","type":"group",
+                "keyframes":[{"at":2,"x":0},{"at":1,"x":5}],
+                "children":[{"id":"body","type":"shape","shape":"circle","size":8,"fill":"#FFFFFF"}]}
+             ]}}
+        """.trimIndent()
         assertNull(CustomSceneSpec.parse(json))
     }
 }
