@@ -13,7 +13,7 @@ class CustomSceneAnimationTest {
             {
               "format":"notchglow-scene","version":1,"name":"Test Fish","animated":true,
               "scene":{"objects":[
-                {"id":"fish","type":"group","radius":82,
+                {"id":"fish","type":"group","radius":110,
                  "motion":{"path":[[0,-1],[1,0],[0,1],[-1,0]],"pathPeriod":12,"orientToPath":true},
                  "children":[
                    {"id":"body","type":"shape","shape":"path","size":16,
