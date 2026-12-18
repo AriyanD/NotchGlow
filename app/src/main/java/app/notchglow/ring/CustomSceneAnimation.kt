@@ -17,7 +17,8 @@ internal class CustomSceneSpec(
     val animated: Boolean,
     val nodes: List<SceneNode>,
     val json: String,
-    val extent: Float
+    val extent: Float,
+    val duration: Float
 ) {
     companion object {
         const val FORMAT = "notchglow-scene"
@@ -60,9 +61,10 @@ internal class CustomSceneSpec(
 
             val name = root.optString("name", "Scene").trim().take(24).ifBlank { "Scene" }
             val animated = root.optBoolean("animated", true)
+            val duration = root.optDouble("duration", 8.0).toFloat().coerceIn(1f, 60f)
             var extent = 60f
             nodes.forEach { extent = max(extent, measure(it, 0f, 0)) }
-            return CustomSceneSpec(name, animated, nodes, text, (extent + 12f).coerceIn(80f, 230f))
+            return CustomSceneSpec(name, animated, nodes, text, (extent + 12f).coerceIn(80f, 230f), duration)
         }
 
         private fun measure(node: SceneNode, parent: Float, depth: Int): Float {
@@ -105,6 +107,7 @@ internal class CustomSceneSpec(
             val gradientType = gradientObject?.optString("type", "linear")?.lowercase() ?: "linear"
             if (gradientObject != null && gradientType !in setOf("linear", "radial")) return null
             val motion = parseMotion(o.optJSONObject("motion")) ?: return null
+            val keyframes = parseKeyframes(o.optJSONArray("keyframes")) ?: return null
             val childrenJson = o.optJSONArray("children") ?: JSONArray()
             if (childrenJson.length() > MAX_CHILDREN) return null
             val children = ArrayList<SceneNode>()
@@ -116,7 +119,7 @@ internal class CustomSceneSpec(
             if (kind != SceneNodeKind.GROUP && children.isNotEmpty()) return null
             val nodeId = o.optString("id", "node").trim().take(40)
             if (nodeId.isBlank()) return null
-            val fillColor = CustomAnimationSpec.parseColor(o.optString("fill", o.optString("color", "")))
+            val fillColor = parseColor(o.optString("fill", o.optString("color", "")))
             val strokeColor = CustomAnimationSpec.parseColor(o.optString("stroke", ""))
             if (kind == SceneNodeKind.SHAPE && fillColor == null && strokeColor == null && gradientColors.size < 2) return null
 
@@ -145,6 +148,7 @@ internal class CustomSceneSpec(
                 glow = o.num("glow", 0f, 0f, 1f),
                 closed = o.optBoolean("closed", true),
                 motion = motion,
+                keyframes = keyframes,
                 children = children,
                 innerRadius = o.num("innerRadius", 48f, 38f, 200f),
                 outerRadius = o.num("outerRadius", 100f, 40f, 220f),
@@ -162,6 +166,46 @@ internal class CustomSceneSpec(
                 if (kind == SceneNodeKind.SHAPE && it.shape == SceneShape.PATH &&
                     (it.points.size < 2 || (it.closed && it.points.size < 3))) return null
             }
+        }
+
+
+        private fun parseKeyframes(arr: JSONArray?): List<SceneKeyframe>? {
+            if (arr == null) return emptyList()
+            if (arr.length() !in 2..32) return null
+            val frames = ArrayList<SceneKeyframe>()
+            var previous = -1f
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: return null
+                val at = o.optDouble("at", Double.NaN).toFloat()
+                if (!at.isFinite() || at !in 0f..60f || at <= previous) return null
+                previous = at
+                fun optional(key: String, min: Float, max: Float): Float? {
+                    if (!o.has(key)) return null
+                    val value = o.optDouble(key, Double.NaN).toFloat()
+                    return if (value.isFinite()) value.coerceIn(min, max) else null
+                }
+                frames += SceneKeyframe(
+                    at = at,
+                    x = optional("x", -220f, 220f),
+                    y = optional("y", -220f, 220f),
+                    rotation = optional("rotation", -1440f, 1440f),
+                    scale = optional("scale", 0.05f, 8f),
+                    opacity = optional("opacity", 0f, 1f)
+                )
+            }
+            if (frames.first().at != 0f) return null
+            return frames
+        }
+
+        private fun parseColor(value: String?): Int? {
+            val hex = value?.trim()?.removePrefix("#") ?: return null
+            val rgb = when (hex.length) {
+                3 -> hex.map { "$it$it" }.joinToString("")
+                6 -> hex
+                else -> return null
+            }
+            val n = rgb.toLongOrNull(16) ?: return null
+            return (0xFF000000L or n).toInt()
         }
 
         private fun parseGradient(o: JSONObject?): List<Int>? {
@@ -221,6 +265,8 @@ internal class CustomSceneSpec(
 internal enum class SceneNodeKind { GROUP, SHAPE, WATER, PARTICLES }
 internal enum class SceneShape { CIRCLE, ELLIPSE, RECT, PATH, LINE, STAR, HEART }
 
+internal class SceneKeyframe(val at: Float, val x: Float?, val y: Float?, val rotation: Float?, val scale: Float?, val opacity: Float?)
+
 internal class SceneMotion(
     val rotateSpeed: Float = 0f,
     val swayAngle: Float = 0f,
@@ -260,6 +306,7 @@ internal class SceneNode(
     val glow: Float,
     val closed: Boolean,
     val motion: SceneMotion,
+    val keyframes: List<SceneKeyframe>,
     val children: List<SceneNode>,
     val innerRadius: Float,
     val outerRadius: Float,
