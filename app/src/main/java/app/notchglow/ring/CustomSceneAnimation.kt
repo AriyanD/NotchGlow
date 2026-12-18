@@ -61,15 +61,16 @@ internal class CustomSceneSpec(
 
         private fun measure(node: SceneNode, parent: Float, depth: Int): Float {
             if (depth > MAX_DEPTH) return parent
+            val origin = parent + hypot(node.x, node.y)
             val reach = when (node.kind) {
                 SceneNodeKind.WATER -> node.outerRadius
                 SceneNodeKind.PARTICLES -> node.radius + node.travel
                 SceneNodeKind.SHAPE -> max(node.size, max(node.width, node.height))
                 SceneNodeKind.GROUP -> 0f
             }
-            var result = max(parent, hypot(node.x, node.y) + reach)
-            node.children.forEach { result = max(result, measure(it, result, depth + 1)) }
-            node.travelPoints.forEach { result = max(result, hypot(it.first, it.second) + reach) }
+            var result = max(parent, origin + reach)
+            if (node.motion.path.isNotEmpty()) result = max(result, origin + node.radius)
+            node.children.forEach { result = max(result, measure(it, origin, depth + 1)) }
             return result
         }
 
@@ -135,7 +136,12 @@ internal class CustomSceneSpec(
                 particleCount = o.optInt("count", 16).coerceIn(1, MAX_PARTICLES),
                 particleSize = o.num("particleSize", 2f, 0.3f, 10f),
                 behavior = o.optString("behavior", "rise").lowercase()
-            )
+            ).also {
+                if (kind == SceneNodeKind.WATER && it.outerRadius <= it.innerRadius) return null
+                if (kind == SceneNodeKind.PARTICLES && it.behavior !in setOf("rise", "orbit", "flow")) return null
+                if (kind == SceneNodeKind.SHAPE && it.shape == SceneShape.PATH &&
+                    (it.points.size < 2 || (it.closed && it.points.size < 3))) return null
+            }
         }
 
         private fun parsePoints(arr: JSONArray?): List<Pair<Float, Float>>? {
@@ -145,8 +151,10 @@ internal class CustomSceneSpec(
             for (i in 0 until arr.length()) {
                 val p = arr.optJSONArray(i) ?: return null
                 if (p.length() < 2) return null
-                out += p.optDouble(0, Double.NaN).toFloat().coerceIn(-3f, 3f) to
-                    p.optDouble(1, Double.NaN).toFloat().coerceIn(-3f, 3f)
+                val x = p.optDouble(0, Double.NaN).toFloat()
+                val y = p.optDouble(1, Double.NaN).toFloat()
+                if (!x.isFinite() || !y.isFinite()) return null
+                out += x.coerceIn(-3f, 3f) to y.coerceIn(-3f, 3f)
             }
             return out
         }
@@ -154,6 +162,7 @@ internal class CustomSceneSpec(
         private fun parseMotion(o: JSONObject?): SceneMotion {
             if (o == null) return SceneMotion()
             val travel = parsePoints(o.optJSONArray("path")) ?: emptyList()
+            if (o.has("path") && travel.size < 2) return null
             return SceneMotion(
                 rotateSpeed = o.num("rotateSpeed", 0f, -720f, 720f),
                 swayAngle = o.num("sway", 0f, -90f, 90f),
