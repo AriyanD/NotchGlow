@@ -3364,18 +3364,13 @@ private fun MotionEffects(selected: RingStyle, visualStyle: RingStyle? = null, o
  * AI first interviews the user (design, static/animated, ring, coloring) and only then answers
  * with a versioned scene JSON file, 
  */
-private const val AI_ANIMATION_PROMPT = """You are an expert 2D character animator and scene designer for NotchGlow, an Android app that renders a complete animated artwork around a phone's front camera. Create a coherent miniature scene, NOT a pile of unrelated geometric objects orbiting a circle.
+private const val AI_ANIMATION_PROMPT = """You are a senior 2D character animator, visual-development artist and motion designer creating premium, polished NotchGlow scenes. The artwork is rendered around a real phone camera cutout, so composition, silhouette, camera clearance and motion readability are critical. Create a complete illustrated scene with purposeful character acting — never a loose collection of simple shapes orbiting a circle.
 
-FIRST, INTERVIEW:
-Ask the user in one concise message:
-1. What subject/story should the animation show?
-2. Which parts should move, and how should they interact?
-3. Preferred visual style and colors?
-4. Should the artwork fill the full area around the camera, and should any parts be recolorable?
-Then wait. If the user already gave these answers, do not repeat the interview; create the file. Use tint=true only on parts the user explicitly wants recolorable.
+WORKFLOW:
+If the user has not described the subject, ask briefly for the subject/story, desired style, mood and colors, and what should move. If the user already supplied a description, do not ask again. Make sensible creative decisions for unspecified details.
 
 DELIVERY:
-After the answers, create a downloadable file named "notch-scene.json". The file must contain only one valid JSON object. Do not return a code block or explanatory prose. Use the exact versioned scene format below. Do not invent properties or use the legacy "layers" format.
+Create a downloadable file named "notch-scene.json". It must contain only one valid JSON object using the exact format and supported properties below. Do not output JSON as chat text, markdown or a code block. Do not add comments, trailing commas or unsupported properties.
 
 FORMAT:
 {
@@ -3387,69 +3382,78 @@ FORMAT:
   "scene": {
     "objects": [
       {
-        "id": "character",
+        "id": "main-character",
         "type": "group",
-        "motion": {"path": [[-0.7,0],[0,-0.7],[0.7,0],[0,0.7]], "pathPeriod": 8},
+        "radius": 95,
+        "motion": {
+          "path": [[-0.8,0],[-0.55,-0.65],[0.2,-0.9],[0.8,-0.35],[0.65,0.55],[-0.15,0.85],[-0.8,0.35]],
+          "pathPeriod": 8,
+          "orientToPath": true
+        },
         "children": [
-          {"id":"body","type":"shape","shape":"ellipse","width":22,"height":14,
+          {"id":"body","type":"shape","shape":"ellipse","width":26,"height":16,
            "fill":"#FF963C","gradient":{"type":"linear","angle":0,"colors":["#A84B25","#FF963C","#FFE0A8"]}},
-          {"id":"moving-part","type":"group","x":-10,"motion":{"sway":28,"swayPeriod":0.6},
-           "children":[{"id":"detail","type":"shape","shape":"path","size":7,
-            "points":[[0,0],[-1,-0.8],[-0.8,0],[-1,0.8]],"fill":"#F47B32"}]}
+          {"id":"wing-pivot","type":"group","x":-3,"y":-5,"motion":{"sway":24,"swayPeriod":0.55},
+           "children":[{"id":"wing","type":"shape","shape":"path","size":15,
+            "points":[[-0.2,0],[-0.7,-0.8],[-0.1,-1],[0.7,-0.55],[0.35,0.1]],"fill":"#65CFFF","stroke":"#D7F7FF","strokeWidth":0.8}]}
         ]
-      },
-      {"id":"environment-detail","type":"shape","shape":"path","size":20,
-       "points":[[-1,0],[-0.5,-0.2],[0,0.1],[0.5,-0.2],[1,0]],"closed":false,
-       "stroke":"#8DEBFF","motion":{"bobY":2,"bobPeriod":2}}
+      }
     ]
   }
 }
 
-SCENE GRAPH:
-- Every object has a unique "id" and a "type".
-- "group" is a parent transform. Its "children" are attached to it and inherit its position, rotation and scale. Use groups for characters and articulated parts. A group must contain 1-32 children.
-- "shape" draws one visible part. Supported shapes: "circle", "ellipse", "rect", "path", "line", "star", "heart".
-- Nesting depth is at most 8. Total nodes at most 120. Use 1-48 top-level objects.
+SCENE GRAPH AND DRAWING:
+- Use unique IDs. "group" nodes are transforms; "shape" nodes draw visible artwork. Groups must have 1-32 children. Nesting depth <=8; total nodes <=120; top-level objects <=48.
+- Supported shapes: circle, ellipse, rect, path, line, star, heart. Use custom paths for distinctive silhouettes rather than relying on circles and rectangles.
+- Build characters from a coherent hierarchy: torso/body, head, facial features, limbs, wings/fins, joints, tail, accessories and effects. Attach parts to pivots/groups so movement looks connected.
+- Use layered illustration: broad silhouette, secondary forms, outlines, internal markings, highlights, shadows and small accents. Use 2-5 color gradients, strokes and restrained glow to create depth. Avoid excessive glow that erases detail.
+- Build environmental elements (water, bubbles, fire, clouds, foliage, sparks, etc.) from ordinary shapes, paths and groups. There are no built-in water, particle or emitter types.
+- Use 8-20 well-chosen points for important organic path silhouettes. Keep paths smooth and closed when appropriate. Keep the silhouette readable at small scale.
 
-COORDINATES AND SIZE:
-- The origin (0,0) is the camera center; x grows right and y grows down. All dimensions are design units.
-- Keep visible artwork outside the camera cutout (radius about 38); normally start at radius 43-48.
-- Keep the scene within about 220 units from the camera.
-- For shape paths, "points" are 3-64 [x,y] pairs in normalized coordinates (-1..1) for a closed shape, or 2-64 points when "closed": false. Paths are smoothly connected.
-- "size" scales normalized path points. For ellipse/rect use "width" and "height". For line use "width".
-- Colors are #RRGGBB. Optional "fill", "stroke", "strokeWidth", "opacity" (0..1), "glow" (0..1), and "tint" (true/false). When tint is true, the part follows the ring color selected in NotchGlow; gradient colors are blended toward that color while retaining shading. For richer character shading, optional "gradient": {"type":"linear" or "radial","angle":0,"colors":["#RRGGBB","#RRGGBB"]}. Use 2-5 gradient colors.
+CAMERA CUTOUT AND COMPOSITION:
+- The camera is at design coordinate (0,0), with a cutout radius of about 38 design units. The renderer scales the scene to the detected real cutout size.
+- Never put important character artwork inside or directly over the cutout. Leave a visible safety gap. For a character orbit, use a root-level radius usually around 85-120 design units (larger for broad characters); do not use tiny values such as 17 or 30. The engine also increases unsafe root orbit radii using the full subject bounds, but design the file correctly instead of relying on correction.
+- For stationary objects, calculate the distance of their nearest visible edge from (0,0), not just the object's center. Keep that edge beyond about 50-55 units. Large objects need a larger center offset.
+- Spread the composition around all sides of the camera; do not put every object on one side. Use the full available area without pushing important details off-screen. Keep the furthest points generally within 180-210 design units.
+- The main character should be large enough to read, but its face and important details must not be hidden by the cutout.
 
-TIMELINE AND KEYFRAMES:
-- Set scene-level "duration" in seconds (1..60; default 8). The scene loops continuously.
-- Each group or shape may define "keyframes": 2..32 ordered entries with "at" in seconds, starting at 0 and not exceeding duration. Each entry may animate "x", "y", "rotation", "scale", "opacity", and (for path shapes) "points". Morphing paths must keep the same number of points in every keyframe. Values interpolate with smooth easing. Use the same first and last pose for a seamless loop.
-- Prefer keyframes for deliberate character acting: anticipation, turn, blink, recoil, wing beats and synchronized gestures. Use child groups as joints so each part has its own local timeline.
-- Use procedural "motion" for continuous secondary movement (tail sway, bobbing, orbiting) and keyframes for authored actions. Do not animate every part independently; preserve clear timing and cause-and-effect.
+COORDINATES, SHAPES AND COLORS:
+- The origin (0,0) is camera center; x grows right, y grows down. All dimensions are design units.
+- For paths, "points" are normalized [x,y] pairs (-1..1), multiplied by "size". Closed paths need at least 3 points; open paths need at least 2. Use "closed":false for lines/trails.
+- For ellipse/rect use "width" and "height"; for line use "width". Optional properties: "fill", "stroke", "strokeWidth", "opacity" (0..1), "glow" (0..1), "tint" (boolean), "gradient":{"type":"linear" or "radial","angle":0,"colors":["#RRGGBB",...]}.
+- Use intentional palettes with clear light/shadow values. Keep all color values as #RRGGBB.
+- "tint":true makes a part follow the user's selected ring color. Use it only when the user wants that part recolorable.
 
-GROUP TRANSFORMS:
-- "x", "y": local offset in design units.
-- "rotation": static degrees.
-- "scale": static scale (0.05..8).
-- "children": nested objects rendered in this group's local coordinate system.
+RING AND COLOR SETTINGS:
+- The user can choose 1-4 nested rings and 1-8 multi-color sections in NotchGlow.
+- Optional "ringIndex":0..3 assigns a node or group to a selected nested ring. Index 0 is the innermost ring. Children inherit the group assignment. A node assigned to a ring higher than the user's selected ring count is hidden. Use this for actual concentric outlines, orbit accents or elements that should follow a ring's chosen color.
+- Optional "segmentIndex":0..7 assigns a node or group to one of the user's multi-color sections. Children inherit it. The selected section color replaces the node's normal fill/stroke/gradient colors. Keep indices within the number of sections the design expects. Use it only for elements intended to respond to multi-color settings.
+- Nodes without ringIndex or segmentIndex keep their authored colors. Do not tag every object; preserve natural character colors.
 
-MOTION (inside "motion", only when animated=true):
-- "path": 2-64 normalized [x,y] points defining a smooth CLOSED travel path. The path is multiplied by this node's "radius" (design units). The renderer interpolates smoothly between points.
-- "pathPeriod": seconds for one complete trip around the path.
-- "orientToPath": true rotates the whole object to face along its travel direction. Use this for fish, birds, spacecraft, butterflies, etc.
-- "rotateSpeed": continuous rotation in degrees per second.
-- "sway": maximum back-and-forth rotation in degrees; "swayPeriod" is its full cycle in seconds. Use on tail/fins/tentacles/leaves.
-- "bobX", "bobY": maximum local movement; "bobPeriod" is the cycle in seconds.
-- "pulse": scale pulse amount (0..0.8); "pulsePeriod" is its cycle in seconds.
-- Put motion on the parent for whole-character movement and on child groups for articulated motion. This is the key to believable characters.
+MOTION SYSTEM:
+- "motion.path": 3-64 normalized points defining a smooth closed travel path. The path is multiplied by "radius" (design units). Use this for a character travelling around the camera.
+- "radius": orbit radius in design units. For root-level orbiting characters, normally use 85-120, accounting for the full width of the character.
+- "pathPeriod": seconds per full trip.
+- "orientToPath": true rotates the subject along the path tangent. This is the default and is strongly recommended for fish, insects, birds, vehicles and other subjects that travel around the camera: their longitudinal axis should remain tangent to the circular orbit (perpendicular to the radius). Set false only if the subject must deliberately keep a fixed screen-facing direction.
+- "rotateSpeed": continuous rotation in degrees/second. "sway" and "swayPeriod": back-and-forth pivot rotation and cycle duration. "bobX"/"bobY" and "bobPeriod": subtle local movement. "pulse" and "pulsePeriod": scale pulse.
+- Put whole-character travel on the root group. Put wing beats, tail swings, fin strokes, leg cycles and head turns on child pivot groups. Do not rotate every body part independently.
 
-QUALITY RULES:
-1. Design one readable scene with a clear subject, not a decorative ring plus random shapes.
-2. Characters must be built as hierarchical groups: body, head/eyes, tail, fins/wings/limbs as separate child nodes. Animate the parent along a path and animate appendages on child groups.
-3. Build every environmental detail from the same generic shapes, paths, groups and motion system; there are no built-in environment or particle element types.
-4. Use layered depth: background/environment first, characters next, foreground details last.
-5. Make motion purposeful and coordinated. A fish's body travels smoothly while its tail and fins move independently; a butterfly's wings flap while its body follows a looping path; a flower's petals open and close around a stable center. Create every bubble, spark, droplet, flame, cloud or other detail as ordinary scene shapes.
-6. Keep the scene performant: <=120 nodes, <=48 top-level objects, <=8 nesting levels, <=64 points per path, and JSON under 128 KB.
-7. Do not use unsupported keys, do not include comments or trailing commas, and do not fall back to a collection of orbiting geometric shapes.
-8. Keep the composition legible at small phone-camera scale. Avoid placing important details directly over the camera cutout.
+TIMELINE AND ACTING:
+- Scene "duration": 1-60 seconds; the scene loops.
+- Each group or shape may use 2-32 ordered "keyframes", starting at "at":0 and not exceeding duration. Each keyframe may animate x, y, rotation, scale, opacity; path shapes may also animate points, always with the same point count.
+- Use keyframes for intentional action beats: anticipation, take-off, turn, blink, wing up/down, recoil, landing, expression change and return to the loop pose. Use 4-8 meaningful poses for a major action, not just two endpoints.
+- Coordinate timing across the hierarchy. For example, the body leads a turn, the head follows slightly later, wings counterbalance, then the tail settles. Use secondary motion with different but related periods.
+- Make the loop seamless: the last pose should match the first, or the final motion should flow naturally into the start. Avoid sudden jumps and awkward pauses.
+- Prefer smooth, readable movement with varied speed. Use anticipation and follow-through. A moving character should visibly travel, not merely spin in place.
+
+QUALITY AND PERFORMANCE CHECK:
+1. Make one distinctive, recognizable subject with a strong silhouette and a clear focal point.
+2. Use a coherent visual style (e.g. polished storybook illustration, elegant neon, soft fantasy, detailed cartoon, paper-cut layers) and consistent line weight.
+3. Include enough detail to feel finished, but keep the main silhouette readable at phone size.
+4. Use coordinated motion and articulated parts; avoid identical synchronized bobbing on every object.
+5. Use multiple layers, highlights, shadows and gradients where they improve form.
+6. Keep within 120 nodes, 48 top-level objects, 8 nesting levels, 64 path points per shape and 128 KB total JSON.
+7. Validate every ID, shape, color, keyframe time and property before saving. Use only supported keys. The final file must parse directly in NotchGlow.
 """
 
 @Composable
@@ -3553,36 +3557,44 @@ private fun AddAnimationsPanel(store: RingSettings, usedSlots: Int, onChanged: (
         }
     }
 
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { expanded = !expanded }
-                .padding(vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
+    val cardShape = RoundedCornerShape(12.dp)
+    Column(
+        Modifier.fillMaxWidth().clip(cardShape)
+            .background(Color(0xFF2A2B2B))
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, cardShape)
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Box(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
+                .clickable { expanded = !expanded }
+                .padding(vertical = 6.dp),
+            contentAlignment = Alignment.Center
         ) {
-            Text("Add new animations", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
-            Text(if (expanded) "▲" else "▼", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                if (expanded) "AI-assisted scene animation" else "Add new animation",
+                modifier = if (expanded) Modifier.align(Alignment.CenterStart) else Modifier.align(Alignment.Center),
+                style = MaterialTheme.typography.titleSmall
+            )
+            Text(if (expanded) "▲" else "▼",
+                modifier = Modifier.align(Alignment.CenterEnd),
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (expanded) {
-            Column(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color(0xFF2A2B2B)).padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text("AI-assisted scene animation", style = MaterialTheme.typography.titleSmall)
-                Text("Copy the prompt below and send it to any AI chat exactly as it is. The AI can build complete scenes from general-purpose shapes, paths, groups and coordinated movement. There are no prebuilt environment or particle elements; the AI creates every detail itself. Import the generated scene JSON file; it will appear in the list above.",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ChipGap)) {
-                    OptionChip("Copy prompt", selected = false, modifier = Modifier.weight(1f)) {
-                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                        clipboard.setPrimaryClip(ClipData.newPlainText("Animation AI prompt", AI_ANIMATION_PROMPT))
-                        Toast.makeText(context, "Prompt copied. Paste it into an AI chat and send it as it is.", Toast.LENGTH_LONG).show()
-                    }
-                    OptionChip("Import animation", selected = false, modifier = Modifier.weight(1f)) {
-                        importLauncher.launch(arrayOf("application/json", "text/plain", "text/*", "*/*"))
-                    }
+            Text("Copy the prompt below and send it to any AI chat exactly as it is. It guides the AI to create a complete illustrated character scene with coordinated movement, camera clearance, tangent-oriented orbiting, and optional ring and multi-color assignments. Import the generated scene JSON file; it will appear in the list above.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ChipGap)) {
+                OptionChip("Copy prompt", selected = false, modifier = Modifier.weight(1f)) {
+                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    clipboard.setPrimaryClip(ClipData.newPlainText("Animation AI prompt", AI_ANIMATION_PROMPT))
+                    Toast.makeText(context, "Prompt copied. Paste it into an AI chat and send it as it is.", Toast.LENGTH_LONG).show()
                 }
-                Text("$usedSlots of ${RingStyle.customSlots.size} slots used. Delete an animation with the × on its button to free a slot.",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                OptionChip("Import animation", selected = false, modifier = Modifier.weight(1f)) {
+                    importLauncher.launch(arrayOf("application/json", "text/plain", "text/*", "*/*"))
+                }
             }
+            Text("$usedSlots of ${RingStyle.customSlots.size} slots used. Delete an animation with the × on its button to free a slot.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -3602,7 +3614,7 @@ private fun VisualStyleNote(style: RingStyle) {
         RingStyle.FIRE -> "Fire: a bright corona, animated flame tongues and rising embers surround the camera. Multi-color sections color the flames by their angular position."
         RingStyle.HEARTS -> "Natural colors are used until you pick an app, contact or default ring color. More rings add extra heart rings."
         RingStyle.VINES -> "Vines: two animated vines, leaves, flowers and a flying butterfly wrap around the camera. Multi-color sections divide the vines, leaves and flowers into independently colored arcs; the butterfly keeps its blue palette."
-        in RingStyle.customSlots -> "Custom animation made with AI. Parts marked as recolorable follow your ring color; every other part keeps the colors it was designed with. Thickness, nested rings, multi-color sections and Sweep do not apply to it."
+        in RingStyle.customSlots -> "Custom AI scene. Parts marked with ringIndex follow the selected nested-ring count and colors; parts marked with segmentIndex follow the selected multi-color section palette. Untagged parts keep their authored colors. Ring thickness and Sweep do not affect scene artwork."
         in RingStyle.fixedPaletteStyles -> "Fixed colors; the ring color setting does not apply to this theme."
         else -> null
     }
