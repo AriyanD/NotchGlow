@@ -171,6 +171,17 @@ Keep the keystore and its passwords private. Never commit them to the repository
 - **Whole screen glows:** this is a limitation of LCD backlights; AMOLED/OLED is recommended.
 - **APK cannot be installed:** download the APK again from the official Releases page and allow installation from the app used to open it. Do not permanently disable Play Protect or other security features.
 
+## Custom animations and example scenes
+
+To create an animation, open **Visual effects → Add new animations**, copy the prompt into an AI chat, then import the returned JSON with **Import animation**.
+
+These two ready-made JSON examples are available to download and import. They are documentation examples, not automatically installed app presets, and they do not use a personal-animation slot unless you import them:
+
+- [Living Aquarium](https://raw.githubusercontent.com/AriyanD/NotchGlow/custom-scene-engine-next/docs/examples/living-aquarium-scene.json): a scene with a swimming fish, moving anemone tentacles, animated water and particles.
+- [Moonlit Firefly](https://raw.githubusercontent.com/AriyanD/NotchGlow/custom-scene-engine-next/docs/examples/moonlit-firefly-scene.json): a firefly with moving wings, a glowing abdomen, a flight path and light particles.
+
+Download a JSON file and select it through **Import animation**. The examples demonstrate the scene engine and can also serve as starting points for new AI-generated scenes.
+
 ## Project structure
 
 | Path | Purpose |
