@@ -6,7 +6,7 @@ NotchGlow is a notification-light app for Android phones with a punch-hole or di
   <img src="docs/media/poster-1-features-animated.webp" alt="NotchGlow animated feature overview" width="100%">
 </p>
 
-**Current release:** 1.2.0  
+**Prepared release:** 1.2.1 (pending signed publication)  
 **Android requirement:** Android 10 (API 29) or newer  
 **Application ID:** `app.notchglow`
 
@@ -50,6 +50,11 @@ Support is entirely optional. Starring the repository, reporting bugs and sharin
 
 > NotchGlow relies on Android notification access and an Accessibility overlay service. The Accessibility service is used as the overlay host; it does not inspect screen content. Notification access is required to detect incoming notifications and apply your rules.
 
+
+## What's new in 1.2.1
+
+- Refine built-in Pixel Art presets by removing the outer purple outline while preserving enclosed design details.
+- Add guidance for devices that briefly show the regular screen before the notification ring appears: disable Always-on display notifications or the equivalent option.
 
 ## Features
 
@@ -151,7 +156,7 @@ The GitHub Actions build workflow also creates debug and release-variant APKs fo
 
 ## Official release and signing
 
-Public releases are created from version tags such as `v1.2.0`. The release workflow verifies the persistent signing secrets, signs the APK with the project's dedicated release keystore, runs unit tests, builds the release APK, and attaches a versioned file such as **NotchGlow-v1.2.0.apk** to the GitHub Release.
+Public releases are created from version tags such as `v1.2.1`. The release workflow verifies the persistent signing secrets, signs the APK with the project's dedicated release keystore, runs unit tests, builds the release APK, and attaches a versioned file such as **NotchGlow-v1.2.1.apk** to the GitHub Release.
 
 Required repository Actions secrets:
 

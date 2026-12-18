@@ -1051,15 +1051,73 @@ object PresetPixelArt {
         )
     )
 
+    /**
+     * Remove the outer dark-purple outline from built-in designs. Galaxy is excluded because
+     * its 'A' cells are part of the cream star artwork, not an outline.
+     *
+     * Connected outline cells touching transparent space or the matrix edge are removed;
+     * enclosed 'A' details remain part of the artwork.
+     */
+    private fun rowsWithoutOutline(spec: Spec): List<String> {
+        if (spec.name == "Galaxy") return spec.rows
+        val rows = spec.rows
+        val height = rows.size
+        val width = rows.first().length
+        val keep = Array(height) { BooleanArray(width) { true } }
+        val visited = Array(height) { BooleanArray(width) }
+        for (startY in 0 until height) {
+            for (startX in 0 until width) {
+                if (rows[startY][startX] != 'A' || visited[startY][startX]) continue
+                val queue = ArrayDeque<Int>()
+                val cells = ArrayList<Int>()
+                queue.add(startY * width + startX)
+                visited[startY][startX] = true
+                var touchesBackground = false
+                while (queue.isNotEmpty()) {
+                    val index = queue.removeLast()
+                    val x = index % width
+                    val y = index / width
+                    cells.add(index)
+                    if (x == 0 || y == 0 || x == width - 1 || y == height - 1) {
+                        touchesBackground = true
+                    }
+                    for (dy in -1..1) {
+                        for (dx in -1..1) {
+                            if (dx == 0 && dy == 0) continue
+                            val nx = x + dx
+                            val ny = y + dy
+                            if (nx !in 0 until width || ny !in 0 until height) continue
+                            val neighbour = rows[ny][nx]
+                            if (neighbour == '.') touchesBackground = true
+                            if (neighbour == 'A' && !visited[ny][nx]) {
+                                visited[ny][nx] = true
+                                queue.add(ny * width + nx)
+                            }
+                        }
+                    }
+                }
+                if (touchesBackground) {
+                    for (index in cells) keep[index / width][index % width] = false
+                }
+            }
+        }
+        return rows.mapIndexed { y, row ->
+            buildString(width) {
+                for (x in 0 until width) append(if (keep[y][x]) row[x] else '.')
+            }
+        }
+    }
+
     /** All presets, in display order. Built once; the lists are immutable. */
     val designs: List<PixelArtDesign> = specs.map { spec ->
+        val rows = rowsWithoutOutline(spec)
         PixelArtDesign(
             id = ID_PREFIX + spec.name.lowercase().replace(' ', '_'),
             name = spec.name,
-            rows = spec.rows.size,
-            columns = spec.rows.first().length,
+            rows = rows.size,
+            columns = rows.first().length,
             // '.' (and anything unknown) is an unlit LED, stored as 0 like an erased cell.
-            colors = spec.rows.flatMap { row -> row.map { ch -> spec.palette[ch] ?: 0 } }
+            colors = rows.flatMap { row -> row.map { ch -> spec.palette[ch] ?: 0 } }
         )
     }
 

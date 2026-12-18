@@ -883,6 +883,11 @@ fun MainScreen(settings: RingSettings) {
                             warn = !a11yOk,
                             granted = a11yOk
                         ) { Permissions.openAccessibilitySettings(ctx) }
+                        Text(
+                            "If opening NotchGlow briefly flashes your phone's normal screen before the ring appears, turn Always-on display notifications (or the equivalent option) to None / Off in your phone settings. This helps ensure that you see only the ring screen.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color(0xFFFFD54F)
+                        )
                         PermissionRow(
                             "4. Turn screen on",
                             "Android 14+ ignores a wake lock that turns the screen on unless the user allows this special app access. Without it the ring and the normal lock screen stay dark while the phone is locked. Open the Turn screen on list and allow NotchGlow. On Android 13 and older this permission is not needed.",
