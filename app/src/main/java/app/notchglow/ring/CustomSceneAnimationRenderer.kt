@@ -38,13 +38,13 @@ internal class CustomSceneAnimationRenderer(private val spec: CustomSceneSpec) :
         params: ThemeParams,
         depth: Int,
         parentOpacity: Float = 1f,
-        inheritedRingIndex: Int? = null,
-        inheritedSegmentIndex: Int? = null
+        inheritedRingIndex: Int? = null
     ) {
         if (depth > 8) return
-        val ringIndex = node.ringIndex ?: inheritedRingIndex
-        val segmentIndex = node.segmentIndex ?: inheritedSegmentIndex
-        if (ringIndex != null && ringIndex >= params.ringCount) return
+        // Group ring tags control subtree visibility only. Palette recoloring is local
+        // to explicitly tagged shapes, protecting detailed child artwork from color bleed.
+        val visibilityRingIndex = node.ringIndex ?: inheritedRingIndex
+        if (visibilityRingIndex != null && visibilityRingIndex >= params.ringCount) return
         when (node.kind) {
             SceneNodeKind.GROUP, SceneNodeKind.SHAPE -> {
                 val motion = node.motion
@@ -68,10 +68,10 @@ internal class CustomSceneAnimationRenderer(private val spec: CustomSceneSpec) :
                 canvas.scale(baseScale * pulse, baseScale * pulse)
                 if (node.kind == SceneNodeKind.SHAPE) {
                     drawShape(canvas, node, params, parentOpacity * (pose.opacity ?: 1f),
-                        pose.points ?: node.points, ringIndex, segmentIndex)
+                        pose.points ?: node.points, node.ringIndex, node.segmentIndex)
                 }
                 node.children.forEach {
-                    drawNode(canvas, it, time, params, depth + 1, childOpacity, ringIndex, segmentIndex)
+                    drawNode(canvas, it, time, params, depth + 1, childOpacity, visibilityRingIndex)
                 }
                 canvas.restore()
             }
