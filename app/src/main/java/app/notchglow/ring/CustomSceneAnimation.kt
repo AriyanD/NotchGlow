@@ -48,7 +48,7 @@ internal class CustomSceneSpec(
             val nodes = ArrayList<SceneNode>()
             for (i in 0 until objects.length()) {
                 val obj = objects.optJSONObject(i) ?: return null
-                val node = parseNode(obj, 0, budget) ?: return null
+                val node = parseNode(obj, 0, budget, duration) ?: return null
                 nodes += node
             }
             if (nodes.isEmpty()) return null
@@ -82,7 +82,7 @@ internal class CustomSceneSpec(
             return result
         }
 
-        private fun parseNode(o: JSONObject, depth: Int, budget: IntArray): SceneNode? {
+        private fun parseNode(o: JSONObject, depth: Int, budget: IntArray, duration: Float): SceneNode? {
             if (depth > MAX_DEPTH || ++budget[0] > MAX_NODES) return null
             val kind = when (o.optString("type", "shape").lowercase()) {
                 "group", "character" -> SceneNodeKind.GROUP
@@ -107,13 +107,13 @@ internal class CustomSceneSpec(
             val gradientType = gradientObject?.optString("type", "linear")?.lowercase() ?: "linear"
             if (gradientObject != null && gradientType !in setOf("linear", "radial")) return null
             val motion = parseMotion(o.optJSONObject("motion")) ?: return null
-            val keyframes = parseKeyframes(o.optJSONArray("keyframes"), 60f) ?: return null
+            val keyframes = parseKeyframes(o.optJSONArray("keyframes"), duration) ?: return null
             val childrenJson = o.optJSONArray("children") ?: JSONArray()
             if (childrenJson.length() > MAX_CHILDREN) return null
             val children = ArrayList<SceneNode>()
             for (i in 0 until childrenJson.length()) {
                 val child = childrenJson.optJSONObject(i) ?: return null
-                children += parseNode(child, depth + 1, budget) ?: return null
+                children += parseNode(child, depth + 1, budget, duration) ?: return null
             }
             if (kind == SceneNodeKind.GROUP && children.isEmpty()) return null
             if (kind != SceneNodeKind.GROUP && children.isNotEmpty()) return null
