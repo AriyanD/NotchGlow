@@ -31,8 +31,20 @@ internal class CustomSceneAnimationRenderer(private val spec: CustomSceneSpec) :
         paint.shader = null
     }
 
-    private fun drawNode(canvas: Canvas, node: SceneNode, time: Float, params: ThemeParams, depth: Int, parentOpacity: Float = 1f) {
+    private fun drawNode(
+        canvas: Canvas,
+        node: SceneNode,
+        time: Float,
+        params: ThemeParams,
+        depth: Int,
+        parentOpacity: Float = 1f,
+        inheritedRingIndex: Int? = null,
+        inheritedSegmentIndex: Int? = null
+    ) {
         if (depth > 8) return
+        val ringIndex = node.ringIndex ?: inheritedRingIndex
+        val segmentIndex = node.segmentIndex ?: inheritedSegmentIndex
+        if (ringIndex != null && ringIndex >= params.ringCount) return
         when (node.kind) {
             SceneNodeKind.GROUP, SceneNodeKind.SHAPE -> {
                 val motion = node.motion
@@ -54,8 +66,13 @@ internal class CustomSceneAnimationRenderer(private val spec: CustomSceneSpec) :
                 canvas.translate(x, y)
                 canvas.rotate((pose.rotation ?: node.rotation) + spin + sway + pathAngle)
                 canvas.scale(baseScale * pulse, baseScale * pulse)
-                if (node.kind == SceneNodeKind.SHAPE) drawShape(canvas, node, params, parentOpacity * (pose.opacity ?: 1f), pose.points ?: node.points)
-                node.children.forEach { drawNode(canvas, it, time, params, depth + 1, childOpacity) }
+                if (node.kind == SceneNodeKind.SHAPE) {
+                    drawShape(canvas, node, params, parentOpacity * (pose.opacity ?: 1f),
+                        pose.points ?: node.points, ringIndex, segmentIndex)
+                }
+                node.children.forEach {
+                    drawNode(canvas, it, time, params, depth + 1, childOpacity, ringIndex, segmentIndex)
+                }
                 canvas.restore()
             }
         }
@@ -121,14 +138,36 @@ internal class CustomSceneAnimationRenderer(private val spec: CustomSceneSpec) :
         return PathPoint(x, y, Math.toDegrees(kotlin.math.atan2(dy, dx).toDouble()).toFloat())
     }
 
-    private fun resolveColor(node: SceneNode, color: Int, params: ThemeParams): Int =
-        if (node.tint && params.custom) mixColor(params.color, color, 0.28f) else color
+    private fun resolveColor(
+        node: SceneNode,
+        color: Int,
+        params: ThemeParams,
+        ringIndex: Int?,
+        segmentIndex: Int?
+    ): Int {
+        val selected = when {
+            segmentIndex != null && params.segmentColors.isNotEmpty() ->
+                params.segmentColors[segmentIndex % params.segmentColors.size]
+            ringIndex != null && params.ringColors.isNotEmpty() ->
+                params.ringColors.getOrNull(ringIndex)
+            else -> null
+        }
+        return selected ?: if (node.tint && params.custom) mixColor(params.color, color, 0.28f) else color
+    }
 
-    private fun drawShape(canvas: Canvas, node: SceneNode, params: ThemeParams, animatedOpacity: Float = 1f, points: List<Pair<Float, Float>> = node.points) {
+    private fun drawShape(
+        canvas: Canvas,
+        node: SceneNode,
+        params: ThemeParams,
+        animatedOpacity: Float = 1f,
+        points: List<Pair<Float, Float>> = node.points,
+        ringIndex: Int? = null,
+        segmentIndex: Int? = null
+    ) {
         val opacity = (node.opacity * animatedOpacity).coerceIn(0f, 1f)
-        val base = node.fill?.let { resolveColor(node, it, params) }
-            ?: node.gradientColors.firstOrNull()?.let { resolveColor(node, it, params) }
-            ?: node.stroke?.let { resolveColor(node, it, params) } ?: Color.WHITE
+        val base = node.fill?.let { resolveColor(node, it, params, ringIndex, segmentIndex) }
+            ?: node.gradientColors.firstOrNull()?.let { resolveColor(node, it, params, ringIndex, segmentIndex) }
+            ?: node.stroke?.let { resolveColor(node, it, params, ringIndex, segmentIndex) } ?: Color.WHITE
         paint.shader = null
         if (node.glow > 0f) {
             paint.style = Paint.Style.STROKE
@@ -143,7 +182,7 @@ internal class CustomSceneAnimationRenderer(private val spec: CustomSceneSpec) :
             paint.style = Paint.Style.FILL
             if (node.gradientColors.size >= 2) {
                 val extent = max(node.size, max(node.width, node.height) * 0.5f).coerceAtLeast(1f)
-                val colors = node.gradientColors.map { withAlpha(resolveColor(node, it, params), opacity) }.toIntArray()
+                val colors = node.gradientColors.map { withAlpha(resolveColor(node, it, params, ringIndex, segmentIndex), opacity) }.toIntArray()
                 val angle = Math.toRadians(node.gradientAngle.toDouble())
                 val dx = cos(angle).toFloat() * extent
                 val dy = sin(angle).toFloat() * extent
@@ -155,7 +194,7 @@ internal class CustomSceneAnimationRenderer(private val spec: CustomSceneSpec) :
                 paint.color = Color.WHITE
             } else {
                 paint.shader = null
-                paint.color = withAlpha(resolveColor(node, node.fill ?: Color.WHITE, params), opacity)
+                paint.color = withAlpha(resolveColor(node, node.fill ?: Color.WHITE, params, ringIndex, segmentIndex), opacity)
             }
             drawGeometry(canvas, node, points)
             paint.shader = null
@@ -166,7 +205,7 @@ internal class CustomSceneAnimationRenderer(private val spec: CustomSceneSpec) :
             paint.strokeWidth = node.strokeWidth
             paint.strokeCap = Paint.Cap.ROUND
             paint.strokeJoin = Paint.Join.ROUND
-            paint.color = withAlpha(resolveColor(node, it, params), opacity)
+            paint.color = withAlpha(resolveColor(node, it, params, ringIndex, segmentIndex), opacity)
             drawGeometry(canvas, node, points)
         }
     }
