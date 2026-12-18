@@ -1,0 +1,564 @@
+{
+  "format": "notchglow-scene",
+  "version": 1,
+  "name": "Living Aquarium",
+  "animated": true,
+  "scene": {
+    "objects": [
+      {
+        "id": "water-field",
+        "type": "water",
+        "innerRadius": 48,
+        "outerRadius": 112,
+        "waveAmplitude": 3.8,
+        "waveCount": 6,
+        "speed": 1,
+        "fill": "#168CB8",
+        "stroke": "#8DEBFF",
+        "opacity": 1
+      },
+      {
+        "id": "left-anemone",
+        "type": "group",
+        "x": -70,
+        "y": -24,
+        "scale": 0.9,
+        "children": [
+          {
+            "id": "anemone-stem-left",
+            "type": "shape",
+            "shape": "path",
+            "size": 9,
+            "points": [
+              [
+                -0.1,
+                1
+              ],
+              [
+                0.2,
+                0
+              ],
+              [
+                0.1,
+                -1
+              ]
+            ],
+            "closed": false,
+            "stroke": "#D5C9AE",
+            "strokeWidth": 2
+          },
+          {
+            "id": "anemone-tentacle-a",
+            "type": "group",
+            "x": -4,
+            "y": -7,
+            "motion": {
+              "sway": 18,
+              "swayPeriod": 2.1
+            },
+            "children": [
+              {
+                "id": "tentacle-a",
+                "type": "shape",
+                "shape": "path",
+                "size": 8,
+                "points": [
+                  [
+                    0,
+                    1
+                  ],
+                  [
+                    -0.8,
+                    0.2
+                  ],
+                  [
+                    -0.5,
+                    -1
+                  ],
+                  [
+                    0.2,
+                    -0.6
+                  ],
+                  [
+                    0.7,
+                    -1
+                  ],
+                  [
+                    0.9,
+                    0.2
+                  ]
+                ],
+                "fill": "#E7D7B7",
+                "stroke": "#FFF0D5",
+                "strokeWidth": 0.5
+              }
+            ]
+          },
+          {
+            "id": "anemone-tentacle-b",
+            "type": "group",
+            "x": 3,
+            "y": -8,
+            "motion": {
+              "sway": -22,
+              "swayPeriod": 1.8
+            },
+            "children": [
+              {
+                "id": "tentacle-b",
+                "type": "shape",
+                "shape": "path",
+                "size": 8,
+                "points": [
+                  [
+                    -0.3,
+                    1
+                  ],
+                  [
+                    -0.9,
+                    0
+                  ],
+                  [
+                    -0.5,
+                    -1
+                  ],
+                  [
+                    0.2,
+                    -0.5
+                  ],
+                  [
+                    0.9,
+                    -0.9
+                  ],
+                  [
+                    0.8,
+                    0.2
+                  ]
+                ],
+                "fill": "#EADFC9",
+                "stroke": "#FFF4E0",
+                "strokeWidth": 0.5
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "fish-main",
+        "type": "group",
+        "radius": 82,
+        "motion": {
+          "path": [
+            [
+              0,
+              -1
+            ],
+            [
+              0.7,
+              -0.7
+            ],
+            [
+              1,
+              0
+            ],
+            [
+              0.7,
+              0.7
+            ],
+            [
+              0,
+              1
+            ],
+            [
+              -0.7,
+              0.7
+            ],
+            [
+              -1,
+              0
+            ],
+            [
+              -0.7,
+              -0.7
+            ]
+          ],
+          "pathPeriod": 13,
+          "orientToPath": true,
+          "bobY": 1.2,
+          "bobPeriod": 2.5
+        },
+        "children": [
+          {
+            "id": "fish-body",
+            "type": "shape",
+            "shape": "path",
+            "size": 17,
+            "points": [
+              [
+                -1,
+                0
+              ],
+              [
+                -0.82,
+                -0.42
+              ],
+              [
+                -0.35,
+                -0.66
+              ],
+              [
+                0.35,
+                -0.58
+              ],
+              [
+                0.82,
+                -0.28
+              ],
+              [
+                1,
+                0
+              ],
+              [
+                0.82,
+                0.28
+              ],
+              [
+                0.35,
+                0.58
+              ],
+              [
+                -0.35,
+                0.66
+              ],
+              [
+                -0.82,
+                0.42
+              ]
+            ],
+            "fill": "#F58A32",
+            "stroke": "#FFF0D5",
+            "strokeWidth": 1.2,
+            "glow": 0.22
+          },
+          {
+            "id": "tail-joint",
+            "type": "group",
+            "x": -14,
+            "motion": {
+              "sway": 32,
+              "swayPeriod": 0.56
+            },
+            "children": [
+              {
+                "id": "fish-tail",
+                "type": "shape",
+                "shape": "path",
+                "x": -5,
+                "size": 8,
+                "points": [
+                  [
+                    0,
+                    0
+                  ],
+                  [
+                    -1,
+                    -0.95
+                  ],
+                  [
+                    -0.72,
+                    0
+                  ],
+                  [
+                    -1,
+                    0.95
+                  ]
+                ],
+                "fill": "#E96F2C",
+                "stroke": "#FFE0BD",
+                "strokeWidth": 0.8
+              }
+            ]
+          },
+          {
+            "id": "dorsal-fin-joint",
+            "type": "group",
+            "x": -1,
+            "y": -8,
+            "motion": {
+              "sway": 7,
+              "swayPeriod": 1.1
+            },
+            "children": [
+              {
+                "id": "dorsal-fin",
+                "type": "shape",
+                "shape": "path",
+                "size": 6,
+                "points": [
+                  [
+                    -0.9,
+                    0.8
+                  ],
+                  [
+                    -0.5,
+                    -0.9
+                  ],
+                  [
+                    0.1,
+                    -1
+                  ],
+                  [
+                    0.9,
+                    0.7
+                  ]
+                ],
+                "fill": "#E96F2C",
+                "stroke": "#FFE0BD",
+                "strokeWidth": 0.7
+              }
+            ]
+          },
+          {
+            "id": "pectoral-fin-joint",
+            "type": "group",
+            "x": 1,
+            "y": 5,
+            "motion": {
+              "sway": -20,
+              "swayPeriod": 0.75
+            },
+            "children": [
+              {
+                "id": "pectoral-fin",
+                "type": "shape",
+                "shape": "path",
+                "size": 4.5,
+                "points": [
+                  [
+                    -0.8,
+                    -0.7
+                  ],
+                  [
+                    0.8,
+                    -0.2
+                  ],
+                  [
+                    0.3,
+                    1
+                  ],
+                  [
+                    -0.7,
+                    0.8
+                  ]
+                ],
+                "fill": "#F9B45E",
+                "stroke": "#FFE0BD",
+                "strokeWidth": 0.6
+              }
+            ]
+          },
+          {
+            "id": "fish-eye",
+            "type": "shape",
+            "shape": "circle",
+            "x": 10,
+            "y": -3,
+            "size": 1.55,
+            "fill": "#092C42",
+            "glow": 0.15
+          },
+          {
+            "id": "eye-glint",
+            "type": "shape",
+            "shape": "circle",
+            "x": 10.4,
+            "y": -3.5,
+            "size": 0.48,
+            "fill": "#FFFFFF"
+          },
+          {
+            "id": "gill",
+            "type": "shape",
+            "shape": "path",
+            "x": 5,
+            "y": 0,
+            "size": 2.8,
+            "points": [
+              [
+                -0.2,
+                -1
+              ],
+              [
+                0.8,
+                -0.5
+              ],
+              [
+                1,
+                0.5
+              ],
+              [
+                0.1,
+                1
+              ]
+            ],
+            "closed": false,
+            "stroke": "#A94E2B",
+            "strokeWidth": 0.65
+          }
+        ]
+      },
+      {
+        "id": "right-anemone",
+        "type": "group",
+        "x": 68,
+        "y": 26,
+        "scale": 0.8,
+        "children": [
+          {
+            "id": "right-stem",
+            "type": "shape",
+            "shape": "path",
+            "size": 8,
+            "points": [
+              [
+                0,
+                1
+              ],
+              [
+                0.1,
+                0
+              ],
+              [
+                -0.2,
+                -1
+              ]
+            ],
+            "closed": false,
+            "stroke": "#CFC2A8",
+            "strokeWidth": 2
+          },
+          {
+            "id": "right-tentacle-one",
+            "type": "group",
+            "x": -3,
+            "y": -6,
+            "motion": {
+              "sway": 20,
+              "swayPeriod": 2.2
+            },
+            "children": [
+              {
+                "id": "right-tentacle-a",
+                "type": "shape",
+                "shape": "path",
+                "size": 7,
+                "points": [
+                  [
+                    0,
+                    1
+                  ],
+                  [
+                    -0.8,
+                    0.1
+                  ],
+                  [
+                    -0.5,
+                    -1
+                  ],
+                  [
+                    0.3,
+                    -0.6
+                  ],
+                  [
+                    0.8,
+                    -1
+                  ],
+                  [
+                    0.9,
+                    0.2
+                  ]
+                ],
+                "fill": "#E6D7BC",
+                "stroke": "#FFF1D8",
+                "strokeWidth": 0.5
+              }
+            ]
+          },
+          {
+            "id": "right-tentacle-two",
+            "type": "group",
+            "x": 3,
+            "y": -6,
+            "motion": {
+              "sway": -18,
+              "swayPeriod": 1.9
+            },
+            "children": [
+              {
+                "id": "right-tentacle-b",
+                "type": "shape",
+                "shape": "path",
+                "size": 7,
+                "points": [
+                  [
+                    0,
+                    1
+                  ],
+                  [
+                    -0.8,
+                    0
+                  ],
+                  [
+                    -0.4,
+                    -1
+                  ],
+                  [
+                    0.4,
+                    -0.6
+                  ],
+                  [
+                    0.9,
+                    -0.8
+                  ],
+                  [
+                    0.9,
+                    0.2
+                  ]
+                ],
+                "fill": "#F0E4CF",
+                "stroke": "#FFF4E0",
+                "strokeWidth": 0.5
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "rising-bubbles",
+        "type": "particles",
+        "count": 22,
+        "radius": 61,
+        "travel": 46,
+        "particleSize": 1.7,
+        "speed": 1,
+        "behavior": "rise",
+        "fill": "#D0FAFF",
+        "glow": 0.7,
+        "opacity": 0.8
+      },
+      {
+        "id": "orbiting-glints",
+        "type": "particles",
+        "count": 12,
+        "radius": 118,
+        "travel": 9,
+        "particleSize": 1.1,
+        "speed": 0.42,
+        "behavior": "orbit",
+        "fill": "#8BEAFF",
+        "glow": 0.8,
+        "opacity": 0.75
+      }
+    ]
+  }
+}
