@@ -1,0 +1,228 @@
+package app.notchglow.ring
+
+import org.json.JSONArray
+import org.json.JSONObject
+import kotlin.math.hypot
+import kotlin.math.max
+
+/**
+ * Versioned scene document for AI-authored, hierarchical animations.
+ *
+ * Unlike the legacy layer format, scene nodes form a transform tree. A character can be one
+ * parent group with independently animated child parts; the parent can travel along a path while
+ * its tail, fins, or other children animate relative to it.
+ */
+internal class CustomSceneSpec(
+    val name: String,
+    val animated: Boolean,
+    val nodes: List<SceneNode>,
+    val json: String,
+    val extent: Float
+) {
+    companion object {
+        const val FORMAT = "notchglow-scene"
+        const val VERSION = 1
+        private const val MAX_CHARS = 128_000
+        private const val MAX_NODES = 120
+        private const val MAX_DEPTH = 8
+        private const val MAX_CHILDREN = 32
+        private const val MAX_POINTS = 64
+        private const val MAX_PARTICLES = 80
+
+        fun parse(raw: String): CustomSceneSpec? {
+            if (raw.length > MAX_CHARS) return null
+            val start = raw.indexOf('{')
+            val end = raw.lastIndexOf('}')
+            if (start < 0 || end <= start) return null
+            val text = raw.substring(start, end + 1)
+            val root = runCatching { JSONObject(text) }.getOrNull() ?: return null
+            if (root.optString("format") != FORMAT) return null
+            if (root.optInt("version", VERSION) != VERSION) return null
+
+            val scene = root.optJSONObject("scene") ?: return null
+            val objects = scene.optJSONArray("objects") ?: return null
+            if (objects.length() !in 1..48) return null
+
+            val budget = intArrayOf(0)
+            val nodes = ArrayList<SceneNode>()
+            for (i in 0 until objects.length()) {
+                val obj = objects.optJSONObject(i) ?: return null
+                val node = parseNode(obj, 0, budget) ?: return null
+                nodes += node
+            }
+            if (nodes.isEmpty()) return null
+
+            val name = root.optString("name", "Scene").trim().take(24).ifBlank { "Scene" }
+            val animated = root.optBoolean("animated", true)
+            var extent = 60f
+            nodes.forEach { extent = max(extent, measure(it, 0f, 0)) }
+            return CustomSceneSpec(name, animated, nodes, text, (extent + 12f).coerceIn(80f, 230f))
+        }
+
+        private fun measure(node: SceneNode, parent: Float, depth: Int): Float {
+            if (depth > MAX_DEPTH) return parent
+            val reach = when (node.kind) {
+                SceneNodeKind.WATER -> node.outerRadius
+                SceneNodeKind.PARTICLES -> node.radius + node.travel
+                SceneNodeKind.SHAPE -> max(node.size, max(node.width, node.height))
+                SceneNodeKind.GROUP -> 0f
+            }
+            var result = max(parent, hypot(node.x, node.y) + reach)
+            node.children.forEach { result = max(result, measure(it, result, depth + 1)) }
+            node.travelPoints.forEach { result = max(result, hypot(it.first, it.second) + reach) }
+            return result
+        }
+
+        private fun parseNode(o: JSONObject, depth: Int, budget: IntArray): SceneNode? {
+            if (depth > MAX_DEPTH || ++budget[0] > MAX_NODES) return null
+            val kind = when (o.optString("type", "shape").lowercase()) {
+                "group", "character" -> SceneNodeKind.GROUP
+                "shape", "path" -> SceneNodeKind.SHAPE
+                "water", "water_ring" -> SceneNodeKind.WATER
+                "particles", "emitter" -> SceneNodeKind.PARTICLES
+                else -> return null
+            }
+            val shape = when (o.optString("shape", "path").lowercase()) {
+                "circle" -> SceneShape.CIRCLE
+                "ellipse", "oval" -> SceneShape.ELLIPSE
+                "rect", "rectangle" -> SceneShape.RECT
+                "path", "polygon" -> SceneShape.PATH
+                "line" -> SceneShape.LINE
+                "star" -> SceneShape.STAR
+                "heart" -> SceneShape.HEART
+                else -> if (kind == SceneNodeKind.SHAPE) return null else SceneShape.PATH
+            }
+            val points = parsePoints(o.optJSONArray("points")) ?: if (kind == SceneNodeKind.SHAPE && shape == SceneShape.PATH) return null else emptyList()
+            val motion = parseMotion(o.optJSONObject("motion"))
+            val childrenJson = o.optJSONArray("children") ?: JSONArray()
+            if (childrenJson.length() > MAX_CHILDREN) return null
+            val children = ArrayList<SceneNode>()
+            for (i in 0 until childrenJson.length()) {
+                val child = childrenJson.optJSONObject(i) ?: return null
+                children += parseNode(child, depth + 1, budget) ?: return null
+            }
+            if (kind == SceneNodeKind.GROUP && children.isEmpty()) return null
+
+            return SceneNode(
+                id = o.optString("id", "node").take(40),
+                kind = kind,
+                shape = shape,
+                x = o.num("x", 0f, -220f, 220f),
+                y = o.num("y", 0f, -220f, 220f),
+                rotation = o.num("rotation", 0f, -360f, 360f),
+                scale = o.num("scale", 1f, 0.05f, 8f),
+                size = o.num("size", 6f, 0.3f, 100f),
+                width = o.num("width", o.num("w", 12f, 0.3f, 180f), 0.3f, 180f),
+                height = o.num("height", o.num("h", 8f, 0.3f, 180f), 0.3f, 180f),
+                points = points,
+                sides = o.optInt("sides", 5).coerceIn(3, 12),
+                inner = o.num("inner", 0.45f, 0.1f, 0.9f),
+                fill = CustomAnimationSpec.parseColor(o.optString("fill", o.optString("color", ""))),
+                stroke = CustomAnimationSpec.parseColor(o.optString("stroke", "")),
+                strokeWidth = o.num("strokeWidth", 1.2f, 0.2f, 20f),
+                opacity = o.num("opacity", 1f, 0f, 1f),
+                glow = o.num("glow", 0f, 0f, 1f),
+                closed = o.optBoolean("closed", true),
+                motion = motion,
+                children = children,
+                innerRadius = o.num("innerRadius", 48f, 38f, 200f),
+                outerRadius = o.num("outerRadius", 100f, 40f, 220f),
+                waveAmplitude = o.num("waveAmplitude", 2.5f, 0f, 18f),
+                waveCount = o.optInt("waveCount", 5).coerceIn(1, 16),
+                speed = o.num("speed", 1f, 0.05f, 8f),
+                radius = o.num("radius", 90f, 0f, 200f),
+                travel = o.num("travel", 30f, 0f, 150f),
+                particleCount = o.optInt("count", 16).coerceIn(1, MAX_PARTICLES),
+                particleSize = o.num("particleSize", 2f, 0.3f, 10f),
+                behavior = o.optString("behavior", "rise").lowercase()
+            )
+        }
+
+        private fun parsePoints(arr: JSONArray?): List<Pair<Float, Float>>? {
+            if (arr == null) return null
+            if (arr.length() !in 2..MAX_POINTS) return null
+            val out = ArrayList<Pair<Float, Float>>()
+            for (i in 0 until arr.length()) {
+                val p = arr.optJSONArray(i) ?: return null
+                if (p.length() < 2) return null
+                out += p.optDouble(0, Double.NaN).toFloat().coerceIn(-3f, 3f) to
+                    p.optDouble(1, Double.NaN).toFloat().coerceIn(-3f, 3f)
+            }
+            return out
+        }
+
+        private fun parseMotion(o: JSONObject?): SceneMotion {
+            if (o == null) return SceneMotion()
+            val travel = parsePoints(o.optJSONArray("path")) ?: emptyList()
+            return SceneMotion(
+                rotateSpeed = o.num("rotateSpeed", 0f, -720f, 720f),
+                swayAngle = o.num("sway", 0f, -90f, 90f),
+                swayPeriod = o.num("swayPeriod", 1f, 0.15f, 30f),
+                bobX = o.num("bobX", 0f, 0f, 40f),
+                bobY = o.num("bobY", 0f, 0f, 40f),
+                bobPeriod = o.num("bobPeriod", 2f, 0.15f, 30f),
+                pulse = o.num("pulse", 0f, 0f, 0.8f),
+                pulsePeriod = o.num("pulsePeriod", 2f, 0.15f, 30f),
+                path = travel,
+                pathPeriod = o.num("pathPeriod", 8f, 0.5f, 120f),
+                orientToPath = o.optBoolean("orientToPath", false)
+            )
+        }
+
+        private fun JSONObject.num(key: String, def: Float, min: Float, max: Float): Float {
+            val value = optDouble(key, Double.NaN)
+            return if (value.isNaN() || value.isInfinite()) def else value.toFloat().coerceIn(min, max)
+        }
+    }
+}
+
+internal enum class SceneNodeKind { GROUP, SHAPE, WATER, PARTICLES }
+internal enum class SceneShape { CIRCLE, ELLIPSE, RECT, PATH, LINE, STAR, HEART }
+
+internal class SceneMotion(
+    val rotateSpeed: Float = 0f,
+    val swayAngle: Float = 0f,
+    val swayPeriod: Float = 1f,
+    val bobX: Float = 0f,
+    val bobY: Float = 0f,
+    val bobPeriod: Float = 2f,
+    val pulse: Float = 0f,
+    val pulsePeriod: Float = 2f,
+    val path: List<Pair<Float, Float>> = emptyList(),
+    val pathPeriod: Float = 8f,
+    val orientToPath: Boolean = false
+)
+
+internal class SceneNode(
+    val id: String,
+    val kind: SceneNodeKind,
+    val shape: SceneShape,
+    val x: Float,
+    val y: Float,
+    val rotation: Float,
+    val scale: Float,
+    val size: Float,
+    val width: Float,
+    val height: Float,
+    val points: List<Pair<Float, Float>>,
+    val sides: Int,
+    val inner: Float,
+    val fill: Int?,
+    val stroke: Int?,
+    val strokeWidth: Float,
+    val opacity: Float,
+    val glow: Float,
+    val closed: Boolean,
+    val motion: SceneMotion,
+    val children: List<SceneNode>,
+    val innerRadius: Float,
+    val outerRadius: Float,
+    val waveAmplitude: Float,
+    val waveCount: Int,
+    val speed: Float,
+    val radius: Float,
+    val travel: Float,
+    val particleCount: Int,
+    val particleSize: Float,
+    val behavior: String
+)
