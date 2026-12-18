@@ -134,7 +134,7 @@ internal class CustomSceneSpec(
             val bobReach = hypot(motion.bobX, motion.bobY)
             val closestPathFactor = motion.path.minOfOrNull { hypot(it.first, it.second) } ?: 1f
             val safeOrbitRadius = if (depth == 0 && motion.path.size >= 3 && closestPathFactor > 0.35f) {
-                ((38f + visualReach * maxScale + bobReach + 12f) / closestPathFactor).coerceAtMost(200f)
+                ((DESIGN_CAM_R + visualReach * maxScale + bobReach + 12f) / closestPathFactor).coerceAtMost(200f)
             } else 0f
             val effectiveRadius = max(requestedRadius, safeOrbitRadius)
 
