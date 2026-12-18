@@ -178,9 +178,12 @@ To create an animation, open **Visual effects → Add new animations**, copy the
 These two ready-made JSON examples are available to download and import. They are documentation examples, not automatically installed app presets, and they do not use a personal-animation slot unless you import them:
 
 - [Living Aquarium](https://raw.githubusercontent.com/AriyanD/NotchGlow/custom-scene-engine-next/docs/examples/living-aquarium-scene.json): a scene with a swimming fish and environmental details built from generic shapes and paths.
-- [Moonlit Firefly](https://raw.githubusercontent.com/AriyanD/NotchGlow/custom-scene-engine-next/docs/examples/moonlit-firefly-scene.json): a firefly with moving wings, a glowing abdomen, a flight path and individually authored glowing details.
+- [Moonlit Firefly](https://raw.githubusercontent.com/AriyanD/NotchGlow/custom-scene-engine-next/docs/examples/moonlit-firefly-scene.json): a firefly with moving wings, a glowing abdomen, a tangent-aligned flight path and individually authored glowing details.
+- [Skyfire Dragon](https://raw.githubusercontent.com/AriyanD/NotchGlow/custom-scene-engine-next/docs/examples/ai-scene-showcase.json): a detailed dragon with articulated wings, a looping flight path, layered lighting and configurable ring/color assignments.
 
 Download a JSON file and select it through **Import animation**. The examples use only generic groups, shapes, paths and motion. The engine has no built-in water, bubble or particle elements; the AI must author every detail using the general scene tools.
+
+Orbiting subjects automatically face along their path tangent, and unsafe root-level orbit radii are increased using the subject bounds to keep artwork clear of the camera cutout. To connect scene elements to the app's appearance controls, use `ringIndex` (0-3) for nested-ring count/colors and `segmentIndex` (0-7) for multi-color sections. Group assignments are inherited by child shapes; untagged elements keep their authored colors.
 
 ## Project structure
 
