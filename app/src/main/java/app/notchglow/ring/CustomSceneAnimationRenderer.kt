@@ -60,8 +60,10 @@ internal class CustomSceneAnimationRenderer(private val spec: CustomSceneSpec) :
                 val swayPhase = if (spec.animated) TAU * time / motion.swayPeriod else 0f
                 val pulsePhase = if (spec.animated) TAU * time / motion.pulsePeriod else 0f
                 val travel = if (spec.animated && motion.path.size >= 2) samplePath(motion.path, time / motion.pathPeriod, node.radius) else PathPoint(0f, 0f, 0f)
-                val x = node.x + travel.x + if (spec.animated) motion.bobX * sin(bobPhase) else 0f
-                val y = node.y + travel.y + if (spec.animated) motion.bobY * sin(bobPhase) else 0f
+                val pose = if (spec.animated) samplePose(node, time) else ScenePose()
+                val baseScale = pose.scale ?: node.scale
+                val x = (pose.x ?: node.x) + travel.x + if (spec.animated) motion.bobX * sin(bobPhase) else 0f
+                val y = (pose.y ?: node.y) + travel.y + if (spec.animated) motion.bobY * sin(bobPhase) else 0f
                 val sway = if (spec.animated) motion.swayAngle * sin(swayPhase) else 0f
                 val spin = if (spec.animated) motion.rotateSpeed * time else 0f
                 val pulse = if (spec.animated) 1f + motion.pulse * sin(pulsePhase) else 1f
@@ -69,9 +71,9 @@ internal class CustomSceneAnimationRenderer(private val spec: CustomSceneSpec) :
 
                 canvas.save()
                 canvas.translate(x, y)
-                canvas.rotate(node.rotation + spin + sway + pathAngle)
-                canvas.scale(node.scale * pulse, node.scale * pulse)
-                if (node.kind == SceneNodeKind.SHAPE) drawShape(canvas, node, params)
+                canvas.rotate((pose.rotation ?: node.rotation) + spin + sway + pathAngle)
+                canvas.scale(baseScale * pulse, baseScale * pulse)
+                if (node.kind == SceneNodeKind.SHAPE) drawShape(canvas, node, params, pose.opacity ?: 1f)
                 node.children.forEach { drawNode(canvas, it, time, params, depth + 1) }
                 canvas.restore()
             }
@@ -79,6 +81,30 @@ internal class CustomSceneAnimationRenderer(private val spec: CustomSceneSpec) :
     }
 
     private data class PathPoint(val x: Float, val y: Float, val angle: Float)
+    private data class ScenePose(val x: Float? = null, val y: Float? = null, val rotation: Float? = null, val scale: Float? = null, val opacity: Float? = null)
+
+    private fun samplePose(node: SceneNode, time: Float): ScenePose {
+        val frames = node.keyframes
+        if (frames.isEmpty()) return ScenePose()
+        val local = ((time % spec.duration) + spec.duration) % spec.duration
+        val leftIndex = frames.indexOfLast { it.at <= local }.coerceAtLeast(0)
+        val left = frames[leftIndex]
+        val right = frames.getOrNull(leftIndex + 1)
+        val rightFrame = right ?: frames.first()
+        val rightAt = right?.at ?: spec.duration
+        val span = (rightAt - left.at).coerceAtLeast(0.0001f)
+        val raw = ((local - left.at) / span).coerceIn(0f, 1f)
+        val f = raw * raw * (3f - 2f * raw)
+        fun mix(a: Float?, b: Float?): Float? {
+            if (a == null && b == null) return null
+            val start = a ?: b!!
+            val end = b ?: a!!
+            return start + (end - start) * f
+        }
+        return ScenePose(mix(left.x, rightFrame.x), mix(left.y, rightFrame.y),
+            mix(left.rotation, rightFrame.rotation), mix(left.scale, rightFrame.scale),
+            mix(left.opacity, rightFrame.opacity))
+    }
 
     /** Closed Catmull-Rom path interpolation; points are normalized and scaled by node.radius. */
     private fun samplePath(points: List<Pair<Float, Float>>, progress: Float, radius: Float): PathPoint {
@@ -106,7 +132,8 @@ internal class CustomSceneAnimationRenderer(private val spec: CustomSceneSpec) :
     private fun resolveColor(node: SceneNode, color: Int, params: ThemeParams): Int =
         if (node.tint && params.custom) mixColor(params.color, color, 0.28f) else color
 
-    private fun drawShape(canvas: Canvas, node: SceneNode, params: ThemeParams) {
+    private fun drawShape(canvas: Canvas, node: SceneNode, params: ThemeParams, animatedOpacity: Float = 1f) {
+        val opacity = (node.opacity * animatedOpacity).coerceIn(0f, 1f)
         val base = node.fill?.let { resolveColor(node, it, params) }
             ?: node.gradientColors.firstOrNull()?.let { resolveColor(node, it, params) }
             ?: node.stroke?.let { resolveColor(node, it, params) } ?: Color.WHITE
@@ -114,17 +141,17 @@ internal class CustomSceneAnimationRenderer(private val spec: CustomSceneSpec) :
         if (node.glow > 0f) {
             paint.style = Paint.Style.STROKE
             paint.strokeWidth = max(node.strokeWidth * 5f, node.size * 0.65f)
-            paint.color = withAlpha(base, 0.10f * node.glow * node.opacity)
+            paint.color = withAlpha(base, 0.10f * node.glow * opacity)
             drawGeometry(canvas, node)
             paint.strokeWidth = max(node.strokeWidth * 2.4f, node.size * 0.22f)
-            paint.color = withAlpha(base, 0.22f * node.glow * node.opacity)
+            paint.color = withAlpha(base, 0.22f * node.glow * opacity)
             drawGeometry(canvas, node)
         }
         if (node.fill != null || node.gradientColors.size >= 2) {
             paint.style = Paint.Style.FILL
             if (node.gradientColors.size >= 2) {
                 val extent = max(node.size, max(node.width, node.height) * 0.5f).coerceAtLeast(1f)
-                val colors = node.gradientColors.map { withAlpha(resolveColor(node, it, params), node.opacity) }.toIntArray()
+                val colors = node.gradientColors.map { withAlpha(resolveColor(node, it, params), opacity) }.toIntArray()
                 val angle = Math.toRadians(node.gradientAngle.toDouble())
                 val dx = cos(angle).toFloat() * extent
                 val dy = sin(angle).toFloat() * extent
@@ -136,7 +163,7 @@ internal class CustomSceneAnimationRenderer(private val spec: CustomSceneSpec) :
                 paint.color = Color.WHITE
             } else {
                 paint.shader = null
-                paint.color = withAlpha(resolveColor(node, node.fill ?: Color.WHITE, params), node.opacity)
+                paint.color = withAlpha(resolveColor(node, node.fill ?: Color.WHITE, params), opacity)
             }
             drawGeometry(canvas, node)
             paint.shader = null
@@ -147,7 +174,7 @@ internal class CustomSceneAnimationRenderer(private val spec: CustomSceneSpec) :
             paint.strokeWidth = node.strokeWidth
             paint.strokeCap = Paint.Cap.ROUND
             paint.strokeJoin = Paint.Join.ROUND
-            paint.color = withAlpha(resolveColor(node, it, params), node.opacity)
+            paint.color = withAlpha(resolveColor(node, it, params), opacity)
             drawGeometry(canvas, node)
         }
     }
