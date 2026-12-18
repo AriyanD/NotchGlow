@@ -186,4 +186,14 @@ class CustomSceneAnimationTest {
         assertTrue(RingStyle.CUSTOM_1.supportsMultiColor)
     }
 
+    @Test
+    fun rejectsOutOfRangePaletteIndices() {
+        val badRing = """{"format":"notchglow-scene","version":1,"scene":{"objects":[
+            {"id":"ring","type":"shape","shape":"circle","size":8,"fill":"#FFFFFF","ringIndex":4}]}}"""
+        val badSegment = """{"format":"notchglow-scene","version":1,"scene":{"objects":[
+            {"id":"segment","type":"shape","shape":"circle","size":8,"fill":"#FFFFFF","segmentIndex":8}]}}"""
+        assertNull(CustomSceneSpec.parse(badRing))
+        assertNull(CustomSceneSpec.parse(badSegment))
+    }
+
 }
