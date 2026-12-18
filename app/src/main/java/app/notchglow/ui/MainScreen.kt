@@ -3464,7 +3464,7 @@ COORDINATES AND SIZE:
 - Keep the scene within about 220 units from the camera.
 - For shape paths, "points" are 2-64 [x,y] pairs in normalized coordinates (-1..1). Paths are smoothly connected and closed by default. Set "closed": false for an open line.
 - "size" scales normalized path points. For ellipse/rect use "width" and "height". For line use "width".
-- Colors are #RRGGBB. Optional "fill", "stroke", "strokeWidth", "opacity" (0..1), and "glow" (0..1).
+- Colors are #RRGGBB. Optional "fill", "stroke", "strokeWidth", "opacity" (0..1), and "glow" (0..1). For richer character shading, optional "gradient": {"type":"linear" or "radial","angle":0,"colors":["#RRGGBB","#RRGGBB"]}. Use 2-5 gradient colors.
 
 GROUP TRANSFORMS:
 - "x", "y": local offset in design units.
