@@ -114,4 +114,41 @@ class CustomSceneAnimationTest {
         """.trimIndent()
         assertNull(CustomSceneSpec.parse(json))
     }
+    @Test
+    fun acceptsMorphKeyframesWithMatchingPointCounts() {
+        val json = """
+            {"format":"notchglow-scene","version":1,"duration":4,
+             "scene":{"objects":[
+               {"id":"shape","type":"shape","shape":"path","size":10,
+                "points":[[-1,0],[0,-1],[1,0],[0,1]],
+                "keyframes":[
+                  {"at":0,"points":[[-1,0],[0,-1],[1,0],[0,1]]},
+                  {"at":2,"points":[[-1,0.2],[0,-0.5],[1,0.2],[0,0.7]]},
+                  {"at":4,"points":[[-1,0],[0,-1],[1,0],[0,1]]}
+                ],
+                "fill":"#55AAFF"}
+             ]}}
+        """.trimIndent()
+        val spec = CustomSceneSpec.parse(json)
+        assertNotNull(spec)
+        assertEquals(4, spec!!.nodes.single().keyframes[1].points!!.size)
+    }
+
+    @Test
+    fun rejectsMorphKeyframesWithDifferentPointCounts() {
+        val json = """
+            {"format":"notchglow-scene","version":1,
+             "scene":{"objects":[
+               {"id":"shape","type":"shape","shape":"path","size":10,
+                "points":[[-1,0],[0,-1],[1,0],[0,1]],
+                "keyframes":[
+                  {"at":0,"points":[[-1,0],[0,-1],[1,0],[0,1]]},
+                  {"at":2,"points":[[-1,0],[0,-1],[1,0]]}
+                ],
+                "fill":"#55AAFF"}
+             ]}}
+        """.trimIndent()
+        assertNull(CustomSceneSpec.parse(json))
+    }
+
 }
