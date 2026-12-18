@@ -2,6 +2,9 @@ package app.notchglow.ring
 
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.RadialGradient
+import android.graphics.Shader
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
@@ -84,7 +87,8 @@ internal class CustomSceneAnimationRenderer(private val spec: CustomSceneSpec) :
     }
 
     private fun drawShape(canvas: Canvas, node: SceneNode) {
-        val base = node.fill ?: node.stroke ?: Color.WHITE
+        val base = node.fill ?: node.gradientColors.firstOrNull() ?: node.stroke ?: Color.WHITE
+        paint.shader = null
         if (node.glow > 0f) {
             paint.style = Paint.Style.STROKE
             paint.strokeWidth = max(node.strokeWidth * 5f, node.size * 0.65f)
@@ -94,12 +98,29 @@ internal class CustomSceneAnimationRenderer(private val spec: CustomSceneSpec) :
             paint.color = withAlpha(base, 0.22f * node.glow * node.opacity)
             drawGeometry(canvas, node)
         }
-        node.fill?.let {
+        if (node.fill != null || node.gradientColors.size >= 2) {
             paint.style = Paint.Style.FILL
-            paint.color = withAlpha(it, node.opacity)
+            if (node.gradientColors.size >= 2) {
+                val extent = max(node.size, max(node.width, node.height) * 0.5f).coerceAtLeast(1f)
+                val colors = node.gradientColors.map { withAlpha(it, node.opacity) }.toIntArray()
+                val angle = Math.toRadians(node.gradientAngle.toDouble())
+                val dx = cos(angle).toFloat() * extent
+                val dy = sin(angle).toFloat() * extent
+                paint.shader = if (node.gradientType == "radial") {
+                    RadialGradient(0f, 0f, extent, colors, null, Shader.TileMode.CLAMP)
+                } else {
+                    LinearGradient(-dx, -dy, dx, dy, colors, null, Shader.TileMode.CLAMP)
+                }
+                paint.color = Color.WHITE
+            } else {
+                paint.shader = null
+                paint.color = withAlpha(node.fill ?: Color.WHITE, node.opacity)
+            }
             drawGeometry(canvas, node)
+            paint.shader = null
         }
         node.stroke?.let {
+            paint.shader = null
             paint.style = Paint.Style.STROKE
             paint.strokeWidth = node.strokeWidth
             paint.strokeCap = Paint.Cap.ROUND
