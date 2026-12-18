@@ -3372,7 +3372,7 @@ Ask the user in one concise message:
 2. Which parts should move, and how should they interact?
 3. Preferred visual style and colors?
 4. Should the artwork fill the full area around the camera, and should any parts be recolorable?
-Then wait. If the user already gave these answers, do not repeat the interview; create the file.
+Then wait. If the user already gave these answers, do not repeat the interview; create the file. Use tint=true only on parts the user explicitly wants recolorable.
 
 DELIVERY:
 After the answers, create a downloadable file named "notch-scene.json". The file must contain only one valid JSON object. Do not return a code block or explanatory prose. Use the exact versioned scene format below. Do not invent properties or use the legacy "layers" format.
@@ -3464,7 +3464,7 @@ COORDINATES AND SIZE:
 - Keep the scene within about 220 units from the camera.
 - For shape paths, "points" are 3-64 [x,y] pairs in normalized coordinates (-1..1) for a closed shape, or 2-64 points when "closed": false. Paths are smoothly connected.
 - "size" scales normalized path points. For ellipse/rect use "width" and "height". For line use "width".
-- Colors are #RRGGBB. Optional "fill", "stroke", "strokeWidth", "opacity" (0..1), and "glow" (0..1). For richer character shading, optional "gradient": {"type":"linear" or "radial","angle":0,"colors":["#RRGGBB","#RRGGBB"]}. Use 2-5 gradient colors.
+- Colors are #RRGGBB. Optional "fill", "stroke", "strokeWidth", "opacity" (0..1), "glow" (0..1), and "tint" (true/false). When tint is true, the part follows the ring color selected in NotchGlow; gradient colors are blended toward that color while retaining shading. For richer character shading, optional "gradient": {"type":"linear" or "radial","angle":0,"colors":["#RRGGBB","#RRGGBB"]}. Use 2-5 gradient colors.
 
 GROUP TRANSFORMS:
 - "x", "y": local offset in design units.
