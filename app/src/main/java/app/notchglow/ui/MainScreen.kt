@@ -597,9 +597,9 @@ fun MainScreen(settings: RingSettings) {
 
             item {
                 SectionCard("Ring structure") {
+                    val customScene = visualStyle in RingStyle.customSlots
                     Column(verticalArrangement = Arrangement.spacedBy(LabelGap)) {
                         SubHeading("Multi-color ring")
-                        val customScene = visualStyle in RingStyle.customSlots
                         Text(
                             if (customScene) "Custom scene elements tagged with segmentIndex use these colors. Groups pass the assignment to their children."
                             else "Divide each ring into colored sections. Choose 1 for a normal single-color ring.",
