@@ -115,10 +115,10 @@
 
 دو فایل زیر نمونه‌های آماده و قابل‌واردکردن هستند؛ به‌صورت خودکار نصب نمی‌شوند و تا وقتی واردشان نکنید فضایی از فهرست انیمیشن‌های شخصی اشغال نمی‌کنند:
 
-- [Living Aquarium](https://raw.githubusercontent.com/AriyanD/NotchGlow/custom-scene-engine-next/docs/examples/living-aquarium-scene.json): صحنهٔ آکواریوم با ماهی متحرک، شاخک‌های گیاه دریایی، آب و ذرات.
-- [Moonlit Firefly](https://raw.githubusercontent.com/AriyanD/NotchGlow/custom-scene-engine-next/docs/examples/moonlit-firefly-scene.json): کرم شب‌تاب با بال‌های متحرک، بخش نورانی چشمک‌زن، مسیر پرواز و ذرات نور.
+- [Living Aquarium](https://raw.githubusercontent.com/AriyanD/NotchGlow/custom-scene-engine-next/docs/examples/living-aquarium-scene.json): صحنهٔ آکواریوم با ماهی متحرک و جزئیات محیطی ساخته‌شده از شکل‌ها و مسیرهای عمومی.
+- [Moonlit Firefly](https://raw.githubusercontent.com/AriyanD/NotchGlow/custom-scene-engine-next/docs/examples/moonlit-firefly-scene.json): کرم شب‌تاب با بال‌های متحرک، بخش نورانی چشمک‌زن، مسیر پرواز و نقاط نورانی مستقل.
 
-فایل JSON را دانلود کنید و در برنامه از **Import animation** انتخابش کنید. این نمونه‌ها برای آزمایش موتور صحنه و الگو گرفتن هنگام ساخت انیمیشن‌های جدید هستند؛ محدود به همین دو طرح نیستید.
+فایل JSON را دانلود کنید و در برنامه از **Import animation** انتخابش کنید. این نمونه‌ها فقط از گروه‌ها، شکل‌ها، مسیرها و حرکت‌های عمومی استفاده می‌کنند. موتور هیچ عنصر آماده‌ای برای آب، حباب یا ذرات ندارد؛ هوش مصنوعی باید تمام اجزا را با همین ابزارهای عمومی بسازد.
 
 ## مجوز
 
