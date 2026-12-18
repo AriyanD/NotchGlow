@@ -100,6 +100,10 @@ internal class CustomSceneSpec(
                 else -> if (kind == SceneNodeKind.SHAPE) return null else SceneShape.PATH
             }
             val points = parsePoints(o.optJSONArray("points")) ?: if (kind == SceneNodeKind.SHAPE && shape == SceneShape.PATH) return null else emptyList()
+            val gradientObject = o.optJSONObject("gradient")
+            val gradientColors = parseGradient(gradientObject) ?: return null
+            val gradientType = gradientObject?.optString("type", "linear")?.lowercase() ?: "linear"
+            if (gradientObject != null && gradientType !in setOf("linear", "radial")) return null
             val motion = parseMotion(o.optJSONObject("motion")) ?: return null
             val childrenJson = o.optJSONArray("children") ?: JSONArray()
             if (childrenJson.length() > MAX_CHILDREN) return null
@@ -125,6 +129,9 @@ internal class CustomSceneSpec(
                 sides = o.optInt("sides", 5).coerceIn(3, 12),
                 inner = o.num("inner", 0.45f, 0.1f, 0.9f),
                 fill = CustomAnimationSpec.parseColor(o.optString("fill", o.optString("color", ""))),
+                gradientColors = gradientColors,
+                gradientType = gradientType,
+                gradientAngle = o.optJSONObject("gradient")?.num("angle", 0f, -360f, 360f) ?: 0f,
                 stroke = CustomAnimationSpec.parseColor(o.optString("stroke", "")),
                 strokeWidth = o.num("strokeWidth", 1.2f, 0.2f, 20f),
                 opacity = o.num("opacity", 1f, 0f, 1f),
@@ -148,6 +155,19 @@ internal class CustomSceneSpec(
                 if (kind == SceneNodeKind.SHAPE && it.shape == SceneShape.PATH &&
                     (it.points.size < 2 || (it.closed && it.points.size < 3))) return null
             }
+        }
+
+        private fun parseGradient(o: JSONObject?): List<Int>? {
+            if (o == null) return emptyList()
+            val colors = o.optJSONArray("colors") ?: return null
+            if (colors.length() !in 2..5) return null
+            val parsed = ArrayList<Int>()
+            for (i in 0 until colors.length()) {
+                val color = CustomAnimationSpec.parseColor(colors.optString(i, ""))
+                    ?: return null
+                parsed += color
+            }
+            return parsed
         }
 
         private fun parsePoints(arr: JSONArray?): List<Pair<Float, Float>>? {
@@ -223,6 +243,9 @@ internal class SceneNode(
     val sides: Int,
     val inner: Float,
     val fill: Int?,
+    val gradientColors: List<Int>,
+    val gradientType: String,
+    val gradientAngle: Float,
     val stroke: Int?,
     val strokeWidth: Float,
     val opacity: Float,
