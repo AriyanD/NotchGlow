@@ -142,6 +142,7 @@ internal class CustomSceneSpec(
                 motion = motion,
                 keyframes = keyframes,
                 children = children,
+                radius = o.num("radius", 90f, 0f, 200f),
             ).also {
                 if (it.kind == SceneNodeKind.SHAPE && it.shape == SceneShape.PATH &&
                     (it.points.size < 2 || (it.closed && it.points.size < 3))) return null
@@ -295,5 +296,6 @@ internal class SceneNode(
     val closed: Boolean,
     val motion: SceneMotion,
     val keyframes: List<SceneKeyframe>,
-    val children: List<SceneNode>
+    val children: List<SceneNode>,
+    val radius: Float
 )
