@@ -20,6 +20,10 @@ on:
       - '2'
       - '3'
       - '4'
+      - custom-scene-engine
+      - custom-scene-engine-next
+      - final
+      - final3
       - feature/battery-modes
       - main
   workflow_dispatch:

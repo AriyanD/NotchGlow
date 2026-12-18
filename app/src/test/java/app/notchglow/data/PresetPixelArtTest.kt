@@ -7,20 +7,20 @@ import org.junit.Test
 
 class PresetPixelArtTest {
     @Test
-    fun hasSixteenTwentyByTwentyDesigns() {
-        assertEquals(16, PresetPixelArt.designs.size)
+    fun hasTwentyFourSquareDesigns() {
+        assertEquals(24, PresetPixelArt.designs.size)
         PresetPixelArt.designs.forEach {
-            assertEquals(20, it.rows)
-            assertEquals(20, it.columns)
-            assertEquals(400, it.colors.size)
+            assertTrue("${it.name} has an unexpected size", it.rows in listOf(30, 40, 60))
+            assertEquals(it.rows, it.columns)
+            assertEquals(it.rows * it.columns, it.colors.size)
             assertTrue("${it.name} has no lit pixels", it.colors.any { c -> c != 0 })
         }
     }
 
     @Test
     fun namesAndIdsAreUniqueAndRecognisedAsPresets() {
-        assertEquals(16, PresetPixelArt.designs.map { it.id }.toSet().size)
-        assertEquals(16, PresetPixelArt.designs.map { it.name.lowercase() }.toSet().size)
+        assertEquals(24, PresetPixelArt.designs.map { it.id }.toSet().size)
+        assertEquals(24, PresetPixelArt.designs.map { it.name.lowercase() }.toSet().size)
         PresetPixelArt.designs.forEach {
             assertTrue(PresetPixelArt.isPreset(it.id))
             assertEquals(it, PresetPixelArt.byId(it.id))

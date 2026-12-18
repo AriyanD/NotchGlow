@@ -109,6 +109,36 @@ object Permissions {
         start(ctx, Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
     }
 
+    /**
+     * Android 14+ ignores the deprecated ACQUIRE_CAUSES_WAKEUP wake-lock flag unless the user
+     * grants the "Turn screen on" special app access permission. Without it NotchGlow cannot light
+     * the panel for a ring or for the normal lock screen of an unhandled notification.
+     */
+    fun canTurnScreenOn(ctx: Context): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return true
+        val appOps = ctx.getSystemService(Context.APP_OPS_SERVICE) as? android.app.AppOpsManager
+            ?: return true
+        val mode = runCatching {
+            appOps.unsafeCheckOpNoThrow(
+                "android:turn_screen_on",
+                android.os.Process.myUid(),
+                ctx.packageName
+            )
+        }.getOrDefault(android.app.AppOpsManager.MODE_ALLOWED)
+        return mode == android.app.AppOpsManager.MODE_ALLOWED
+    }
+
+    /** Opens the "Turn screen on" special access page for this app (falls back to App info). */
+    fun openTurnScreenOnSettings(ctx: Context) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            val appSpecific = Intent("android.settings.TURN_SCREEN_ON_SETTINGS")
+                .setData(Uri.parse("package:${ctx.packageName}"))
+            if (start(ctx, appSpecific)) return
+            if (start(ctx, Intent("android.settings.TURN_SCREEN_ON_SETTINGS"))) return
+        }
+        openAppDetails(ctx)
+    }
+
     /** Opens the closest vendor startup manager available; falls back safely on AOSP. */
     fun openAutoStartSettings(ctx: Context) {
         val candidates = listOf(

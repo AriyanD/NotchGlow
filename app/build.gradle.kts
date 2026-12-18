@@ -17,7 +17,7 @@ android {
         val releaseVersion = System.getenv("GITHUB_REF_NAME")
             ?.takeIf { it.matches(Regex("^v[0-9]+[.][0-9]+[.][0-9]+$")) }
             ?.removePrefix("v")
-        val versionNameValue = releaseVersion ?: "1.2.0"
+        val versionNameValue = releaseVersion ?: "1.3.0"
         val versionParts = versionNameValue.split(".").mapNotNull { it.toIntOrNull() }
         val semVerCode = if (versionParts.size == 3) {
             versionParts[0] * 1_000_000 + versionParts[1] * 1_000 + versionParts[2]
@@ -95,4 +95,6 @@ dependencies {
     implementation(libs.androidx.lifecycle.runtime.compose)
 
     testImplementation("junit:junit:4.13.2")
+    // Real org.json implementation for JVM unit tests (android.jar only ships stubs).
+    testImplementation("org.json:json:20231013")
 }

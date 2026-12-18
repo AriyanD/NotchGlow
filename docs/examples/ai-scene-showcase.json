@@ -1,0 +1,1152 @@
+{
+  "format": "notchglow-scene",
+  "version": 1,
+  "name": "Skyfire Dragon",
+  "animated": true,
+  "duration": 8,
+  "scene": {
+    "objects": [
+      {
+        "id": "camera-ring-inner",
+        "type": "shape",
+        "shape": "ellipse",
+        "width": 164,
+        "height": 116,
+        "stroke": "#8FEAFF",
+        "strokeWidth": 1.6,
+        "glow": 0.38,
+        "ringIndex": 0
+      },
+      {
+        "id": "camera-ring-middle",
+        "type": "shape",
+        "shape": "ellipse",
+        "width": 190,
+        "height": 136,
+        "stroke": "#FFB45F",
+        "strokeWidth": 1.4,
+        "glow": 0.34,
+        "ringIndex": 1
+      },
+      {
+        "id": "camera-ring-outer",
+        "type": "shape",
+        "shape": "ellipse",
+        "width": 216,
+        "height": 156,
+        "stroke": "#B89CFF",
+        "strokeWidth": 1.2,
+        "glow": 0.3,
+        "ringIndex": 2
+      },
+      {
+        "id": "flight-path-glow",
+        "type": "shape",
+        "shape": "ellipse",
+        "width": 150,
+        "height": 104,
+        "stroke": "#6C9CC8",
+        "strokeWidth": 0.55,
+        "opacity": 0.16,
+        "closed": false,
+        "motion": {
+          "rotateSpeed": -1.8
+        }
+      },
+      {
+        "id": "dragon-flight",
+        "type": "group",
+        "radius": 130,
+        "motion": {
+          "path": [
+            [
+              -0.8,
+              0.1
+            ],
+            [
+              -0.45,
+              -0.75
+            ],
+            [
+              0.45,
+              -0.8
+            ],
+            [
+              0.82,
+              -0.12
+            ],
+            [
+              0.45,
+              0.72
+            ],
+            [
+              -0.5,
+              0.72
+            ]
+          ],
+          "pathPeriod": 8,
+          "orientToPath": true,
+          "bobY": 1.4,
+          "bobPeriod": 2.8
+        },
+        "children": [
+          {
+            "id": "tail-joint",
+            "type": "group",
+            "x": -14,
+            "y": 1,
+            "motion": {
+              "sway": -18,
+              "swayPeriod": 1.15
+            },
+            "children": [
+              {
+                "id": "tail",
+                "type": "shape",
+                "shape": "path",
+                "size": 12,
+                "points": [
+                  [
+                    0,
+                    0
+                  ],
+                  [
+                    -0.6,
+                    -0.25
+                  ],
+                  [
+                    -1.45,
+                    -0.15
+                  ],
+                  [
+                    -2.15,
+                    0
+                  ],
+                  [
+                    -1.45,
+                    0.15
+                  ],
+                  [
+                    -0.6,
+                    0.25
+                  ]
+                ],
+                "fill": "#D85B36",
+                "stroke": "#FFB05B",
+                "strokeWidth": 0.5,
+                "gradient": {
+                  "type": "linear",
+                  "angle": 0,
+                  "colors": [
+                    "#8E3150",
+                    "#E65C3C",
+                    "#FFB85C"
+                  ]
+                }
+              },
+              {
+                "id": "tail-flame",
+                "type": "shape",
+                "shape": "path",
+                "x": -23,
+                "y": 0,
+                "size": 5,
+                "points": [
+                  [
+                    0,
+                    0
+                  ],
+                  [
+                    -0.6,
+                    -0.55
+                  ],
+                  [
+                    -1.2,
+                    -0.1
+                  ],
+                  [
+                    -0.8,
+                    0.55
+                  ]
+                ],
+                "fill": "#FFD36A",
+                "glow": 0.7,
+                "motion": {
+                  "pulse": 0.22,
+                  "pulsePeriod": 0.55
+                }
+              }
+            ]
+          },
+          {
+            "id": "body",
+            "type": "shape",
+            "shape": "ellipse",
+            "width": 27,
+            "height": 16,
+            "fill": "#D75A45",
+            "stroke": "#FFB27A",
+            "strokeWidth": 0.8,
+            "gradient": {
+              "type": "linear",
+              "angle": 20,
+              "colors": [
+                "#7D3E68",
+                "#D75A45",
+                "#FFB66B"
+              ]
+            }
+          },
+          {
+            "id": "belly",
+            "type": "shape",
+            "shape": "ellipse",
+            "x": 1,
+            "y": 4,
+            "width": 17,
+            "height": 8,
+            "fill": "#F5B66E",
+            "opacity": 0.95,
+            "gradient": {
+              "type": "linear",
+              "angle": 90,
+              "colors": [
+                "#FFE5A5",
+                "#E99462"
+              ]
+            }
+          },
+          {
+            "id": "neck",
+            "type": "shape",
+            "shape": "ellipse",
+            "x": 11,
+            "y": -3,
+            "width": 12,
+            "height": 10,
+            "fill": "#E77850",
+            "stroke": "#FFBF80",
+            "strokeWidth": 0.5
+          },
+          {
+            "id": "head",
+            "type": "group",
+            "x": 17,
+            "y": -7,
+            "children": [
+              {
+                "id": "skull",
+                "type": "shape",
+                "shape": "ellipse",
+                "width": 14,
+                "height": 12,
+                "fill": "#E97850",
+                "stroke": "#FFC18A",
+                "strokeWidth": 0.7,
+                "gradient": {
+                  "type": "linear",
+                  "angle": 30,
+                  "colors": [
+                    "#A84758",
+                    "#F07C4D",
+                    "#FFD18A"
+                  ]
+                }
+              },
+              {
+                "id": "muzzle",
+                "type": "shape",
+                "shape": "ellipse",
+                "x": 6,
+                "y": 2,
+                "width": 10,
+                "height": 6,
+                "fill": "#F7B36B",
+                "stroke": "#FFE0A0",
+                "strokeWidth": 0.45
+              },
+              {
+                "id": "eye",
+                "type": "shape",
+                "shape": "circle",
+                "x": 4,
+                "y": -2,
+                "size": 2.1,
+                "fill": "#202B49",
+                "glow": 0.2
+              },
+              {
+                "id": "eye-shine",
+                "type": "shape",
+                "shape": "circle",
+                "x": 4.5,
+                "y": -2.6,
+                "size": 0.7,
+                "fill": "#FFFFFF"
+              },
+              {
+                "id": "nostril",
+                "type": "shape",
+                "shape": "circle",
+                "x": 9,
+                "y": 1,
+                "size": 0.75,
+                "fill": "#783B43"
+              },
+              {
+                "id": "horn-a",
+                "type": "shape",
+                "shape": "path",
+                "x": -2,
+                "y": -7,
+                "size": 5,
+                "points": [
+                  [
+                    0,
+                    1
+                  ],
+                  [
+                    -0.7,
+                    0
+                  ],
+                  [
+                    -0.5,
+                    -1.2
+                  ],
+                  [
+                    0.1,
+                    -0.6
+                  ],
+                  [
+                    0.9,
+                    -1.5
+                  ],
+                  [
+                    0.7,
+                    0.2
+                  ]
+                ],
+                "fill": "#F5C47A",
+                "stroke": "#FFF0BD",
+                "strokeWidth": 0.35
+              },
+              {
+                "id": "horn-b",
+                "type": "shape",
+                "shape": "path",
+                "x": 3,
+                "y": -7,
+                "size": 4,
+                "points": [
+                  [
+                    0,
+                    1
+                  ],
+                  [
+                    -0.7,
+                    0
+                  ],
+                  [
+                    -0.4,
+                    -1
+                  ],
+                  [
+                    0.2,
+                    -0.5
+                  ],
+                  [
+                    0.9,
+                    -1.2
+                  ],
+                  [
+                    0.7,
+                    0.2
+                  ]
+                ],
+                "fill": "#EFB56F"
+              }
+            ]
+          },
+          {
+            "id": "left-wing-pivot",
+            "type": "group",
+            "x": -3,
+            "y": -5,
+            "rotation": -8,
+            "motion": {
+              "sway": 12,
+              "swayPeriod": 0.48
+            },
+            "children": [
+              {
+                "id": "left-wing",
+                "type": "shape",
+                "shape": "path",
+                "size": 13,
+                "points": [
+                  [
+                    0,
+                    0
+                  ],
+                  [
+                    -0.7,
+                    -0.5
+                  ],
+                  [
+                    -1.1,
+                    -1.6
+                  ],
+                  [
+                    -0.6,
+                    -2.5
+                  ],
+                  [
+                    0.4,
+                    -2.2
+                  ],
+                  [
+                    1.2,
+                    -1.2
+                  ],
+                  [
+                    0.8,
+                    -0.2
+                  ]
+                ],
+                "fill": "#8DD5D0",
+                "stroke": "#D5FFF0",
+                "strokeWidth": 0.7,
+                "opacity": 0.9,
+                "gradient": {
+                  "type": "linear",
+                  "angle": -25,
+                  "colors": [
+                    "#E6FFF1",
+                    "#75C9C6",
+                    "#4A769E"
+                  ]
+                },
+                "keyframes": [
+                  {
+                    "at": 0,
+                    "points": [
+                      [
+                        0,
+                        0
+                      ],
+                      [
+                        -0.7,
+                        -0.5
+                      ],
+                      [
+                        -1.1,
+                        -1.6
+                      ],
+                      [
+                        -0.6,
+                        -2.5
+                      ],
+                      [
+                        0.4,
+                        -2.2
+                      ],
+                      [
+                        1.2,
+                        -1.2
+                      ],
+                      [
+                        0.8,
+                        -0.2
+                      ]
+                    ]
+                  },
+                  {
+                    "at": 0.2,
+                    "points": [
+                      [
+                        0,
+                        0
+                      ],
+                      [
+                        -0.9,
+                        -0.4
+                      ],
+                      [
+                        -1.6,
+                        -0.9
+                      ],
+                      [
+                        -1.5,
+                        -1.8
+                      ],
+                      [
+                        -0.3,
+                        -1.7
+                      ],
+                      [
+                        1,
+                        -1
+                      ],
+                      [
+                        0.8,
+                        -0.2
+                      ]
+                    ]
+                  },
+                  {
+                    "at": 0.4,
+                    "points": [
+                      [
+                        0,
+                        0
+                      ],
+                      [
+                        -0.7,
+                        -0.5
+                      ],
+                      [
+                        -1.1,
+                        -1.6
+                      ],
+                      [
+                        -0.6,
+                        -2.5
+                      ],
+                      [
+                        0.4,
+                        -2.2
+                      ],
+                      [
+                        1.2,
+                        -1.2
+                      ],
+                      [
+                        0.8,
+                        -0.2
+                      ]
+                    ]
+                  },
+                  {
+                    "at": 0.6,
+                    "points": [
+                      [
+                        0,
+                        0
+                      ],
+                      [
+                        -0.9,
+                        -0.4
+                      ],
+                      [
+                        -1.6,
+                        -0.9
+                      ],
+                      [
+                        -1.5,
+                        -1.8
+                      ],
+                      [
+                        -0.3,
+                        -1.7
+                      ],
+                      [
+                        1,
+                        -1
+                      ],
+                      [
+                        0.8,
+                        -0.2
+                      ]
+                    ]
+                  },
+                  {
+                    "at": 0.8,
+                    "points": [
+                      [
+                        0,
+                        0
+                      ],
+                      [
+                        -0.7,
+                        -0.5
+                      ],
+                      [
+                        -1.1,
+                        -1.6
+                      ],
+                      [
+                        -0.6,
+                        -2.5
+                      ],
+                      [
+                        0.4,
+                        -2.2
+                      ],
+                      [
+                        1.2,
+                        -1.2
+                      ],
+                      [
+                        0.8,
+                        -0.2
+                      ]
+                    ]
+                  }
+                ]
+              },
+              {
+                "id": "wing-vein",
+                "type": "shape",
+                "shape": "path",
+                "size": 12,
+                "points": [
+                  [
+                    0,
+                    0
+                  ],
+                  [
+                    -0.3,
+                    -0.8
+                  ],
+                  [
+                    -0.3,
+                    -1.6
+                  ],
+                  [
+                    0.3,
+                    -2.2
+                  ]
+                ],
+                "closed": false,
+                "stroke": "#E9FFF4",
+                "strokeWidth": 0.55,
+                "opacity": 0.8
+              }
+            ]
+          },
+          {
+            "id": "right-wing-pivot",
+            "type": "group",
+            "x": -2,
+            "y": 5,
+            "rotation": 178,
+            "motion": {
+              "sway": -12,
+              "swayPeriod": 0.48
+            },
+            "children": [
+              {
+                "id": "right-wing",
+                "type": "shape",
+                "shape": "path",
+                "size": 12,
+                "points": [
+                  [
+                    0,
+                    0
+                  ],
+                  [
+                    -0.7,
+                    -0.5
+                  ],
+                  [
+                    -1.1,
+                    -1.6
+                  ],
+                  [
+                    -0.6,
+                    -2.5
+                  ],
+                  [
+                    0.4,
+                    -2.2
+                  ],
+                  [
+                    1.2,
+                    -1.2
+                  ],
+                  [
+                    0.8,
+                    -0.2
+                  ]
+                ],
+                "fill": "#79BFCB",
+                "stroke": "#D5FFF0",
+                "strokeWidth": 0.65,
+                "opacity": 0.82,
+                "gradient": {
+                  "type": "linear",
+                  "angle": 25,
+                  "colors": [
+                    "#DFFFF0",
+                    "#72C1C9",
+                    "#4A769E"
+                  ]
+                },
+                "keyframes": [
+                  {
+                    "at": 0,
+                    "points": [
+                      [
+                        0,
+                        0
+                      ],
+                      [
+                        -0.7,
+                        -0.5
+                      ],
+                      [
+                        -1.1,
+                        -1.6
+                      ],
+                      [
+                        -0.6,
+                        -2.5
+                      ],
+                      [
+                        0.4,
+                        -2.2
+                      ],
+                      [
+                        1.2,
+                        -1.2
+                      ],
+                      [
+                        0.8,
+                        -0.2
+                      ]
+                    ]
+                  },
+                  {
+                    "at": 0.2,
+                    "points": [
+                      [
+                        0,
+                        0
+                      ],
+                      [
+                        -0.9,
+                        -0.4
+                      ],
+                      [
+                        -1.6,
+                        -0.9
+                      ],
+                      [
+                        -1.5,
+                        -1.8
+                      ],
+                      [
+                        -0.3,
+                        -1.7
+                      ],
+                      [
+                        1,
+                        -1
+                      ],
+                      [
+                        0.8,
+                        -0.2
+                      ]
+                    ]
+                  },
+                  {
+                    "at": 0.4,
+                    "points": [
+                      [
+                        0,
+                        0
+                      ],
+                      [
+                        -0.7,
+                        -0.5
+                      ],
+                      [
+                        -1.1,
+                        -1.6
+                      ],
+                      [
+                        -0.6,
+                        -2.5
+                      ],
+                      [
+                        0.4,
+                        -2.2
+                      ],
+                      [
+                        1.2,
+                        -1.2
+                      ],
+                      [
+                        0.8,
+                        -0.2
+                      ]
+                    ]
+                  },
+                  {
+                    "at": 0.6,
+                    "points": [
+                      [
+                        0,
+                        0
+                      ],
+                      [
+                        -0.9,
+                        -0.4
+                      ],
+                      [
+                        -1.6,
+                        -0.9
+                      ],
+                      [
+                        -1.5,
+                        -1.8
+                      ],
+                      [
+                        -0.3,
+                        -1.7
+                      ],
+                      [
+                        1,
+                        -1
+                      ],
+                      [
+                        0.8,
+                        -0.2
+                      ]
+                    ]
+                  },
+                  {
+                    "at": 0.8,
+                    "points": [
+                      [
+                        0,
+                        0
+                      ],
+                      [
+                        -0.7,
+                        -0.5
+                      ],
+                      [
+                        -1.1,
+                        -1.6
+                      ],
+                      [
+                        -0.6,
+                        -2.5
+                      ],
+                      [
+                        0.4,
+                        -2.2
+                      ],
+                      [
+                        1.2,
+                        -1.2
+                      ],
+                      [
+                        0.8,
+                        -0.2
+                      ]
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": "front-leg",
+            "type": "group",
+            "x": 8,
+            "y": 7,
+            "motion": {
+              "sway": 8,
+              "swayPeriod": 1.1
+            },
+            "children": [
+              {
+                "id": "front-leg-shape",
+                "type": "shape",
+                "shape": "path",
+                "size": 4,
+                "points": [
+                  [
+                    0,
+                    0
+                  ],
+                  [
+                    0.4,
+                    0.6
+                  ],
+                  [
+                    0.8,
+                    1.3
+                  ],
+                  [
+                    1.5,
+                    1.4
+                  ]
+                ],
+                "closed": false,
+                "stroke": "#F7B36B",
+                "strokeWidth": 2
+              },
+              {
+                "id": "front-claws",
+                "type": "shape",
+                "shape": "path",
+                "x": 6,
+                "y": 6,
+                "size": 2.4,
+                "points": [
+                  [
+                    0,
+                    0
+                  ],
+                  [
+                    -0.5,
+                    0.5
+                  ],
+                  [
+                    -0.9,
+                    0.2
+                  ],
+                  [
+                    0,
+                    0
+                  ],
+                  [
+                    -0.1,
+                    0.8
+                  ]
+                ],
+                "closed": false,
+                "stroke": "#FFE1A0",
+                "strokeWidth": 0.7
+              }
+            ]
+          },
+          {
+            "id": "back-leg",
+            "type": "group",
+            "x": -8,
+            "y": 6,
+            "motion": {
+              "sway": -7,
+              "swayPeriod": 1.1
+            },
+            "children": [
+              {
+                "id": "back-leg-shape",
+                "type": "shape",
+                "shape": "path",
+                "size": 4,
+                "points": [
+                  [
+                    0,
+                    0
+                  ],
+                  [
+                    -0.2,
+                    0.7
+                  ],
+                  [
+                    0.6,
+                    1.4
+                  ],
+                  [
+                    1.4,
+                    1.3
+                  ]
+                ],
+                "closed": false,
+                "stroke": "#F7B36B",
+                "strokeWidth": 2
+              }
+            ]
+          },
+          {
+            "id": "spine-spikes",
+            "type": "shape",
+            "shape": "path",
+            "x": -2,
+            "y": -8,
+            "size": 5,
+            "points": [
+              [
+                0,
+                1
+              ],
+              [
+                -0.4,
+                0
+              ],
+              [
+                0,
+                -1
+              ],
+              [
+                0.4,
+                0
+              ]
+            ],
+            "fill": "#FFD18A",
+            "stroke": "#FFF0BD",
+            "strokeWidth": 0.35
+          },
+          {
+            "id": "chest-glow",
+            "type": "shape",
+            "shape": "circle",
+            "x": 2,
+            "y": 1,
+            "size": 3.2,
+            "fill": "#FFE58A",
+            "glow": 0.8,
+            "opacity": 0.65,
+            "motion": {
+              "pulse": 0.25,
+              "pulsePeriod": 1.4
+            }
+          }
+        ]
+      },
+      {
+        "id": "comet-trail",
+        "type": "shape",
+        "shape": "path",
+        "x": -31,
+        "y": 5,
+        "size": 12,
+        "points": [
+          [
+            1,
+            0
+          ],
+          [
+            0.2,
+            -0.3
+          ],
+          [
+            -1,
+            -0.2
+          ],
+          [
+            -2.2,
+            0.1
+          ],
+          [
+            -1,
+            0.25
+          ],
+          [
+            0.1,
+            0.2
+          ]
+        ],
+        "fill": "#F7A45C",
+        "opacity": 0.5,
+        "glow": 0.45,
+        "motion": {
+          "pulse": 0.18,
+          "pulsePeriod": 1.2
+        }
+      },
+      {
+        "id": "spark-a",
+        "type": "shape",
+        "shape": "star",
+        "x": -66,
+        "y": -42,
+        "size": 3.2,
+        "sides": 4,
+        "inner": 0.25,
+        "fill": "#BFEAFF",
+        "glow": 0.7,
+        "motion": {
+          "pulse": 0.45,
+          "pulsePeriod": 2.2
+        },
+        "segmentIndex": 0
+      },
+      {
+        "id": "spark-b",
+        "type": "shape",
+        "shape": "star",
+        "x": 69,
+        "y": 38,
+        "size": 2.4,
+        "sides": 4,
+        "inner": 0.25,
+        "fill": "#FFD98A",
+        "glow": 0.7,
+        "motion": {
+          "pulse": 0.4,
+          "pulsePeriod": 1.7
+        },
+        "segmentIndex": 1
+      },
+      {
+        "id": "spark-c",
+        "type": "shape",
+        "shape": "star",
+        "x": 48,
+        "y": -59,
+        "size": 1.8,
+        "sides": 4,
+        "inner": 0.25,
+        "fill": "#C5E7FF",
+        "glow": 0.5,
+        "motion": {
+          "pulse": 0.35,
+          "pulsePeriod": 2.8
+        },
+        "segmentIndex": 2
+      },
+      {
+        "id": "spark-d",
+        "type": "shape",
+        "shape": "star",
+        "x": -55,
+        "y": 57,
+        "size": 2.2,
+        "sides": 4,
+        "inner": 0.25,
+        "fill": "#FFD98A",
+        "glow": 0.6,
+        "motion": {
+          "pulse": 0.35,
+          "pulsePeriod": 2.5
+        },
+        "segmentIndex": 3
+      },
+      {
+        "id": "spark-e",
+        "type": "shape",
+        "shape": "circle",
+        "x": 82,
+        "y": -9,
+        "size": 1.1,
+        "fill": "#C9F6FF",
+        "glow": 0.8,
+        "motion": {
+          "bobY": 4,
+          "bobPeriod": 2.3
+        }
+      },
+      {
+        "id": "spark-f",
+        "type": "shape",
+        "shape": "circle",
+        "x": -83,
+        "y": 5,
+        "size": 1.4,
+        "fill": "#FFE3A0",
+        "glow": 0.7,
+        "motion": {
+          "bobY": 3,
+          "bobPeriod": 1.9
+        }
+      }
+    ]
+  }
+}

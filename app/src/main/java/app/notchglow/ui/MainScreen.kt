@@ -137,12 +137,14 @@ import androidx.core.graphics.drawable.toBitmap
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import app.notchglow.R
 import app.notchglow.data.BlinkRenderQuality
+import app.notchglow.data.CustomAnimationEntry
 import app.notchglow.data.NotificationMergeStyle
 import app.notchglow.data.RingSettings
 import app.notchglow.data.PixelArtMode
 import app.notchglow.data.RingDisplayMode
 import app.notchglow.data.PresetPixelArt
 import app.notchglow.ring.ContactPreviewDraft
+import app.notchglow.ring.CustomSceneSpec
 import app.notchglow.ring.InAppRingPreview
 import app.notchglow.ring.RingStyle
 import app.notchglow.service.RingAccessibilityService
@@ -328,6 +330,7 @@ fun MainScreen(settings: RingSettings) {
     // False until the first permission check ran, so the in-app preview and its warning never flash for users who already granted access.
     var permissionsChecked by remember { mutableStateOf(false) }
     var exactAlarmOk by remember { mutableStateOf(Permissions.canScheduleExactAlarms(ctx)) }
+    var turnScreenOnOk by remember { mutableStateOf(Permissions.canTurnScreenOn(ctx)) }
     // Preview drawn inside this app's own window; used only while Accessibility is not enabled.
     val inAppPreview = remember {
         generateSequence(ctx) { (it as? android.content.ContextWrapper)?.baseContext }
@@ -339,6 +342,7 @@ fun MainScreen(settings: RingSettings) {
         a11yOk = Permissions.isAccessibilityEnabled(ctx)
         a11yRunning = RingAccessibilityService.instance != null
         exactAlarmOk = Permissions.canScheduleExactAlarms(ctx)
+        turnScreenOnOk = Permissions.canTurnScreenOn(ctx)
         if (a11yOk) { settings.accessibilityWasGranted = true; a11yWasGranted = true }
         permissionsChecked = true
         onPauseOrDispose {
@@ -358,6 +362,7 @@ fun MainScreen(settings: RingSettings) {
     var enabled by remember { mutableStateOf(settings.enabled) }
     var doubleTapReveal by remember { mutableStateOf(settings.doubleTapReveal) }
     var alwaysOnBrightnessPercent by remember { mutableIntStateOf(settings.alwaysOnBrightnessPercent) }
+    var systemBrightnessOverride by remember { mutableStateOf(settings.systemBrightnessOverride) }
     var displayMode by remember { mutableStateOf(settings.ringDisplayMode) }
     var limitedDurationSec by remember { mutableIntStateOf(settings.limitedDurationMs / 1000) }
     var limitedBlinkEnabled by remember { mutableStateOf(settings.limitedBlinkEnabled) }
@@ -550,7 +555,8 @@ fun MainScreen(settings: RingSettings) {
             item {
                 SectionCard("Light appearance") {
                     MotionEffects(motionStyle, visualStyle) { motionStyle = it; settings.motionStyle = it }
-                    VisualEffects(visualStyle, footer = { VisualStyleNote(visualStyle) }) { option ->
+                    VisualEffects(visualStyle, footer = { VisualStyleNote(visualStyle) }, showCustomManager = true,
+                        onCustomDeleted = { visualStyle = settings.visualStyle }) { option ->
                         visualStyle = option
                         settings.visualStyle = option
                         if (!option.supportsMultiColor) { segmentCount = 1; settings.segmentCount = 1 }
@@ -584,7 +590,12 @@ fun MainScreen(settings: RingSettings) {
                             valueRange = 0f..100f,
                             steps = 99
                         )
-                        Text("Controls the phone display brightness whenever a notification ring is shown. It applies to every display mode. Pixel Art has its own manual brightness slider in the Pixel Art tab. This is an AOD-like fallback, not hardware Always-On Display, and it can use more battery.", style = MaterialTheme.typography.bodySmall)
+                        Text("Controls the NotchGlow overlay brightness in every display mode. Pixel Art has its own manual brightness slider in the Pixel Art tab.", style = MaterialTheme.typography.bodySmall)
+                        SwitchRow("Also change system-wide brightness", systemBrightnessOverride) {
+                            systemBrightnessOverride = it
+                            settings.systemBrightnessOverride = it
+                        }
+                        Text("When enabled, NotchGlow temporarily changes the phone's system brightness for lock screens that ignore overlay brightness. Your previous brightness and mode are restored when the ring ends.", style = MaterialTheme.typography.bodySmall)
                         BrightnessPermissionNote()
                     }
                 }
@@ -592,9 +603,14 @@ fun MainScreen(settings: RingSettings) {
 
             item {
                 SectionCard("Ring structure") {
+                    val customScene = visualStyle in RingStyle.customSlots
                     Column(verticalArrangement = Arrangement.spacedBy(LabelGap)) {
                         SubHeading("Multi-color ring")
-                        Text("Divide each ring into colored sections. Choose 1 for a normal single-color ring.", style = MaterialTheme.typography.bodySmall)
+                        Text(
+                            if (customScene) "Custom scene elements tagged with segmentIndex use these colors. Groups pass the assignment to their children."
+                            else "Divide each ring into colored sections. Choose 1 for a normal single-color ring.",
+                            style = MaterialTheme.typography.bodySmall
+                        )
                         Text("Number of sections: $segmentCount")
                         Slider(segmentCount.toFloat(), {
                             segmentCount = it.roundToInt().coerceIn(1, 8)
@@ -602,9 +618,14 @@ fun MainScreen(settings: RingSettings) {
                         }, enabled = visualStyle.supportsMultiColor, modifier = Modifier.padding(horizontal = 12.dp), valueRange = 1f..8f, steps = 6)
                         if (!visualStyle.supportsMultiColor) Text("${styleLabel(visualStyle)} does not support multi-color sections.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                         if (segmentCount > 1) {
-                            SwitchRow("Blend section colors smoothly", blendSegments) {
-                                blendSegments = it
-                                settings.blendSegments = it
+                            if (customScene) {
+                                Text("Each tagged scene element uses one selected section color; smooth blending is not applied to custom shapes.",
+                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            } else {
+                                SwitchRow("Blend section colors smoothly", blendSegments) {
+                                    blendSegments = it
+                                    settings.blendSegments = it
+                                }
                             }
                             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                 for (index in 0 until segmentCount) {
@@ -625,7 +646,11 @@ fun MainScreen(settings: RingSettings) {
                     HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
                     Column(verticalArrangement = Arrangement.spacedBy(LabelGap)) {
                         SubHeading("Nested rings")
-                        Text("Draw multiple concentric rings. Each ring can have its own color.", style = MaterialTheme.typography.bodySmall)
+                        Text(
+                            if (customScene) "Tag a scene group or shape with ringIndex (0-3) to assign it to one of these rings and use that ring's color."
+                            else "Draw multiple concentric rings. Each ring can have its own color.",
+                            style = MaterialTheme.typography.bodySmall
+                        )
                         Text("Number of rings: $nestedCount")
                         val nestedRingsSupported = visualStyle.supportsNestedRings
                         Slider(nestedCount.toFloat(), {
@@ -760,7 +785,7 @@ fun MainScreen(settings: RingSettings) {
             }
             item {
                 SectionCard("Backup and restore") {
-                    Text("Backup includes all preferences, app/contact customizations and saved Pixel Art designs.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Backup includes all preferences, app/contact customizations, the complete saved Pixel Art gallery, the current Pixel Art canvas and every app/contact Pixel Art assignment. Built-in Pixel Art presets are part of the app and are always available after a restore.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                         Button(onClick = { exportBackupLauncher.launch("notchglow-settings-backup.json") }) { Text("Export backup") }
                         Spacer(Modifier.width(10.dp))
@@ -807,7 +832,7 @@ fun MainScreen(settings: RingSettings) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Text(
-                                        "Complete the setup steps in order: allow restricted settings first on Android 13+ when installed from an APK, then grant Notification access and Accessibility. Xiaomi options help keep the service running in the background.",
+                                        "Complete the setup steps in order: allow restricted settings first on Android 13+ when installed from an APK, then grant Notification access and Accessibility. On Android 14+, also allow Turn screen on so the ring can wake the display while the phone is locked. Xiaomi options help keep the service running in the background.",
                                         style = MaterialTheme.typography.bodySmall
                                     )
                                     Text(
@@ -832,6 +857,11 @@ fun MainScreen(settings: RingSettings) {
                                     confirmButton = { TextButton(onClick = { showServiceHelp = false }) { Text("Got it") } }
                                 )
                             }
+                            Text(
+                                "If opening NotchGlow briefly flashes your phone's normal screen before the ring appears, turn Always-on display notifications (or the equivalent option) to None / Off in your phone settings. This helps ensure that you see only the ring screen.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color(0xFFFFD54F)
+                            )
                         PermissionRow(
                             "1. Allow restricted settings",
                             "Required on Android 13+ when NotchGlow is installed from an APK. Open App info, tap the three-dot menu in the top-right, choose Allow restricted settings, and confirm. Android hides this control in the App info menu; the app cannot enable it or reliably read its status itself. Do this before granting Notification access or Accessibility.",
@@ -858,6 +888,18 @@ fun MainScreen(settings: RingSettings) {
                             warn = !a11yOk,
                             granted = a11yOk
                         ) { Permissions.openAccessibilitySettings(ctx) }
+                        PermissionRow(
+                            "4. Turn screen on",
+                            "Android 14+ ignores a wake lock that turns the screen on unless the user allows this special app access. Without it the ring and the normal lock screen stay dark while the phone is locked. Open the Turn screen on list and allow NotchGlow. On Android 13 and older this permission is not needed.",
+                            when {
+                                Build.VERSION.SDK_INT < 34 -> "Not needed on this Android version"
+                                turnScreenOnOk -> "Allowed"
+                                else -> "Required on Android 14+"
+                            },
+                            "Open settings",
+                            warn = !turnScreenOnOk,
+                            granted = turnScreenOnOk
+                        ) { Permissions.openTurnScreenOnSettings(ctx) }
                         PermissionRow(
                             "Auto-start / background launch",
                             "Recommended on Xiaomi / HyperOS, OPPO, Realme, vivo and Huawei. Allow NotchGlow to start automatically and run in the background. The button opens the closest startup manager available on this phone.",
@@ -1875,7 +1917,7 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
     var designName by remember { mutableStateOf(initialEditingDesign?.name.orEmpty()) }
     // A built-in preset is only ever shown on the canvas as a read-only preview (presetViewId) or
     // copied for editing (copiedFromPreset). editingId therefore never points at a preset, so
-    // Save can only create a new gallery entry and the 16 presets stay untouched.
+    // Save can only create a new gallery entry and the 24 presets stay untouched.
     var editingId by remember {
         mutableStateOf<String?>(initialEditingDesign?.id?.takeUnless { PresetPixelArt.isPreset(it) })
     }
@@ -2172,7 +2214,7 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
                 ) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SectionHeading("Preset gallery")
-                Text("Built-in 20 × 20 designs. They cannot be deleted or changed. Tap one to select it, or tap ✎ to edit a copy on the canvas; the copy must be saved under a new name and appears in the Saved gallery below.",
+                Text("Built-in designs (30 × 30 to 60 × 60). They cannot be deleted or changed. Tap one to select it, or tap ✎ to edit a copy on the canvas; the copy must be saved under a new name and appears in the Saved gallery below.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 ScrollableGalleryRow {
                     PresetPixelArt.designs.forEachIndexed { index, design ->
@@ -3105,7 +3147,7 @@ private fun BrightnessPermissionNote() {
     if (granted) return
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(
-            "Brightness is not applied yet: allow \"Modify system settings\" for NotchGlow. Without it most phones ignore this slider on the lock screen. Your own brightness is restored after every notification.",
+            "To use the system-wide brightness option, allow \"Modify system settings\" for NotchGlow. Without it, NotchGlow still controls the overlay brightness, but some lock screens may ignore that overlay setting. Your previous system brightness is restored after the ring ends.",
             style = MaterialTheme.typography.bodySmall,
             color = Color(0xFFE0A030)
         )
@@ -3342,11 +3384,223 @@ private fun MotionEffects(selected: RingStyle, visualStyle: RingStyle? = null, o
     }
 }
 
+/**
+ * Prompt shown in "Add new animations". The user copies it and sends it to an AI chat AS IS. The
+ * AI first interviews the user (design, static/animated, ring, coloring) and only then answers
+ * with a versioned scene JSON file, 
+ */
+private const val AI_ANIMATION_PROMPT = """You are a professional 2D character animator and motion designer creating polished, expressive NotchGlow scenes displayed around a real phone camera cutout. Design complete illustrated subjects with intentional acting, layered detail and readable motion — never just geometric shapes orbiting a circle.
+
+WORKFLOW
+First interview the user if essential design choices are missing. Ask briefly about subject/story, style and mood, colors, movement, number of rings (1–4), and which simple elements each ring should affect; also ask about multi-color sections (1–8) when relevant. Do not repeat answered questions. Explain the proposed palette mapping, summarize the design, and wait for confirmation before producing JSON. Skip the interview only if the user explicitly asks you to generate immediately, says to decide yourself, or has already confirmed a complete design.
+
+ART DIRECTION
+Create a recognizable focal subject with a strong silhouette, coherent proportions and articulated parts. Use layered shapes, organic paths, outlines, gradients, highlights, shadows and restrained glow. Build characters as hierarchies (body, head, facial details, limbs, wings/fins, joints, tail and accessories). Put whole-subject travel on its root group and animate parts on child pivot groups. Coordinate timing, anticipation, action, follow-through and recovery. Vary movement; avoid identical bobbing, random motion, excessive glow and visual clutter. Preserve facial features and small details at phone scale.
+
+EXACT OUTPUT FORMAT
+Return one complete JSON object using only this schema:
+{
+  "format":"notchglow-scene",
+  "version":1,
+  "name":"Scene",
+  "animated":true,
+  "duration":8,
+  "scene":{"objects":[]}
+}
+The format and version are mandatory. objects must contain 1–48 top-level nodes. name is optional (max 24 characters); duration is 1–60 seconds (default 8); animated defaults to true. Use unique IDs (max 40 characters). Maximums: 120 nodes, depth 8, 32 children per group, 64 points per path and 128 KB total JSON.
+
+NODE TYPES
+Only groups and shapes are supported:
+- Group: type "group" or "character"; must contain 1–32 children.
+- Shape: type "shape" or "path"; cannot contain children.
+Supported shapes: circle, ellipse/oval, rect/rectangle, path/polygon, line, star, heart.
+Do not invent particles, water, fire, emitter or other special node types; construct them from ordinary shapes, paths and groups.
+
+TRANSFORMS AND APPEARANCE
+Supported node properties:
+- x, y: -220..220; rotation: -360..360; scale: 0.05..8; radius: 0..200.
+- size: 0.3..100; width/w and height/h: 0.3..180.
+- sides: 3..12; inner: 0.1..0.9; strokeWidth: 0.2..20.
+- opacity and glow: 0..1; fill and stroke: #RGB or #RRGGBB; closed and tint: booleans.
+Coordinates are relative to camera center (0,0), with positive x right and positive y down. Groups pass transforms to children. Use width/height for ellipses and rectangles. A visible shape needs fill, stroke or a valid gradient.
+
+PATHS AND GRADIENTS
+A path uses 2–64 [x,y] pairs; each coordinate must be within -3..3 (normally use -1..1). Closed paths need at least 3 points; use closed:false for open lines/trails. Use paths for distinctive organic silhouettes, not only primitive shapes.
+Optional gradient:
+{"type":"linear","angle":0,"colors":["#A84B25","#FF963C","#FFE0A8"]}
+Gradient type is linear or radial, colors contain 2–5 valid hex colors, angle is -360..360. Do not invent gradient stops or shaders.
+
+RINGS AND COLOR SECTIONS — PROTECT THE ARTWORK
+ringIndex is an optional integer 0..3. It associates a shape with a selected nested ring; 0 is innermost. If its ring is not selected, that shape is hidden. A group ringIndex controls visibility of its entire subtree, but DOES NOT recolor its children.
+segmentIndex is an optional integer 0..7. It associates an individual shape with a multi-color section.
+These indices affect color selection, not physical placement or geometric slicing. Coordinates and motion define geometry.
+CRITICAL: Put ringIndex and segmentIndex only on individual, simple shapes intentionally designed to be recolorable. Never put them on a character's root group or a group containing mixed-color details. Do not tag faces, eyes, markings, highlights, shadows, gradients, intricate patterns or multicolor body surfaces. Leave complex artwork untagged so its authored palette remains intact. Prefer separate outline/accent/decorative shapes for palette control. It is better to leave a ring or section unused than damage the illustration. Group ringIndex may be used only when the entire subtree should disappear together at lower ring counts.
+Palette colors are blended with authored colors by the renderer to retain some original shading and identity; they are not intended to flatten detailed artwork. Nodes without palette indices keep their authored colors. If a palette request would harm the design, explain and suggest a safer mapping. Before generation, tell the user exactly which simple elements are assigned to each ring/section.
+
+MOTION
+Optional motion properties and ranges:
+- rotateSpeed: -720..720 degrees/sec.
+- sway: -90..90 degrees; swayPeriod: 0.15..30 sec.
+- bobX, bobY: 0..40; bobPeriod: 0.15..30 sec.
+- pulse: 0..0.8; pulsePeriod: 0.15..30 sec.
+- path: 2–64 normalized points; pathPeriod: 0.5..120 sec.
+A travel path is a smooth closed Catmull-Rom loop multiplied by radius. Every node with a travel path automatically faces along its path tangent. Do not output orientToPath; the engine determines orientation. For orbiting characters, use a root group path and animate body parts independently.
+
+KEYFRAMES
+Each node may have 2–32 ordered keyframes. The first must have at:0; times must strictly increase and not exceed duration. Supported fields: at, x, y, rotation (-1440..1440), scale (0.05..8), opacity (0..1), and points (path shapes only). If any keyframe uses points, all keyframes must use points with exactly the same count and point order as the original path. Use keyframes for meaningful action beats and coordinated secondary motion. Ensure the final pose flows seamlessly into the first.
+
+CAMERA AND COMPOSITION
+The camera center is (0,0), with an approximate cutout radius of 38 design units. Keep all important artwork outside it with a safety gap. For orbiting root characters, 85–120 is a useful starting radius, increased for wide silhouettes; the engine also applies automatic clearance correction, but do not rely on it. For stationary objects, keep the nearest visible edge beyond roughly 50–55 units. Distribute artwork around the camera, keep it readable, and generally keep outermost points within 180–210 units.
+
+FINAL VALIDATION
+Before delivery, check valid JSON syntax, required root fields, unique IDs, supported types/properties, all numeric ranges, path point counts, hierarchy/node limits, palette indices and keyframe ordering. Check especially that no group palette tag recolors detailed children, no complex shape is unnecessarily palette-tagged, and no camera-cutout overlap occurs. Do not claim to have executed or visually tested the scene unless you actually have.
+
+DELIVERY
+Create a downloadable file named notch-scene.json if the environment supports file creation. Otherwise provide the complete JSON in one code block so the user can save it as that filename. Include a short explanation of the artwork, motion and palette mapping. Never provide pseudocode or partial JSON.
+
+USER DESIGN REQUEST:
+[Describe the desired animation here.]"""
+
 @Composable
-private fun VisualEffects(selected: RingStyle, footer: @Composable () -> Unit = {}, onSelect: (RingStyle) -> Unit) {
+private fun VisualEffects(
+    selected: RingStyle,
+    footer: @Composable () -> Unit = {},
+    showCustomManager: Boolean = false,
+    onCustomDeleted: () -> Unit = {},
+    onSelect: (RingStyle) -> Unit
+) {
+    val ctx = LocalContext.current
+    val store = remember { RingSettings(ctx) }
+    var customs by remember { mutableStateOf(store.customAnimations()) }
+    var pendingDelete by remember { mutableStateOf<RingStyle?>(null) }
+
     LabeledGroup("Visual effects") {
-        OptionGrid(RingStyle.visualStyles, 3, { it == selected }, ::styleLabel, onSelect)
+        OptionGrid(RingStyle.builtinVisualStyles, 3, { it == selected }, ::styleLabel, onSelect)
+        if (customs.isNotEmpty()) {
+            CustomAnimationGrid(customs, selected, showDelete = showCustomManager, onSelect = onSelect,
+                onDelete = { pendingDelete = it })
+        }
+        if (showCustomManager) {
+            AddAnimationsPanel(store, customs.size) { customs = store.customAnimations() }
+        }
         footer()
+    }
+
+    pendingDelete?.let { slot ->
+        val name = customs.firstOrNull { it.slot == slot }?.name ?: "this animation"
+        AlertDialog(
+            onDismissRequest = { pendingDelete = null },
+            title = { Text("Delete animation?") },
+            text = {
+                Text("Delete \"$name\"? Anywhere it is currently used switches back to the default effect. This cannot be undone.")
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    store.deleteCustomAnimation(slot)
+                    customs = store.customAnimations()
+                    pendingDelete = null
+                    onCustomDeleted()
+                }) { Text("Delete") }
+            },
+            dismissButton = { TextButton(onClick = { pendingDelete = null }) { Text("Cancel") } }
+        )
+    }
+}
+
+/** User-added animations, laid out exactly like the built-in effects; the × asks before deleting. */
+@Composable
+private fun CustomAnimationGrid(
+    items: List<CustomAnimationEntry>,
+    selected: RingStyle,
+    showDelete: Boolean,
+    onSelect: (RingStyle) -> Unit,
+    onDelete: (RingStyle) -> Unit
+) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(ChipGap)) {
+        items.chunked(3).forEach { rowItems ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ChipGap)) {
+                rowItems.forEach { item ->
+                    Box(Modifier.weight(1f)) {
+                        OptionChip(item.name, item.slot == selected, Modifier.fillMaxWidth()) { onSelect(item.slot) }
+                        if (showDelete) {
+                            Box(
+                                Modifier.align(Alignment.TopEnd).offset(x = 5.dp, y = (-7).dp).size(22.dp)
+                                    .clip(CircleShape).background(Color(0xEE000000))
+                                    .border(1.dp, MaterialTheme.colorScheme.outline, CircleShape)
+                                    .clickable { onDelete(item.slot) },
+                                contentAlignment = Alignment.Center
+                            ) { Text("×", color = Color.White, style = MaterialTheme.typography.labelLarge) }
+                        }
+                    }
+                }
+                repeat(3 - rowItems.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
+    }
+}
+
+/** Collapsible "Add new animations" box: copy the AI prompt, then import the JSON file the AI returns. */
+@Composable
+private fun AddAnimationsPanel(store: RingSettings, usedSlots: Int, onChanged: () -> Unit) {
+    val context = LocalContext.current
+    var expanded by remember { mutableStateOf(false) }
+    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        val text = runCatching {
+            context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+        }.getOrNull()
+        val sceneSpec = text?.let { CustomSceneSpec.parse(it) }
+        val animationName = sceneSpec?.name
+        val animationJson = sceneSpec?.json
+        if (animationName == null || animationJson == null) {
+            Toast.makeText(context, "This file is not a valid NotchGlow scene JSON. Copy the prompt and ask the AI again.", Toast.LENGTH_LONG).show()
+        } else if (store.addCustomAnimation(animationName, animationJson) == null) {
+            Toast.makeText(context, "All ${RingStyle.customSlots.size} animation slots are used. Delete one with its × first.", Toast.LENGTH_LONG).show()
+        } else {
+            onChanged()
+            Toast.makeText(context, "\"${animationName}\" added. Tap it above to use it.", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    val cardShape = RoundedCornerShape(12.dp)
+    Column(
+        Modifier.fillMaxWidth().clip(cardShape)
+            .background(Color(0xFF2A2B2B))
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, cardShape)
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Box(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
+                .clickable { expanded = !expanded }
+                .padding(vertical = 6.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                if (expanded) "AI-assisted scene animation" else "Add new animation",
+                modifier = if (expanded) Modifier.align(Alignment.CenterStart) else Modifier.align(Alignment.Center),
+                style = MaterialTheme.typography.titleSmall
+            )
+            Text(if (expanded) "▲" else "▼",
+                modifier = Modifier.align(Alignment.CenterEnd),
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (expanded) {
+            Text("Copy the prompt below and send it to any AI chat exactly as it is. It guides the AI to create a complete illustrated character scene with coordinated movement, camera clearance, tangent-oriented orbiting, and optional ring and multi-color assignments. Import the generated scene JSON file; it will appear in the list above.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ChipGap)) {
+                OptionChip("Copy prompt", selected = false, modifier = Modifier.weight(1f)) {
+                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    clipboard.setPrimaryClip(ClipData.newPlainText("Animation AI prompt", AI_ANIMATION_PROMPT))
+                    Toast.makeText(context, "Prompt copied. Paste it into an AI chat and send it as it is.", Toast.LENGTH_LONG).show()
+                }
+                OptionChip("Import animation", selected = false, modifier = Modifier.weight(1f)) {
+                    importLauncher.launch(arrayOf("application/json", "text/plain", "text/*", "*/*"))
+                }
+            }
+            Text("$usedSlots of ${RingStyle.customSlots.size} slots used. Delete an animation with the × on its button to free a slot.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }
 
@@ -3365,6 +3619,7 @@ private fun VisualStyleNote(style: RingStyle) {
         RingStyle.FIRE -> "Fire: a bright corona, animated flame tongues and rising embers surround the camera. Multi-color sections color the flames by their angular position."
         RingStyle.HEARTS -> "Natural colors are used until you pick an app, contact or default ring color. More rings add extra heart rings."
         RingStyle.VINES -> "Vines: two animated vines, leaves, flowers and a flying butterfly wrap around the camera. Multi-color sections divide the vines, leaves and flowers into independently colored arcs; the butterfly keeps its blue palette."
+        in RingStyle.customSlots -> "Custom AI scene. Parts marked with ringIndex follow the selected nested-ring count and colors; parts marked with segmentIndex follow the selected multi-color section palette. Untagged parts keep their authored colors. Ring thickness and Sweep do not affect scene artwork."
         in RingStyle.fixedPaletteStyles -> "Fixed colors; the ring color setting does not apply to this theme."
         else -> null
     }

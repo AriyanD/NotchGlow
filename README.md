@@ -6,7 +6,7 @@ NotchGlow is a notification-light app for Android phones with a punch-hole or di
   <img src="docs/media/poster-1-features-animated.webp" alt="NotchGlow animated feature overview" width="100%">
 </p>
 
-**Current release:** 1.2.0  
+**Prepared release:** 1.3.0 (pending signed publication)  
 **Android requirement:** Android 10 (API 29) or newer  
 **Application ID:** `app.notchglow`
 
@@ -59,10 +59,11 @@ Support is entirely optional. Starring the repository, reporting bugs and sharin
 - Motion effects such as pulse and sweep, with appearance and motion settings that can be combined.
 - Fine control over ring size, thickness, spacing, position and other appearance settings.
 - Per-app appearance and ring configuration, including multi-color and nested-ring options where supported.
-- Pixel Art editor for creating and applying small illuminated pixel designs, with a 25-colour palette and pan/pinch-to-zoom canvas navigation.
+- Updated Pixel Art experience with a refreshed collection of built-in designs, a 25-colour palette and pan/pinch-to-zoom canvas navigation.
+- Create your own custom animations with an AI chatbot: describe a scene, generate its animation JSON, then import it into NotchGlow.
 - Three notification display modes with different screen-on and battery-use trade-offs.
 - Refined LED glow rendering shared by the Pixel Art preview and notification ring.
-- AI-assisted Pixel Art: copy a ready-made prompt, describe an image in any compatible AI chat, then import the generated JSON file into the editor.
+- AI-assisted Pixel Art: describe an image in an AI chat and import the generated design.
 - Preview and test actions to check the appearance before relying on live notifications.
 - Background recovery support to help restore notification monitoring after device restarts or app updates.
 
@@ -151,7 +152,7 @@ The GitHub Actions build workflow also creates debug and release-variant APKs fo
 
 ## Official release and signing
 
-Public releases are created from version tags such as `v1.2.0`. The release workflow verifies the persistent signing secrets, signs the APK with the project's dedicated release keystore, runs unit tests, builds the release APK, and attaches a versioned file such as **NotchGlow-v1.2.0.apk** to the GitHub Release.
+Public releases are created from version tags such as `v1.3.0`. The release workflow verifies the persistent signing secrets, signs the APK with the project's dedicated release keystore, runs unit tests, builds the release APK, and attaches a versioned file such as **NotchGlow-v1.3.0.apk** to the GitHub Release.
 
 Required repository Actions secrets:
 
@@ -170,6 +171,20 @@ Keep the keystore and its passwords private. Never commit them to the repository
 - **Ring is misplaced:** check the device's cutout settings and adjust the ring position/size controls.
 - **Whole screen glows:** this is a limitation of LCD backlights; AMOLED/OLED is recommended.
 - **APK cannot be installed:** download the APK again from the official Releases page and allow installation from the app used to open it. Do not permanently disable Play Protect or other security features.
+
+## Custom animations and example scenes
+
+To create an animation, open **Visual effects → Add new animations**, copy the prompt into an AI chat, then import the returned JSON with **Import animation**.
+
+These ready-made JSON examples are available to download and import. They are documentation examples, not automatically installed app presets, and they do not use a personal-animation slot unless you import them:
+
+- [Living Aquarium](https://raw.githubusercontent.com/AriyanD/NotchGlow/custom-scene-engine-next/docs/examples/living-aquarium-scene.json): a scene with a swimming fish and environmental details built from generic shapes and paths.
+- [Moonlit Firefly](https://raw.githubusercontent.com/AriyanD/NotchGlow/custom-scene-engine-next/docs/examples/moonlit-firefly-scene.json): a firefly with moving wings, a glowing abdomen, a tangent-aligned flight path and individually authored glowing details.
+- [Skyfire Dragon](https://raw.githubusercontent.com/AriyanD/NotchGlow/custom-scene-engine-next/docs/examples/ai-scene-showcase.json): a detailed dragon with articulated wings, a looping flight path, layered lighting and configurable ring/color assignments.
+
+Download a JSON file and select it through **Import animation**. The examples use only generic groups, shapes, paths and motion. The engine has no built-in water, bubble or particle elements; the AI must author every detail using the general scene tools.
+
+Orbiting subjects automatically face along their path tangent, and unsafe root-level orbit radii are increased using the subject bounds to keep artwork clear of the camera cutout. To connect scene elements to the app's appearance controls, use `ringIndex` (0-3) for nested-ring count/colors and `segmentIndex` (0-7) for multi-color sections. Group assignments are inherited by child shapes; untagged elements keep their authored colors.
 
 ## Project structure
 

@@ -45,6 +45,12 @@ class RingNotificationListener : NotificationListenerService() {
     override fun onListenerConnected() {
         super.onListenerConnected()
         connected = true
+        // A fresh connection has no in-memory ring keys. Drop anything left from a previous
+        // instance so an old count can never keep a ring or a Periodic schedule alive forever.
+        ringKeys.clear()
+        activeColorNotifications.clear()
+        activeCallKeys.clear()
+        trackedRingKeyCount = 0
         runCatching { ServiceHealth.ensureAccessibilityEnabled(this) }
     }
 
@@ -116,7 +122,7 @@ class RingNotificationListener : NotificationListenerService() {
         if (pkg == packageName) return
         // "Enable app" is the master switch: when off, behave as if NotchGlow is not installed.
         if (!settings.enabled) {
-            if (isAlertingNotification(sbn)) RingAccessibilityService.onUnhandledNotification()
+            // With the master switch off, leave notification wake behavior entirely to Android.
             return
         }
         val notification = sbn.notification ?: return

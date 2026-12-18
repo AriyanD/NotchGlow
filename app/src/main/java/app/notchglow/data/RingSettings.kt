@@ -6,8 +6,7 @@ import android.graphics.Color
 import android.provider.AlarmClock
 import android.telecom.TelecomManager
 import android.util.Base64
-import org.json.JSONArray
-import org.json.JSONObject
+import app.notchglow.ring.CustomSceneSpec
 import app.notchglow.ring.RingStyle
 import java.util.Locale
 
@@ -25,6 +24,9 @@ enum class BlinkRenderQuality { SMOOTH, BALANCED, BATTERY_SAVER }
 enum class NotificationMergeStyle { OFF, AUTO, SEQUENTIAL }
 
 data class PixelArtDesign(val id: String, val name: String, val rows: Int, val columns: Int, val colors: List<Int>)
+
+/** An animation the user added from an AI-made JSON file; [slot] is the RingStyle it is stored under. */
+data class CustomAnimationEntry(val slot: RingStyle, val name: String)
 
 class RingSettings(context: Context) {
     private val appContext = context.applicationContext
@@ -120,6 +122,33 @@ class RingSettings(context: Context) {
             }
             editor.apply()
         }
+        purgeInvalidCustomSceneData()
+    }
+
+    /** Permanently removes obsolete or broken custom-animation records without touching other settings. */
+    private fun purgeInvalidCustomSceneData() {
+        val editor = prefs.edit()
+        var changed = false
+        for (slot in RingStyle.customSlots) {
+            val jsonKey = "custom_animation_json_${slot.name}"
+            val nameKey = "custom_animation_name_${slot.name}"
+            val raw = runCatching { prefs.getString(jsonKey, null) }.getOrNull()
+            val invalidScene = raw != null && CustomSceneSpec.parse(raw) == null
+            val orphanedName = raw == null && prefs.contains(nameKey)
+            if (!invalidScene && !orphanedName) continue
+
+            editor.remove(jsonKey).remove(nameKey)
+            for ((key, value) in prefs.all) {
+                if (value != slot.name) continue
+                when {
+                    key == "visual_style" -> editor.putString(key, RingStyle.NEON.name)
+                    key == "style" -> editor.remove(key)
+                    key.startsWith("app_visual_style_") || key.startsWith("contact_visual_style_") -> editor.remove(key)
+                }
+            }
+            changed = true
+        }
+        if (changed) editor.apply()
     }
 
     var skipAlarmsAndCalls: Boolean
@@ -276,7 +305,7 @@ class RingSettings(context: Context) {
     }
 
     fun deletePixelArtDesign(id: String) {
-        if (PresetPixelArt.isPreset(id)) return // the 16 built-in designs can never be deleted
+        if (PresetPixelArt.isPreset(id)) return // the 24 built-in designs can never be deleted
         persistPixelArtDesigns(pixelArtDesigns().filterNot { it.id == id })
         if (selectedPixelArtDesignId == id) selectedPixelArtDesignId = null
         if (pixelArtDefaultDesignId == id) pixelArtDefaultDesignId = null
@@ -338,44 +367,20 @@ class RingSettings(context: Context) {
     }
 
     /** Export all preferences, including app/contact rules and the complete Pixel Art gallery. */
-    fun exportBackupJson(): String {
-        val values = JSONObject()
-        prefs.all.forEach { (key, value) ->
-            val entry = JSONObject()
-            when (value) {
-                is String -> entry.put("type", "string").put("value", value)
-                is Boolean -> entry.put("type", "boolean").put("value", value)
-                is Int -> entry.put("type", "int").put("value", value)
-                is Long -> entry.put("type", "long").put("value", value)
-                is Float -> entry.put("type", "float").put("value", value.toDouble())
-                is Set<*> -> { entry.put("type", "string_set"); entry.put("value", JSONArray(value.filterIsInstance<String>())) }
-            }
-            values.put(key, entry)
-        }
-        return JSONObject().put("format", "notchglow-settings-backup").put("version", 1)
-            .put("preferences", values).toString(2)
-    }
+    fun exportBackupJson(): String = SettingsBackup.encode(prefs.all)
 
     /** Restore a validated NotchGlow backup, replacing the complete preference set. */
     fun restoreBackupJson(json: String): Boolean = runCatching {
-        val root = JSONObject(json)
-        require(root.optString("format") == "notchglow-settings-backup" && root.optInt("version") == 1)
-        val values = root.getJSONObject("preferences")
+        val values = SettingsBackup.decode(json) ?: error("Invalid or unsupported NotchGlow backup")
         val editor = prefs.edit().clear()
-        val keys = values.keys()
-        while (keys.hasNext()) {
-            val key = keys.next()
-            val entry = values.getJSONObject(key)
-            when (entry.getString("type")) {
-                "string" -> editor.putString(key, entry.getString("value"))
-                "boolean" -> editor.putBoolean(key, entry.getBoolean("value"))
-                "int" -> editor.putInt(key, entry.getInt("value"))
-                "long" -> editor.putLong(key, entry.getLong("value"))
-                "float" -> editor.putFloat(key, entry.getDouble("value").toFloat())
-                "string_set" -> {
-                    val array = entry.getJSONArray("value")
-                    editor.putStringSet(key, (0 until array.length()).map { array.getString(it) }.toSet())
-                }
+        values.forEach { (key, value) ->
+            when (value) {
+                is String -> editor.putString(key, value)
+                is Boolean -> editor.putBoolean(key, value)
+                is Int -> editor.putInt(key, value)
+                is Long -> editor.putLong(key, value)
+                is Float -> editor.putFloat(key, value)
+                is Set<*> -> editor.putStringSet(key, value.filterIsInstance<String>().toSet())
                 else -> error("Unsupported preference type")
             }
         }
@@ -402,6 +407,11 @@ class RingSettings(context: Context) {
     var alwaysOnBrightnessPercent: Int
         get() = prefs.getInt("always_on_brightness_percent", 5).coerceIn(0, 100)
         set(v) { prefs.edit().putInt("always_on_brightness_percent", v.coerceIn(0, 100)).apply() }
+
+    /** Preserve the previous behavior by default; users can opt out of global brightness changes. */
+    var systemBrightnessOverride: Boolean
+        get() = prefs.getBoolean("system_brightness_override", true)
+        set(v) { prefs.edit().putBoolean("system_brightness_override", v).apply() }
 
     // ----- Battery-friendly screen-on modes -----
     var ringDisplayMode: RingDisplayMode
@@ -632,6 +642,44 @@ class RingSettings(context: Context) {
     }
 
     private fun appMotionKey(pkg: String) = "app_motion_style_$pkg"
+    // ---- Custom animations (AI-made JSON, "Add new animations") ----
+    // Each animation lives in one of RingStyle.customSlots, so the normal visual-style plumbing
+    // (global, per app, per contact, backup/restore) keeps working with no further changes.
+    private fun customJsonKey(slot: RingStyle) = "custom_animation_json_${slot.name}"
+    private fun customNameKey(slot: RingStyle) = "custom_animation_name_${slot.name}"
+
+    fun customAnimationJson(slot: RingStyle): String? =
+        if (slot in RingStyle.customSlots) prefs.getString(customJsonKey(slot), null)
+            ?.takeIf { it.contains("\"format\"") && it.contains("notchglow-scene") } else null
+
+    fun customAnimations(): List<CustomAnimationEntry> = RingStyle.customSlots.mapNotNull { slot ->
+        val json = customAnimationJson(slot) ?: return@mapNotNull null
+        CustomAnimationEntry(slot, prefs.getString(customNameKey(slot), null)?.ifBlank { null } ?: "Custom")
+    }
+
+    /** Stores an already validated scene in the first free scene slot; null when all slots are used. */
+    fun addCustomAnimation(name: String, json: String): RingStyle? {
+        val slot = RingStyle.customSlots.firstOrNull { customAnimationJson(it) == null } ?: return null
+        prefs.edit().putString(customJsonKey(slot), json).putString(customNameKey(slot), name).apply()
+        return slot
+    }
+
+    /** Removes an animation and switches every place that used it back to the default effect. */
+    fun deleteCustomAnimation(slot: RingStyle) {
+        if (slot !in RingStyle.customSlots) return
+        val edit = prefs.edit()
+        edit.remove(customJsonKey(slot)).remove(customNameKey(slot))
+        for ((key, value) in prefs.all) {
+            if (value != slot.name) continue
+            when {
+                key == "visual_style" -> edit.putString(key, RingStyle.NEON.name)
+                key == "style" -> edit.remove(key)
+                key.startsWith("app_visual_style_") || key.startsWith("contact_visual_style_") -> edit.remove(key)
+            }
+        }
+        edit.apply()
+    }
+
     private fun appVisualKey(pkg: String) = "app_visual_style_$pkg"
     fun appMotionStyle(pkg: String): RingStyle? = prefs.getString(appMotionKey(pkg), null)
         ?.let { runCatching { RingStyle.valueOf(it) }.getOrNull() }
