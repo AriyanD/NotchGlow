@@ -3462,7 +3462,7 @@ COORDINATES AND SIZE:
 - The origin (0,0) is the camera center; x grows right and y grows down. All dimensions are design units.
 - Keep visible artwork outside the camera cutout (radius about 38); normally start at radius 43-48.
 - Keep the scene within about 220 units from the camera.
-- For shape paths, "points" are 2-64 [x,y] pairs in normalized coordinates (-1..1). Paths are smoothly connected and closed by default. Set "closed": false for an open line.
+- For shape paths, "points" are 3-64 [x,y] pairs in normalized coordinates (-1..1) for a closed shape, or 2-64 points when "closed": false. Paths are smoothly connected.
 - "size" scales normalized path points. For ellipse/rect use "width" and "height". For line use "width".
 - Colors are #RRGGBB. Optional "fill", "stroke", "strokeWidth", "opacity" (0..1), and "glow" (0..1). For richer character shading, optional "gradient": {"type":"linear" or "radial","angle":0,"colors":["#RRGGBB","#RRGGBB"]}. Use 2-5 gradient colors.
 
