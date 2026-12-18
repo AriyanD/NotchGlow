@@ -144,7 +144,6 @@ internal class CustomSceneAnimationRenderer(private val spec: CustomSceneSpec) :
         params: ThemeParams,
         ringIndex: Int?,
         segmentIndex: Int?,
-        preserveShading: Boolean = false
     ): Int {
         val selected = when {
             segmentIndex != null && params.segmentColors.isNotEmpty() ->
@@ -154,8 +153,10 @@ internal class CustomSceneAnimationRenderer(private val spec: CustomSceneSpec) :
                 ?: params.color.takeIf { params.custom }
             else -> null
         }
+        // Blend palette colors with the authored color for both solid fills and
+        // gradient stops, preserving the illustration's original palette and shading.
         return if (selected != null) {
-            if (preserveShading) mixColor(color, selected, 0.68f) else selected
+            mixColor(color, selected, 0.55f)
         } else if (node.tint && params.custom) mixColor(params.color, color, 0.28f) else color
     }
 
@@ -186,7 +187,7 @@ internal class CustomSceneAnimationRenderer(private val spec: CustomSceneSpec) :
             paint.style = Paint.Style.FILL
             if (node.gradientColors.size >= 2) {
                 val extent = max(node.size, max(node.width, node.height) * 0.5f).coerceAtLeast(1f)
-                val colors = node.gradientColors.map { withAlpha(resolveColor(node, it, params, ringIndex, segmentIndex, preserveShading = true), opacity) }.toIntArray()
+                val colors = node.gradientColors.map { withAlpha(resolveColor(node, it, params, ringIndex, segmentIndex), opacity) }.toIntArray()
                 val angle = Math.toRadians(node.gradientAngle.toDouble())
                 val dx = cos(angle).toFloat() * extent
                 val dy = sin(angle).toFloat() * extent
