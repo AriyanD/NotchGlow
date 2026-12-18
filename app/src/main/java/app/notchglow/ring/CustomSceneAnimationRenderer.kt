@@ -62,7 +62,7 @@ internal class CustomSceneAnimationRenderer(private val spec: CustomSceneSpec) :
                 val travel = if (spec.animated && motion.path.size >= 2) samplePath(motion.path, time / motion.pathPeriod, node.radius) else PathPoint(0f, 0f, 0f)
                 val pose = if (spec.animated) samplePose(node, time) else ScenePose()
                 val baseScale = pose.scale ?: node.scale
-                val childOpacity = (parentOpacity * (pose.opacity ?: 1f)).coerceIn(0f, 1f)
+                val childOpacity = (parentOpacity * node.opacity * (pose.opacity ?: 1f)).coerceIn(0f, 1f)
                 val x = (pose.x ?: node.x) + travel.x + if (spec.animated) motion.bobX * sin(bobPhase) else 0f
                 val y = (pose.y ?: node.y) + travel.y + if (spec.animated) motion.bobY * sin(bobPhase) else 0f
                 val sway = if (spec.animated) motion.swayAngle * sin(swayPhase) else 0f
