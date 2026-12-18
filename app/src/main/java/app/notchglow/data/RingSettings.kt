@@ -274,7 +274,7 @@ class RingSettings(context: Context) {
     }
 
     fun deletePixelArtDesign(id: String) {
-        if (PresetPixelArt.isPreset(id)) return // the 16 built-in designs can never be deleted
+        if (PresetPixelArt.isPreset(id)) return // the 24 built-in designs can never be deleted
         persistPixelArtDesigns(pixelArtDesigns().filterNot { it.id == id })
         if (selectedPixelArtDesignId == id) selectedPixelArtDesignId = null
         if (pixelArtDefaultDesignId == id) pixelArtDefaultDesignId = null

@@ -1889,7 +1889,7 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
     var designName by remember { mutableStateOf(initialEditingDesign?.name.orEmpty()) }
     // A built-in preset is only ever shown on the canvas as a read-only preview (presetViewId) or
     // copied for editing (copiedFromPreset). editingId therefore never points at a preset, so
-    // Save can only create a new gallery entry and the 16 presets stay untouched.
+    // Save can only create a new gallery entry and the 24 presets stay untouched.
     var editingId by remember {
         mutableStateOf<String?>(initialEditingDesign?.id?.takeUnless { PresetPixelArt.isPreset(it) })
     }
@@ -2186,7 +2186,7 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
                 ) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SectionHeading("Preset gallery")
-                Text("Built-in 20 × 20 designs. They cannot be deleted or changed. Tap one to select it, or tap ✎ to edit a copy on the canvas; the copy must be saved under a new name and appears in the Saved gallery below.",
+                Text("Built-in designs (30 × 30 to 60 × 60). They cannot be deleted or changed. Tap one to select it, or tap ✎ to edit a copy on the canvas; the copy must be saved under a new name and appears in the Saved gallery below.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 ScrollableGalleryRow {
                     PresetPixelArt.designs.forEachIndexed { index, design ->
