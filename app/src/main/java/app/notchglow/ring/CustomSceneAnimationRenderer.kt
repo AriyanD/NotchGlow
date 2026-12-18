@@ -35,8 +35,25 @@ internal class CustomSceneAnimationRenderer(private val spec: CustomSceneSpec) :
     private fun drawNode(canvas: Canvas, node: SceneNode, time: Float, depth: Int) {
         if (depth > 8) return
         when (node.kind) {
-            SceneNodeKind.WATER -> drawWater(canvas, node, time)
-            SceneNodeKind.PARTICLES -> drawParticles(canvas, node, time)
+            SceneNodeKind.WATER, SceneNodeKind.PARTICLES -> {
+                val motion = node.motion
+                val bobPhase = if (spec.animated) TAU * time / motion.bobPeriod else 0f
+                val swayPhase = if (spec.animated) TAU * time / motion.swayPeriod else 0f
+                val pulsePhase = if (spec.animated) TAU * time / motion.pulsePeriod else 0f
+                val x = node.x + if (spec.animated) motion.bobX * sin(bobPhase) else 0f
+                val y = node.y + if (spec.animated) motion.bobY * sin(bobPhase) else 0f
+                val rotation = node.rotation + if (spec.animated) {
+                    motion.rotateSpeed * time + motion.swayAngle * sin(swayPhase)
+                } else 0f
+                val pulse = if (spec.animated) 1f + motion.pulse * sin(pulsePhase) else 1f
+                canvas.save()
+                canvas.translate(x, y)
+                canvas.rotate(rotation)
+                canvas.scale(node.scale * pulse, node.scale * pulse)
+                if (node.kind == SceneNodeKind.WATER) drawWater(canvas, node, time)
+                else drawParticles(canvas, node, time)
+                canvas.restore()
+            }
             SceneNodeKind.GROUP, SceneNodeKind.SHAPE -> {
                 val motion = node.motion
                 val bobPhase = if (spec.animated) TAU * time / motion.bobPeriod else 0f
