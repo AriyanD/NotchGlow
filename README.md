@@ -175,7 +175,7 @@ Keep the keystore and its passwords private. Never commit them to the repository
 
 To create an animation, open **Visual effects → Add new animations**, copy the prompt into an AI chat, then import the returned JSON with **Import animation**.
 
-These two ready-made JSON examples are available to download and import. They are documentation examples, not automatically installed app presets, and they do not use a personal-animation slot unless you import them:
+These ready-made JSON examples are available to download and import. They are documentation examples, not automatically installed app presets, and they do not use a personal-animation slot unless you import them:
 
 - [Living Aquarium](https://raw.githubusercontent.com/AriyanD/NotchGlow/custom-scene-engine-next/docs/examples/living-aquarium-scene.json): a scene with a swimming fish and environmental details built from generic shapes and paths.
 - [Moonlit Firefly](https://raw.githubusercontent.com/AriyanD/NotchGlow/custom-scene-engine-next/docs/examples/moonlit-firefly-scene.json): a firefly with moving wings, a glowing abdomen, a tangent-aligned flight path and individually authored glowing details.
