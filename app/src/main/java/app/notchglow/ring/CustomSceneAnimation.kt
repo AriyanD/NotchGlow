@@ -120,7 +120,7 @@ internal class CustomSceneSpec(
             val nodeId = o.optString("id", "node").trim().take(40)
             if (nodeId.isBlank()) return null
             val fillColor = parseColor(o.optString("fill", o.optString("color", "")))
-            val strokeColor = CustomAnimationSpec.parseColor(o.optString("stroke", ""))
+            val strokeColor = parseColor(o.optString("stroke", ""))
             if (kind == SceneNodeKind.SHAPE && fillColor == null && strokeColor == null && gradientColors.size < 2) return null
 
             return SceneNode(
@@ -222,7 +222,7 @@ internal class CustomSceneSpec(
             if (colors.length() !in 2..5) return null
             val parsed = ArrayList<Int>()
             for (i in 0 until colors.length()) {
-                val color = CustomAnimationSpec.parseColor(colors.optString(i, ""))
+                val color = parseColor(colors.optString(i, ""))
                     ?: return null
                 parsed += color
             }
