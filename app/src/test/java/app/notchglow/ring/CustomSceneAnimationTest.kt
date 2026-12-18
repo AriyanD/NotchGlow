@@ -23,7 +23,7 @@ class CustomSceneAnimationTest {
                  "children":[
                    {"id":"body","type":"shape","shape":"path","size":16,
                     "points":[[-1,0],[-0.5,-0.6],[0.6,-0.5],[1,0],[0.6,0.5],[-0.5,0.6]],
-                    "fill":"#FF963C"},
+                    "fill":"#FF963C","gradient":{"type":"linear","angle":15,"colors":["#FF963C","#FFF0D5"]}},
                    {"id":"tail-joint","type":"group","x":-14,
                     "motion":{"sway":30,"swayPeriod":0.6},
                     "children":[{"id":"tail","type":"shape","shape":"path","size":7,
@@ -43,6 +43,8 @@ class CustomSceneAnimationTest {
         assertEquals(SceneNodeKind.GROUP, fish.kind)
         assertEquals(2, fish.children.size)
         assertEquals(4, fish.motion.path.size)
+        assertEquals(2, fish.children[0].gradientColors.size)
+        assertEquals("linear", fish.children[0].gradientType)
         assertTrue(fish.motion.orientToPath)
         assertEquals(30f, fish.children[1].motion.swayAngle, 0.001f)
         assertEquals(SceneNodeKind.WATER, spec.nodes[0].kind)
