@@ -51,6 +51,12 @@ internal class CustomSceneSpec(
                 nodes += node
             }
             if (nodes.isEmpty()) return null
+            val ids = HashSet<String>()
+            fun collectIds(node: SceneNode): Boolean {
+                if (!ids.add(node.id)) return false
+                return node.children.all(::collectIds)
+            }
+            if (!nodes.all(::collectIds)) return null
 
             val name = root.optString("name", "Scene").trim().take(24).ifBlank { "Scene" }
             val animated = root.optBoolean("animated", true)
