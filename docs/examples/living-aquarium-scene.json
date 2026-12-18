@@ -6,16 +6,30 @@
   "scene": {
     "objects": [
       {
-        "id": "water-field",
-        "type": "water",
-        "innerRadius": 48,
-        "outerRadius": 112,
-        "waveAmplitude": 3.8,
-        "waveCount": 6,
-        "speed": 1,
-        "fill": "#168CB8",
+        "id": "water-contour",
+        "type": "shape",
+        "shape": "ellipse",
+        "width": 176,
+        "height": 176,
+        "stroke": "#168CB8",
+        "strokeWidth": 1.8,
+        "opacity": 0.42,
+        "motion": {
+          "rotateSpeed": 1.5
+        }
+      },
+      {
+        "id": "water-highlight",
+        "type": "shape",
+        "shape": "ellipse",
+        "width": 164,
+        "height": 164,
         "stroke": "#8DEBFF",
-        "opacity": 1
+        "strokeWidth": 0.7,
+        "opacity": 0.3,
+        "motion": {
+          "rotateSpeed": -2.2
+        }
       },
       {
         "id": "left-anemone",
@@ -543,30 +557,116 @@
         ]
       },
       {
-        "id": "rising-bubbles",
-        "type": "particles",
-        "count": 22,
-        "radius": 61,
-        "travel": 46,
-        "particleSize": 1.7,
-        "speed": 1,
-        "behavior": "rise",
-        "fill": "#D0FAFF",
-        "glow": 0.7,
-        "opacity": 0.8
+        "id": "bubble-1",
+        "type": "shape",
+        "shape": "circle",
+        "x": -70,
+        "y": 58,
+        "size": 1.2,
+        "fill": "#C7F8FF",
+        "opacity": 0.78,
+        "glow": 0.55,
+        "motion": {
+          "bobY": 5,
+          "bobX": 1.5,
+          "bobPeriod": 2.1
+        }
       },
       {
-        "id": "orbiting-glints",
-        "type": "particles",
-        "count": 12,
-        "radius": 118,
-        "travel": 9,
-        "particleSize": 1.1,
-        "speed": 0.42,
-        "behavior": "orbit",
-        "fill": "#8BEAFF",
-        "glow": 0.8,
-        "opacity": 0.75
+        "id": "bubble-2",
+        "type": "shape",
+        "shape": "circle",
+        "x": -42,
+        "y": 30,
+        "size": 1.65,
+        "fill": "#C7F8FF",
+        "opacity": 0.78,
+        "glow": 0.55,
+        "motion": {
+          "bobY": 7,
+          "bobX": 1.5,
+          "bobPeriod": 2.37
+        }
+      },
+      {
+        "id": "bubble-3",
+        "type": "shape",
+        "shape": "circle",
+        "x": 18,
+        "y": 72,
+        "size": 2.1,
+        "fill": "#C7F8FF",
+        "opacity": 0.78,
+        "glow": 0.55,
+        "motion": {
+          "bobY": 9,
+          "bobX": 1.5,
+          "bobPeriod": 2.64
+        }
+      },
+      {
+        "id": "bubble-4",
+        "type": "shape",
+        "shape": "circle",
+        "x": 62,
+        "y": -52,
+        "size": 1.2,
+        "fill": "#C7F8FF",
+        "opacity": 0.78,
+        "glow": 0.55,
+        "motion": {
+          "bobY": 5,
+          "bobX": 1.5,
+          "bobPeriod": 2.91
+        }
+      },
+      {
+        "id": "bubble-5",
+        "type": "shape",
+        "shape": "circle",
+        "x": 82,
+        "y": -12,
+        "size": 1.65,
+        "fill": "#C7F8FF",
+        "opacity": 0.78,
+        "glow": 0.55,
+        "motion": {
+          "bobY": 7,
+          "bobX": 1.5,
+          "bobPeriod": 3.18
+        }
+      },
+      {
+        "id": "bubble-6",
+        "type": "shape",
+        "shape": "circle",
+        "x": -20,
+        "y": -78,
+        "size": 2.1,
+        "fill": "#C7F8FF",
+        "opacity": 0.78,
+        "glow": 0.55,
+        "motion": {
+          "bobY": 9,
+          "bobX": 1.5,
+          "bobPeriod": 3.45
+        }
+      },
+      {
+        "id": "bubble-7",
+        "type": "shape",
+        "shape": "circle",
+        "x": 42,
+        "y": 2,
+        "size": 1.2,
+        "fill": "#C7F8FF",
+        "opacity": 0.78,
+        "glow": 0.55,
+        "motion": {
+          "bobY": 5,
+          "bobX": 1.5,
+          "bobPeriod": 3.72
+        }
       }
     ]
   }
