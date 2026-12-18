@@ -3468,7 +3468,7 @@ COORDINATES AND SIZE:
 
 TIMELINE AND KEYFRAMES:
 - Set scene-level "duration" in seconds (1..60; default 8). The scene loops continuously.
-- Each group or shape may define "keyframes": 2..32 ordered entries with "at" in seconds, starting at 0 and not exceeding duration. Each entry may animate "x", "y", "rotation", "scale", and "opacity". Values interpolate with smooth easing. Use the same first and last pose for a seamless loop.
+- Each group or shape may define "keyframes": 2..32 ordered entries with "at" in seconds, starting at 0 and not exceeding duration. Each entry may animate "x", "y", "rotation", "scale", "opacity", and (for path shapes) "points". Morphing paths must keep the same number of points in every keyframe. Values interpolate with smooth easing. Use the same first and last pose for a seamless loop.
 - Prefer keyframes for deliberate character acting: anticipation, turn, blink, recoil, wing beats and synchronized gestures. Use child groups as joints so each part has its own local timeline.
 - Use procedural "motion" for continuous secondary movement (tail sway, bobbing, orbiting) and keyframes for authored actions. Do not animate every part independently; preserve clear timing and cause-and-effect.
 
