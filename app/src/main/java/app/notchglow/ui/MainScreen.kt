@@ -3381,71 +3381,26 @@ FORMAT:
 {
   "format": "notchglow-scene",
   "version": 1,
-  "name": "Aquarium Life",
+  "name": "Original Scene",
   "animated": true,
+  "duration": 8,
   "scene": {
     "objects": [
       {
-        "id": "water",
-        "type": "water",
-        "innerRadius": 48,
-        "outerRadius": 112,
-        "waveAmplitude": 3.5,
-        "waveCount": 6,
-        "speed": 1,
-        "fill": "#168CB8",
-        "stroke": "#8DEBFF",
-        "opacity": 1
-      },
-      {
-        "id": "fish",
+        "id": "character",
         "type": "group",
-        "radius": 82,
-        "motion": {
-          "path": [[0,-1],[0.7,-0.7],[1,0],[0.7,0.7],[0,1],[-0.7,0.7],[-1,0],[-0.7,-0.7]],
-          "pathPeriod": 13,
-          "orientToPath": true,
-          "bobY": 1.5,
-          "bobPeriod": 2.4
-        },
+        "motion": {"path": [[-0.7,0],[0,-0.7],[0.7,0],[0,0.7]], "pathPeriod": 8},
         "children": [
-          {
-            "id": "body",
-            "type": "shape",
-            "shape": "path",
-            "size": 17,
-            "points": [[-1,0],[-0.7,-0.55],[-0.1,-0.72],[0.55,-0.45],[1,0],[0.55,0.45],[-0.1,0.72],[-0.7,0.55]],
-            "fill": "#FF963C",
-            "stroke": "#FFF0D5",
-            "strokeWidth": 1.2,
-            "glow": 0.25
-          },
-          {
-            "id": "tail-joint",
-            "type": "group",
-            "x": -14,
-            "motion": {"sway": 32, "swayPeriod": 0.55},
-            "children": [
-              {"id":"tail","type":"shape","shape":"path","x":-5,"size":8,"points":[[0,0],[-1,-0.9],[-0.75,0],[-1,0.9]],"fill":"#F47B32","stroke":"#FFE0BD","strokeWidth":0.8}
-            ]
-          },
-          {"id":"eye","type":"shape","shape":"circle","x":10,"y":-3,"size":1.5,"fill":"#102C42"},
-          {"id":"top-fin","type":"shape","shape":"path","x":0,"y":-9,"size":5,"points":[[-1,1],[0,-1],[1,1]],"fill":"#F47B32","stroke":"#FFE0BD","strokeWidth":0.7},
-          {"id":"bottom-fin","type":"shape","shape":"path","x":0,"y":9,"size":4,"points":[[-1,-1],[0,1],[1,-1]],"fill":"#F47B32"}
+          {"id":"body","type":"shape","shape":"ellipse","width":22,"height":14,
+           "fill":"#FF963C","gradient":{"type":"linear","angle":0,"colors":["#A84B25","#FF963C","#FFE0A8"]}},
+          {"id":"moving-part","type":"group","x":-10,"motion":{"sway":28,"swayPeriod":0.6},
+           "children":[{"id":"detail","type":"shape","shape":"path","size":7,
+            "points":[[0,0],[-1,-0.8],[-0.8,0],[-1,0.8]],"fill":"#F47B32"}]}
         ]
       },
-      {
-        "id": "bubbles",
-        "type": "particles",
-        "count": 22,
-        "radius": 62,
-        "travel": 42,
-        "particleSize": 1.8,
-        "speed": 1,
-        "behavior": "rise",
-        "fill": "#C7F8FF",
-        "glow": 0.6
-      }
+      {"id":"environment-detail","type":"shape","shape":"path","size":20,
+       "points":[[-1,0],[-0.5,-0.2],[0,0.1],[0.5,-0.2],[1,0]],"closed":false,
+       "stroke":"#8DEBFF","motion":{"bobY":2,"bobPeriod":2}}
     ]
   }
 }
@@ -3454,8 +3409,6 @@ SCENE GRAPH:
 - Every object has a unique "id" and a "type".
 - "group" is a parent transform. Its "children" are attached to it and inherit its position, rotation and scale. Use groups for characters and articulated parts. A group must contain 1-32 children.
 - "shape" draws one visible part. Supported shapes: "circle", "ellipse", "rect", "path", "line", "star", "heart".
-- "water" draws a continuously deforming annular water field around the camera, with animated contours and moving caustic highlights.
-- "particles" draws a deterministic animated emitter. Supported behaviors: "rise", "orbit", "flow".
 - Nesting depth is at most 8. Total nodes at most 120. Use 1-48 top-level objects.
 
 COORDINATES AND SIZE:
@@ -3488,23 +3441,13 @@ MOTION (inside "motion", only when animated=true):
 - "pulse": scale pulse amount (0..0.8); "pulsePeriod" is its cycle in seconds.
 - Put motion on the parent for whole-character movement and on child groups for articulated motion. This is the key to believable characters.
 
-WATER:
-- "innerRadius" 38..200, "outerRadius" 40..220 (outer must exceed inner).
-- "waveAmplitude" 0..18, "waveCount" 1..16, "speed" 0.05..8.
-- "fill", "stroke", "opacity". The engine animates the water edge and caustic arcs; do not approximate water with dozens of circles.
-
-PARTICLES:
-- "count" 1..80, "radius" 0..200, "travel" 0..150, "particleSize" 0.3..10.
-- "behavior": "rise", "orbit", or "flow"; "speed" 0.05..8; use fill and glow.
-- Particles are procedurally animated and do not need individual child nodes.
-
 QUALITY RULES:
 1. Design one readable scene with a clear subject, not a decorative ring plus random shapes.
 2. Characters must be built as hierarchical groups: body, head/eyes, tail, fins/wings/limbs as separate child nodes. Animate the parent along a path and animate appendages on child groups.
-3. Environment objects (water, flames, clouds, wind, energy fields) must have their own motion and should visually support the subject.
-4. Use layered depth: background/environment first, characters next, foreground particles last.
-5. Make motion purposeful and coordinated. For a fish: body travels smoothly, tail sways quickly, fins sway gently, bubbles rise. For a butterfly: wings flap while the body follows a looping path. For a flower: petals open/close around a stable center.
-6. Keep the scene performant: <=120 nodes, <=80 particles per emitter, <=48 top-level objects, <=8 nesting levels, <=64 points per path, and JSON under 128 KB.
+3. Build every environmental detail from the same generic shapes, paths, groups and motion system; there are no built-in environment or particle element types.
+4. Use layered depth: background/environment first, characters next, foreground details last.
+5. Make motion purposeful and coordinated. A fish's body travels smoothly while its tail and fins move independently; a butterfly's wings flap while its body follows a looping path; a flower's petals open and close around a stable center. Create every bubble, spark, droplet, flame, cloud or other detail as ordinary scene shapes.
+6. Keep the scene performant: <=120 nodes, <=48 top-level objects, <=8 nesting levels, <=64 points per path, and JSON under 128 KB.
 7. Do not use unsupported keys, do not include comments or trailing commas, and do not fall back to a collection of orbiting geometric shapes.
 8. Keep the composition legible at small phone-camera scale. Avoid placing important details directly over the camera cutout.
 """
@@ -3625,7 +3568,7 @@ private fun AddAnimationsPanel(store: RingSettings, usedSlots: Int, onChanged: (
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text("AI-assisted scene animation", style = MaterialTheme.typography.titleSmall)
-                Text("Copy the prompt below and send it to any AI chat exactly as it is. The AI can build complete scenes with grouped character parts, coordinated movement, animated environments and particles. Import the generated scene JSON file; it will appear in the list above.",
+                Text("Copy the prompt below and send it to any AI chat exactly as it is. The AI can build complete scenes from general-purpose shapes, paths, groups and coordinated movement. There are no prebuilt environment or particle elements; the AI creates every detail itself. Import the generated scene JSON file; it will appear in the list above.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ChipGap)) {
                     OptionChip("Copy prompt", selected = false, modifier = Modifier.weight(1f)) {
