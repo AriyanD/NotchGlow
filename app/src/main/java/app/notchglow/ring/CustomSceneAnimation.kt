@@ -116,8 +116,12 @@ internal class CustomSceneSpec(
             if (kind == SceneNodeKind.SHAPE && fillColor == null && strokeColor == null && gradientColors.size < 2) return null
 
             val requestedRadius = o.num("radius", 90f, 0f, 200f)
-            val ringIndex = if (o.has("ringIndex")) o.optInt("ringIndex", -1).takeIf { it in 0..3 } else null
-            val segmentIndex = if (o.has("segmentIndex")) o.optInt("segmentIndex", -1).takeIf { it in 0..7 } else null
+            val ringIndex = if (o.has("ringIndex")) {
+                o.optInt("ringIndex", -1).takeIf { it in 0..3 } ?: return null
+            } else null
+            val segmentIndex = if (o.has("segmentIndex")) {
+                o.optInt("segmentIndex", -1).takeIf { it in 0..7 } ?: return null
+            } else null
             // Root-level orbiting subjects must clear the camera cutout, including their own
             // visual bounds. Earlier AI files sometimes chose tiny orbit radii (e.g. 17), which
             // placed the entire character behind the camera. Local joint paths are not adjusted.
@@ -126,7 +130,7 @@ internal class CustomSceneSpec(
             val visualReach = max(ownReach, childReach)
             val closestPathFactor = motion.path.minOfOrNull { hypot(it.first, it.second) } ?: 1f
             val safeOrbitRadius = if (depth == 0 && motion.path.size >= 3 && closestPathFactor > 0.35f) {
-                ((38f + visualReach + 12f) / closestPathFactor).coerceAtMost(180f)
+                ((38f + visualReach + 12f) / closestPathFactor).coerceAtMost(200f)
             } else 0f
             val effectiveRadius = max(requestedRadius, safeOrbitRadius)
 
