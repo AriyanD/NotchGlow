@@ -599,7 +599,12 @@ fun MainScreen(settings: RingSettings) {
                 SectionCard("Ring structure") {
                     Column(verticalArrangement = Arrangement.spacedBy(LabelGap)) {
                         SubHeading("Multi-color ring")
-                        Text("Divide each ring into colored sections. Choose 1 for a normal single-color ring.", style = MaterialTheme.typography.bodySmall)
+                        val customScene = visualStyle in RingStyle.customSlots
+                        Text(
+                            if (customScene) "Custom scene elements tagged with segmentIndex use these colors. Groups pass the assignment to their children."
+                            else "Divide each ring into colored sections. Choose 1 for a normal single-color ring.",
+                            style = MaterialTheme.typography.bodySmall
+                        )
                         Text("Number of sections: $segmentCount")
                         Slider(segmentCount.toFloat(), {
                             segmentCount = it.roundToInt().coerceIn(1, 8)
@@ -607,9 +612,14 @@ fun MainScreen(settings: RingSettings) {
                         }, enabled = visualStyle.supportsMultiColor, modifier = Modifier.padding(horizontal = 12.dp), valueRange = 1f..8f, steps = 6)
                         if (!visualStyle.supportsMultiColor) Text("${styleLabel(visualStyle)} does not support multi-color sections.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                         if (segmentCount > 1) {
-                            SwitchRow("Blend section colors smoothly", blendSegments) {
-                                blendSegments = it
-                                settings.blendSegments = it
+                            if (customScene) {
+                                Text("Each tagged scene element uses one selected section color; smooth blending is not applied to custom shapes.",
+                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            } else {
+                                SwitchRow("Blend section colors smoothly", blendSegments) {
+                                    blendSegments = it
+                                    settings.blendSegments = it
+                                }
                             }
                             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                 for (index in 0 until segmentCount) {
@@ -630,7 +640,11 @@ fun MainScreen(settings: RingSettings) {
                     HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
                     Column(verticalArrangement = Arrangement.spacedBy(LabelGap)) {
                         SubHeading("Nested rings")
-                        Text("Draw multiple concentric rings. Each ring can have its own color.", style = MaterialTheme.typography.bodySmall)
+                        Text(
+                            if (customScene) "Tag a scene group or shape with ringIndex (0-3) to assign it to one of these rings and use that ring's color."
+                            else "Draw multiple concentric rings. Each ring can have its own color.",
+                            style = MaterialTheme.typography.bodySmall
+                        )
                         Text("Number of rings: $nestedCount")
                         val nestedRingsSupported = visualStyle.supportsNestedRings
                         Slider(nestedCount.toFloat(), {
