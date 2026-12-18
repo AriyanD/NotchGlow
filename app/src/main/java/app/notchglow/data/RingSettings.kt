@@ -408,6 +408,11 @@ class RingSettings(context: Context) {
         get() = prefs.getInt("always_on_brightness_percent", 5).coerceIn(0, 100)
         set(v) { prefs.edit().putInt("always_on_brightness_percent", v.coerceIn(0, 100)).apply() }
 
+    /** Preserve the previous behavior by default; users can opt out of global brightness changes. */
+    var systemBrightnessOverride: Boolean
+        get() = prefs.getBoolean("system_brightness_override", true)
+        set(v) { prefs.edit().putBoolean("system_brightness_override", v).apply() }
+
     // ----- Battery-friendly screen-on modes -----
     var ringDisplayMode: RingDisplayMode
         get() = prefs.getString("ring_display_mode", null)
