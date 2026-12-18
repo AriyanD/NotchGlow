@@ -113,9 +113,15 @@ internal class CustomSceneSpec(
                 children += parseNode(child, depth + 1, budget) ?: return null
             }
             if (kind == SceneNodeKind.GROUP && children.isEmpty()) return null
+            if (kind != SceneNodeKind.GROUP && children.isNotEmpty()) return null
+            val nodeId = o.optString("id", "node").trim().take(40)
+            if (nodeId.isBlank()) return null
+            val fillColor = CustomAnimationSpec.parseColor(o.optString("fill", o.optString("color", "")))
+            val strokeColor = CustomAnimationSpec.parseColor(o.optString("stroke", ""))
+            if (kind == SceneNodeKind.SHAPE && fillColor == null && strokeColor == null && gradientColors.size < 2) return null
 
             return SceneNode(
-                id = o.optString("id", "node").take(40),
+                id = nodeId,
                 kind = kind,
                 shape = shape,
                 x = o.num("x", 0f, -220f, 220f),
@@ -128,11 +134,11 @@ internal class CustomSceneSpec(
                 points = points,
                 sides = o.optInt("sides", 5).coerceIn(3, 12),
                 inner = o.num("inner", 0.45f, 0.1f, 0.9f),
-                fill = CustomAnimationSpec.parseColor(o.optString("fill", o.optString("color", ""))),
+                fill = fillColor,
                 gradientColors = gradientColors,
                 gradientType = gradientType,
                 gradientAngle = o.optJSONObject("gradient")?.num("angle", 0f, -360f, 360f) ?: 0f,
-                stroke = CustomAnimationSpec.parseColor(o.optString("stroke", "")),
+                stroke = strokeColor,
                 strokeWidth = o.num("strokeWidth", 1.2f, 0.2f, 20f),
                 opacity = o.num("opacity", 1f, 0f, 1f),
                 glow = o.num("glow", 0f, 0f, 1f),
