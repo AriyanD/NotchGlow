@@ -1,0 +1,392 @@
+{
+  "format": "notchglow-scene",
+  "version": 1,
+  "name": "Moonlit Firefly",
+  "animated": true,
+  "scene": {
+    "objects": [
+      {
+        "id": "moon-halo",
+        "type": "shape",
+        "shape": "circle",
+        "x": 0,
+        "y": 0,
+        "size": 28,
+        "fill": "#27365F",
+        "opacity": 0.18,
+        "glow": 0.35,
+        "motion": {
+          "pulse": 0.12,
+          "pulsePeriod": 4.8
+        }
+      },
+      {
+        "id": "firefly-flight",
+        "type": "group",
+        "radius": 58,
+        "motion": {
+          "path": [
+            [
+              -0.78,
+              0.2
+            ],
+            [
+              -0.55,
+              -0.58
+            ],
+            [
+              0.12,
+              -0.78
+            ],
+            [
+              0.72,
+              -0.38
+            ],
+            [
+              0.8,
+              0.38
+            ],
+            [
+              0.25,
+              0.72
+            ],
+            [
+              -0.5,
+              0.58
+            ]
+          ],
+          "pathPeriod": 10.5,
+          "orientToPath": false,
+          "bobY": 2,
+          "bobPeriod": 2.4
+        },
+        "children": [
+          {
+            "id": "abdomen",
+            "type": "shape",
+            "shape": "ellipse",
+            "x": -1,
+            "y": 2,
+            "width": 15,
+            "height": 10,
+            "fill": "#D6A94B",
+            "stroke": "#FFE7A0",
+            "strokeWidth": 0.8,
+            "glow": 0.25,
+            "gradient": {
+              "type": "linear",
+              "angle": 25,
+              "colors": [
+                "#8C5C31",
+                "#E5B94F",
+                "#FFF0A2"
+              ]
+            }
+          },
+          {
+            "id": "thorax",
+            "type": "shape",
+            "shape": "ellipse",
+            "x": 7,
+            "y": 0,
+            "width": 9,
+            "height": 8,
+            "fill": "#5C493A",
+            "stroke": "#E9C98A",
+            "strokeWidth": 0.7
+          },
+          {
+            "id": "head",
+            "type": "shape",
+            "shape": "circle",
+            "x": 14,
+            "y": -1,
+            "size": 5.2,
+            "fill": "#66503D",
+            "stroke": "#EBD3A0",
+            "strokeWidth": 0.6
+          },
+          {
+            "id": "eye-left",
+            "type": "shape",
+            "shape": "circle",
+            "x": 17,
+            "y": -3,
+            "size": 1.15,
+            "fill": "#FFF7D6",
+            "glow": 0.3
+          },
+          {
+            "id": "eye-right",
+            "type": "shape",
+            "shape": "circle",
+            "x": 18,
+            "y": 1,
+            "size": 0.8,
+            "fill": "#FFF7D6"
+          },
+          {
+            "id": "lantern-core",
+            "type": "shape",
+            "shape": "ellipse",
+            "x": -7,
+            "y": 2,
+            "width": 7.5,
+            "height": 6,
+            "fill": "#E9FF7A",
+            "glow": 1,
+            "gradient": {
+              "type": "radial",
+              "colors": [
+                "#FFFFFF",
+                "#E8FF73",
+                "#A6D84D"
+              ]
+            },
+            "motion": {
+              "pulse": 0.32,
+              "pulsePeriod": 1.15
+            }
+          },
+          {
+            "id": "left-wing-pivot",
+            "type": "group",
+            "x": 4,
+            "y": -4,
+            "motion": {
+              "sway": 36,
+              "swayPeriod": 0.34
+            },
+            "children": [
+              {
+                "id": "left-wing",
+                "type": "shape",
+                "shape": "path",
+                "size": 9,
+                "points": [
+                  [
+                    -0.2,
+                    0.1
+                  ],
+                  [
+                    -0.7,
+                    -0.5
+                  ],
+                  [
+                    -0.9,
+                    -1.7
+                  ],
+                  [
+                    -0.35,
+                    -2.1
+                  ],
+                  [
+                    0.55,
+                    -1.7
+                  ],
+                  [
+                    0.9,
+                    -0.6
+                  ],
+                  [
+                    0.35,
+                    0.2
+                  ]
+                ],
+                "fill": "#B9E6E8",
+                "stroke": "#E8FFFF",
+                "strokeWidth": 0.6,
+                "opacity": 0.78,
+                "gradient": {
+                  "type": "linear",
+                  "angle": -30,
+                  "colors": [
+                    "#FFFFFF",
+                    "#9BD5E4",
+                    "#547DAD"
+                  ]
+                }
+              },
+              {
+                "id": "left-wing-vein",
+                "type": "shape",
+                "shape": "path",
+                "size": 8,
+                "points": [
+                  [
+                    0,
+                    0
+                  ],
+                  [
+                    -0.3,
+                    -0.7
+                  ],
+                  [
+                    -0.5,
+                    -1.5
+                  ]
+                ],
+                "closed": false,
+                "stroke": "#E9FFFF",
+                "strokeWidth": 0.45,
+                "opacity": 0.7
+              }
+            ]
+          },
+          {
+            "id": "right-wing-pivot",
+            "type": "group",
+            "x": 5,
+            "y": 3,
+            "rotation": 180,
+            "motion": {
+              "sway": -34,
+              "swayPeriod": 0.34
+            },
+            "children": [
+              {
+                "id": "right-wing",
+                "type": "shape",
+                "shape": "path",
+                "size": 9,
+                "points": [
+                  [
+                    -0.2,
+                    0.1
+                  ],
+                  [
+                    -0.7,
+                    -0.5
+                  ],
+                  [
+                    -0.9,
+                    -1.7
+                  ],
+                  [
+                    -0.35,
+                    -2.1
+                  ],
+                  [
+                    0.55,
+                    -1.7
+                  ],
+                  [
+                    0.9,
+                    -0.6
+                  ],
+                  [
+                    0.35,
+                    0.2
+                  ]
+                ],
+                "fill": "#A7D5E4",
+                "stroke": "#E8FFFF",
+                "strokeWidth": 0.6,
+                "opacity": 0.72,
+                "gradient": {
+                  "type": "linear",
+                  "angle": 30,
+                  "colors": [
+                    "#FFFFFF",
+                    "#9BD5E4",
+                    "#547DAD"
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "id": "antenna-left",
+            "type": "shape",
+            "shape": "path",
+            "x": 13,
+            "y": -6,
+            "size": 4,
+            "points": [
+              [
+                0,
+                0
+              ],
+              [
+                -0.4,
+                -0.7
+              ],
+              [
+                -1,
+                -1.1
+              ]
+            ],
+            "closed": false,
+            "stroke": "#D9C69B",
+            "strokeWidth": 0.65
+          },
+          {
+            "id": "antenna-right",
+            "type": "shape",
+            "shape": "path",
+            "x": 16,
+            "y": -6,
+            "size": 4,
+            "points": [
+              [
+                0,
+                0
+              ],
+              [
+                0.4,
+                -0.7
+              ],
+              [
+                1,
+                -1.1
+              ]
+            ],
+            "closed": false,
+            "stroke": "#D9C69B",
+            "strokeWidth": 0.65
+          }
+        ]
+      },
+      {
+        "id": "light-trail",
+        "type": "particles",
+        "count": 16,
+        "radius": 66,
+        "travel": 24,
+        "particleSize": 1.25,
+        "speed": 0.58,
+        "behavior": "flow",
+        "fill": "#DFFF86",
+        "glow": 0.85,
+        "opacity": 0.72
+      },
+      {
+        "id": "distant-stars",
+        "type": "particles",
+        "count": 20,
+        "radius": 110,
+        "travel": 12,
+        "particleSize": 1.05,
+        "speed": 0.22,
+        "behavior": "orbit",
+        "fill": "#B8D7FF",
+        "glow": 0.65,
+        "opacity": 0.7
+      },
+      {
+        "id": "soft-orbit",
+        "type": "shape",
+        "shape": "ellipse",
+        "width": 188,
+        "height": 128,
+        "stroke": "#7893B8",
+        "strokeWidth": 0.45,
+        "opacity": 0.22,
+        "closed": false,
+        "motion": {
+          "rotateSpeed": 3.5
+        }
+      }
+    ]
+  }
+}
