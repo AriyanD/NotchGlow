@@ -115,6 +115,21 @@ internal class CustomSceneSpec(
             val strokeColor = parseColor(o.optString("stroke", ""))
             if (kind == SceneNodeKind.SHAPE && fillColor == null && strokeColor == null && gradientColors.size < 2) return null
 
+            val requestedRadius = o.num("radius", 90f, 0f, 200f)
+            val ringIndex = if (o.has("ringIndex")) o.optInt("ringIndex", -1).takeIf { it in 0..3 } else null
+            val segmentIndex = if (o.has("segmentIndex")) o.optInt("segmentIndex", -1).takeIf { it in 0..7 } else null
+            // Root-level orbiting subjects must clear the camera cutout, including their own
+            // visual bounds. Earlier AI files sometimes chose tiny orbit radii (e.g. 17), which
+            // placed the entire character behind the camera. Local joint paths are not adjusted.
+            val ownReach = if (kind == SceneNodeKind.SHAPE) max(sizeFor(o), max(widthFor(o) * 0.5f, heightFor(o) * 0.5f)) else 0f
+            val childReach = children.maxOfOrNull { measure(it, 0f, 0) } ?: 0f
+            val visualReach = max(ownReach, childReach)
+            val closestPathFactor = motion.path.minOfOrNull { hypot(it.first, it.second) } ?: 1f
+            val safeOrbitRadius = if (depth == 0 && motion.path.size >= 3 && closestPathFactor > 0.35f) {
+                ((38f + visualReach + 12f) / closestPathFactor).coerceAtMost(180f)
+            } else 0f
+            val effectiveRadius = max(requestedRadius, safeOrbitRadius)
+
             return SceneNode(
                 id = nodeId,
                 kind = kind,
@@ -142,7 +157,9 @@ internal class CustomSceneSpec(
                 motion = motion,
                 keyframes = keyframes,
                 children = children,
-                radius = o.num("radius", 90f, 0f, 200f),
+                radius = effectiveRadius,
+                ringIndex = ringIndex,
+                segmentIndex = segmentIndex,
             ).also {
                 if (it.kind == SceneNodeKind.SHAPE && it.shape == SceneShape.PATH &&
                     (it.points.size < 2 || (it.closed && it.points.size < 3))) return null
@@ -225,6 +242,10 @@ internal class CustomSceneSpec(
             return out
         }
 
+        private fun sizeFor(o: JSONObject): Float = o.num("size", 6f, 0.3f, 100f)
+        private fun widthFor(o: JSONObject): Float = o.num("width", o.num("w", 12f, 0.3f, 180f), 0.3f, 180f)
+        private fun heightFor(o: JSONObject): Float = o.num("height", o.num("h", 8f, 0.3f, 180f), 0.3f, 180f)
+
         private fun parseMotion(o: JSONObject?): SceneMotion? {
             if (o == null) return SceneMotion()
             val travel = parsePoints(o.optJSONArray("path")) ?: emptyList()
@@ -240,7 +261,10 @@ internal class CustomSceneSpec(
                 pulsePeriod = o.num("pulsePeriod", 2f, 0.15f, 30f),
                 path = travel,
                 pathPeriod = o.num("pathPeriod", 8f, 0.5f, 120f),
-                orientToPath = o.optBoolean("orientToPath", false)
+                // Tangential orientation is the natural default for a subject travelling
+                // around a closed orbit. Set false only when the design intentionally keeps
+                // a fixed facing direction.
+                orientToPath = o.optBoolean("orientToPath", travel.isNotEmpty())
             )
         }
 
@@ -297,5 +321,7 @@ internal class SceneNode(
     val motion: SceneMotion,
     val keyframes: List<SceneKeyframe>,
     val children: List<SceneNode>,
-    val radius: Float
+    val radius: Float,
+    val ringIndex: Int?,
+    val segmentIndex: Int?
 )
