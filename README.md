@@ -60,10 +60,10 @@ Support is entirely optional. Starring the repository, reporting bugs and sharin
 - Fine control over ring size, thickness, spacing, position and other appearance settings.
 - Per-app appearance and ring configuration, including multi-color and nested-ring options where supported.
 - Updated Pixel Art experience with a refreshed collection of built-in designs, a 25-colour palette and pan/pinch-to-zoom canvas navigation.
+- Create your own custom animations with an AI chatbot: describe a scene, generate its animation JSON, then import it into NotchGlow.
 - Three notification display modes with different screen-on and battery-use trade-offs.
 - Refined LED glow rendering shared by the Pixel Art preview and notification ring.
 - AI-assisted Pixel Art: describe an image in an AI chat and import the generated design.
-- Custom AI-assisted animations: describe an original animated scene to an AI chatbot, then import its generated JSON into NotchGlow.
 - Preview and test actions to check the appearance before relying on live notifications.
 - Background recovery support to help restore notification monitoring after device restarts or app updates.
 
