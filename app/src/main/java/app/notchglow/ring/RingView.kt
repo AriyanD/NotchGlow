@@ -435,7 +435,7 @@ class RingView(context: Context) : View(context) {
             if (json == null) return rendererFor(RingStyle.NEON)
             themeRenderer?.let { if (themeStyle == style && themeJson == json) return it }
             val sceneSpec = json.let { CustomSceneSpec.parse(it) }
-            val custom: ThemeRenderer = sceneSpec?.let(::CustomSceneAnimationRenderer) ?: BlankThemeRenderer()
+            val custom: ThemeRenderer = sceneSpec?.let(::CustomSceneAnimationRenderer) ?: return rendererFor(RingStyle.NEON)
             themeStyle = style
             themeJson = json
             themeRenderer = custom
