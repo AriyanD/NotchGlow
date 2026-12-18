@@ -432,8 +432,9 @@ class RingView(context: Context) : View(context) {
         if (style in RingStyle.customSlots) {
             // User-added animation: rebuild when the slot was replaced or deleted.
             val json = customStore.customAnimationJson(style)
+            if (json == null) return rendererFor(RingStyle.NEON)
             themeRenderer?.let { if (themeStyle == style && themeJson == json) return it }
-            val sceneSpec = json?.let { CustomSceneSpec.parse(it) }
+            val sceneSpec = json.let { CustomSceneSpec.parse(it) }
             val custom: ThemeRenderer = sceneSpec?.let(::CustomSceneAnimationRenderer) ?: BlankThemeRenderer()
             themeStyle = style
             themeJson = json
