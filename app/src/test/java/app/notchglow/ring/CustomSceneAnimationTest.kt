@@ -1,0 +1,91 @@
+package app.notchglow.ring
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class CustomSceneAnimationTest {
+    @Test
+    fun parsesHierarchicalCharacterAndProceduralEnvironment() {
+        val json = """
+            {
+              "format":"notchglow-scene",
+              "version":1,
+              "name":"Test Fish",
+              "animated":true,
+              "scene":{"objects":[
+                {"id":"water","type":"water","innerRadius":48,"outerRadius":112,
+                 "waveAmplitude":3,"waveCount":6,"speed":1,"fill":"#168CB8"},
+                {"id":"fish","type":"group","radius":82,
+                 "motion":{"path":[[0,-1],[1,0],[0,1],[-1,0]],"pathPeriod":12,"orientToPath":true},
+                 "children":[
+                   {"id":"body","type":"shape","shape":"path","size":16,
+                    "points":[[-1,0],[-0.5,-0.6],[0.6,-0.5],[1,0],[0.6,0.5],[-0.5,0.6]],
+                    "fill":"#FF963C"},
+                   {"id":"tail-joint","type":"group","x":-14,
+                    "motion":{"sway":30,"swayPeriod":0.6},
+                    "children":[{"id":"tail","type":"shape","shape":"path","size":7,
+                     "points":[[0,0],[-1,-1],[-0.8,0],[-1,1]],"fill":"#F47B32"}]}
+                 ]},
+                {"id":"bubbles","type":"particles","count":20,"radius":60,"travel":35,
+                 "particleSize":2,"behavior":"rise","fill":"#C7F8FF","glow":0.5}
+              ]}
+            }
+        """.trimIndent()
+
+        val spec = CustomSceneSpec.parse(json)
+        assertNotNull(spec)
+        assertEquals("Test Fish", spec!!.name)
+        assertEquals(3, spec.nodes.size)
+        val fish = spec.nodes[1]
+        assertEquals(SceneNodeKind.GROUP, fish.kind)
+        assertEquals(2, fish.children.size)
+        assertEquals(4, fish.motion.path.size)
+        assertTrue(fish.motion.orientToPath)
+        assertEquals(30f, fish.children[1].motion.swayAngle, 0.001f)
+        assertEquals(SceneNodeKind.WATER, spec.nodes[0].kind)
+        assertEquals(SceneNodeKind.PARTICLES, spec.nodes[2].kind)
+        assertTrue(spec.extent > 100f)
+    }
+
+    @Test
+    fun rejectsUnsupportedNodeInsteadOfSilentlyDroppingIt() {
+        val json = """
+            {"format":"notchglow-scene","version":1,"name":"Bad",
+             "scene":{"objects":[{"id":"bad","type":"magic-effect"}]}}
+        """.trimIndent()
+        assertNull(CustomSceneSpec.parse(json))
+    }
+
+    @Test
+    fun rejectsMalformedShapePath() {
+        val json = """
+            {"format":"notchglow-scene","version":1,"name":"Bad",
+             "scene":{"objects":[{"id":"shape","type":"shape","shape":"path",
+             "size":8,"points":[[0,0],[1,1]]}]}}
+        """.trimIndent()
+        assertNull(CustomSceneSpec.parse(json))
+    }
+
+    @Test
+    fun rejectsInvalidWaterGeometry() {
+        val json = """
+            {"format":"notchglow-scene","version":1,"name":"Bad",
+             "scene":{"objects":[{"id":"water","type":"water",
+             "innerRadius":100,"outerRadius":80}]}}
+        """.trimIndent()
+        assertNull(CustomSceneSpec.parse(json))
+    }
+
+    @Test
+    fun legacyAnimationFormatRemainsSupported() {
+        val json = """
+            {"format":"notchglow-animation","name":"Old Stars","animated":true,
+             "layers":[{"shape":"star","sides":5,"size":5,"fill":"#FFFFFF","count":4,"radius":70}]}
+        """.trimIndent()
+        assertNotNull(CustomAnimationSpec.parse(json))
+        assertNull(CustomSceneSpec.parse(json))
+    }
+}
