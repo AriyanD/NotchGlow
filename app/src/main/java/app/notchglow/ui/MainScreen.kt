@@ -3434,7 +3434,7 @@ MOTION SYSTEM:
 - "motion.path": 3-64 normalized points defining a smooth closed travel path. The path is multiplied by "radius" (design units). Use this for a character travelling around the camera.
 - "radius": orbit radius in design units. For root-level orbiting characters, normally use 85-120, accounting for the full width of the character.
 - "pathPeriod": seconds per full trip.
-- "orientToPath": true rotates the subject along the path tangent. This is the default and is strongly recommended for fish, insects, birds, vehicles and other subjects that travel around the camera: their longitudinal axis should remain tangent to the circular orbit (perpendicular to the radius). Set false only if the subject must deliberately keep a fixed screen-facing direction.
+- Every node with a travel path automatically rotates along the path tangent. Do not set a fixed horizontal orientation: a subject travelling around the camera must keep its longitudinal axis tangent to the orbit (perpendicular to the radius). The parser enforces this even if an older file contains "orientToPath":false.
 - "rotateSpeed": continuous rotation in degrees/second. "sway" and "swayPeriod": back-and-forth pivot rotation and cycle duration. "bobX"/"bobY" and "bobPeriod": subtle local movement. "pulse" and "pulsePeriod": scale pulse.
 - Put whole-character travel on the root group. Put wing beats, tail swings, fin strokes, leg cycles and head turns on child pivot groups. Do not rotate every body part independently.
 
