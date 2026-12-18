@@ -56,7 +56,7 @@
       {
         "id": "dragon-flight",
         "type": "group",
-        "radius": 100,
+        "radius": 130,
         "motion": {
           "path": [
             [
