@@ -145,6 +145,7 @@ import app.notchglow.data.RingDisplayMode
 import app.notchglow.data.PresetPixelArt
 import app.notchglow.ring.ContactPreviewDraft
 import app.notchglow.ring.CustomAnimationSpec
+import app.notchglow.ring.CustomSceneSpec
 import app.notchglow.ring.InAppRingPreview
 import app.notchglow.ring.RingStyle
 import app.notchglow.service.RingAccessibilityService
