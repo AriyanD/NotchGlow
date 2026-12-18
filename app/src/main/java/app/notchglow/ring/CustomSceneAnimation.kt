@@ -107,7 +107,7 @@ internal class CustomSceneSpec(
             val gradientType = gradientObject?.optString("type", "linear")?.lowercase() ?: "linear"
             if (gradientObject != null && gradientType !in setOf("linear", "radial")) return null
             val motion = parseMotion(o.optJSONObject("motion")) ?: return null
-            val keyframes = parseKeyframes(o.optJSONArray("keyframes"), duration) ?: return null
+            val keyframes = parseKeyframes(o.optJSONArray("keyframes"), duration, points.size, shape == SceneShape.PATH) ?: return null
             val childrenJson = o.optJSONArray("children") ?: JSONArray()
             if (childrenJson.length() > MAX_CHILDREN) return null
             val children = ArrayList<SceneNode>()
@@ -169,7 +169,7 @@ internal class CustomSceneSpec(
         }
 
 
-        private fun parseKeyframes(arr: JSONArray?, maxDuration: Float): List<SceneKeyframe>? {
+        private fun parseKeyframes(arr: JSONArray?, maxDuration: Float, pointCount: Int, canMorph: Boolean): List<SceneKeyframe>? {
             if (arr == null) return emptyList()
             if (arr.length() !in 2..32) return null
             val frames = ArrayList<SceneKeyframe>()
@@ -184,13 +184,20 @@ internal class CustomSceneSpec(
                     val value = o.optDouble(key, Double.NaN).toFloat()
                     return if (value.isFinite()) value.coerceIn(min, max) else null
                 }
+                val morph = if (o.has("points")) {
+                    if (!canMorph) return null
+                    val parsed = parsePoints(o.optJSONArray("points")) ?: return null
+                    if (parsed.size != pointCount) return null
+                    parsed
+                } else null
                 frames += SceneKeyframe(
                     at = at,
                     x = optional("x", -220f, 220f),
                     y = optional("y", -220f, 220f),
                     rotation = optional("rotation", -1440f, 1440f),
                     scale = optional("scale", 0.05f, 8f),
-                    opacity = optional("opacity", 0f, 1f)
+                    opacity = optional("opacity", 0f, 1f),
+                    points = morph
                 )
             }
             if (frames.first().at != 0f) return null
@@ -265,7 +272,7 @@ internal class CustomSceneSpec(
 internal enum class SceneNodeKind { GROUP, SHAPE, WATER, PARTICLES }
 internal enum class SceneShape { CIRCLE, ELLIPSE, RECT, PATH, LINE, STAR, HEART }
 
-internal class SceneKeyframe(val at: Float, val x: Float?, val y: Float?, val rotation: Float?, val scale: Float?, val opacity: Float?)
+internal class SceneKeyframe(val at: Float, val x: Float?, val y: Float?, val rotation: Float?, val scale: Float?, val opacity: Float?, val points: List<Pair<Float, Float>>?)
 
 internal class SceneMotion(
     val rotateSpeed: Float = 0f,
