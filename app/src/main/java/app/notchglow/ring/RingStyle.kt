@@ -16,7 +16,7 @@ enum class RingStyle {
 
     val supportsMultiColor: Boolean
         get() = this in setOf(SOLID, PULSE, SWEEP, NEON, LED, SOFT, TUNGSTEN, ELECTRIC, FROSTED,
-            AQUARIUM, VINES, FIRE, JELLYFISH, LIGHTNING, SPIDER_WEB)
+            AQUARIUM, VINES, FIRE, JELLYFISH, LIGHTNING, SPIDER_WEB) || this in customSlots
 
     /**
      * Whether the "Ring thickness" setting changes this effect. Animated themes draw fixed artwork
@@ -26,7 +26,7 @@ enum class RingStyle {
         get() = this !in themedStyles || this == GALAXY
 
     val supportsNestedRings: Boolean
-        get() = if (this in themedStyles) this == GALAXY || this == HEARTS
+        get() = if (this in themedStyles) this == GALAXY || this == HEARTS || this in customSlots
             else this !in setOf(ELECTRIC, CRYSTAL, LIQUID)
 
     /**
