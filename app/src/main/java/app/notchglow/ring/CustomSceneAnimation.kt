@@ -93,7 +93,7 @@ internal class CustomSceneSpec(
                 "heart" -> SceneShape.HEART
                 else -> return null
             }
-            val points = parsePoints(o.optJSONArray("points")) ?: if (shape == SceneShape.PATH) return null else emptyList()
+            val points = parsePoints(o.optJSONArray("points")) ?: if (kind == SceneNodeKind.SHAPE && shape == SceneShape.PATH) return null else emptyList()
             val gradientObject = o.optJSONObject("gradient")
             val gradientColors = parseGradient(gradientObject) ?: return null
             val gradientType = gradientObject?.optString("type", "linear")?.lowercase() ?: "linear"
