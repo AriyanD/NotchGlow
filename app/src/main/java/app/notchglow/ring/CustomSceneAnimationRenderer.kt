@@ -149,8 +149,9 @@ internal class CustomSceneAnimationRenderer(private val spec: CustomSceneSpec) :
         val selected = when {
             segmentIndex != null && params.segmentColors.isNotEmpty() ->
                 params.segmentColors[segmentIndex % params.segmentColors.size]
-            ringIndex != null && params.ringColors.isNotEmpty() ->
-                params.ringColors.getOrNull(ringIndex)
+            ringIndex != null && params.ringCount == 1 && params.custom -> params.color
+            ringIndex != null -> params.ringColors.getOrNull(ringIndex)
+                ?: params.color.takeIf { params.custom }
             else -> null
         }
         return if (selected != null) {
