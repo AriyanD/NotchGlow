@@ -6,7 +6,7 @@ NotchGlow is a notification-light app for Android phones with a punch-hole or di
   <img src="docs/media/poster-1-features-animated.webp" alt="NotchGlow animated feature overview" width="100%">
 </p>
 
-**Prepared release:** 1.4.0 (pending signed publication)  
+**Prepared release:** 1.3.1 (pending signed publication)  
 **Android requirement:** Android 10 (API 29) or newer  
 **Application ID:** `app.notchglow`
 
@@ -152,7 +152,7 @@ The GitHub Actions build workflow also creates debug and release-variant APKs fo
 
 ## Official release and signing
 
-Public releases are created from version tags such as `v1.4.0`. The release workflow verifies the persistent signing secrets, signs the APK with the project's dedicated release keystore, runs unit tests, builds the release APK, and attaches a versioned file such as **NotchGlow-v1.4.0.apk** to the GitHub Release.
+Public releases are created from version tags such as `v1.3.1`. The release workflow verifies the persistent signing secrets, signs the APK with the project's dedicated release keystore, runs unit tests, builds the release APK, and attaches a versioned file such as **NotchGlow-v1.3.1.apk** to the GitHub Release.
 
 Required repository Actions secrets:
 
