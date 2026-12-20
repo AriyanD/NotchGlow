@@ -3643,7 +3643,7 @@ After the design is approved, return exactly one complete, syntactically valid J
 The JSON must be ready to save as notch-scene.json and import through NotchGlow → Visual effects → Add new animation → Import animation.
 
 USER DESIGN REQUEST:
-[Describe the desired animation here.]
+[Describe the desired animation here.]"""
 
 @Composable
 private fun VisualEffects(
