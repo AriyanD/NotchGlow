@@ -6,7 +6,7 @@ NotchGlow is a notification-light app for Android phones with a punch-hole or di
   <img src="docs/media/poster-1-features-animated.webp" alt="NotchGlow animated feature overview" width="100%">
 </p>
 
-**Prepared release:** 1.3.0 (pending signed publication)  
+**Prepared release:** 1.4.0 (pending signed publication)  
 **Android requirement:** Android 10 (API 29) or newer  
 **Application ID:** `app.notchglow`
 
@@ -152,7 +152,7 @@ The GitHub Actions build workflow also creates debug and release-variant APKs fo
 
 ## Official release and signing
 
-Public releases are created from version tags such as `v1.3.0`. The release workflow verifies the persistent signing secrets, signs the APK with the project's dedicated release keystore, runs unit tests, builds the release APK, and attaches a versioned file such as **NotchGlow-v1.3.0.apk** to the GitHub Release.
+Public releases are created from version tags such as `v1.4.0`. The release workflow verifies the persistent signing secrets, signs the APK with the project's dedicated release keystore, runs unit tests, builds the release APK, and attaches a versioned file such as **NotchGlow-v1.4.0.apk** to the GitHub Release.
 
 Required repository Actions secrets:
 
@@ -174,7 +174,7 @@ Keep the keystore and its passwords private. Never commit them to the repository
 
 ## Custom animations and example scenes
 
-To create an animation, open **Visual effects → Add new animations**, copy the prompt into an AI chat, then import the returned JSON with **Import animation**.
+To create an animation, open **Visual effects → Add new animations**, copy the prompt into an AI chat, then import the returned JSON with **Import animation**. The in-app prompt now explicitly distinguishes node types from geometric shape names, requires all motion fields to be nested inside `motion`, and defines keyframes as node-level properties. It also asks the AI to validate the complete hierarchy and animation before returning the JSON.
 
 These ready-made JSON examples are available to download and import. They are documentation examples, not automatically installed app presets, and they do not use a personal-animation slot unless you import them:
 
