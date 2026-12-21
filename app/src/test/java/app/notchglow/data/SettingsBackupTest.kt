@@ -47,6 +47,36 @@ class SettingsBackupTest {
     }
 
     @Test
+    fun roundTripsCustomAnimationJsonNamesAndAssignments() {
+        val sceneJson = """{"format":"notchglow-scene","version":1,"nodes":[{"type":"shape","shape":"circle"}]}"""
+        val preferences = mapOf<String, Any>(
+            "custom_animation_json_CUSTOM_1" to sceneJson,
+            "custom_animation_name_CUSTOM_1" to "Aurora Fish",
+            "visual_style" to "CUSTOM_1",
+            "app_visual_style_com.example.chat" to "CUSTOM_1",
+            "contact_visual_style_com.example.chat_YWxpY2U" to "CUSTOM_1"
+        )
+
+        val restored = SettingsBackup.decode(SettingsBackup.encode(preferences))
+
+        assertNotNull(restored)
+        assertEquals(sceneJson, restored!!["custom_animation_json_CUSTOM_1"])
+        assertEquals("Aurora Fish", restored["custom_animation_name_CUSTOM_1"])
+        assertEquals("CUSTOM_1", restored["visual_style"])
+        assertEquals("CUSTOM_1", restored["app_visual_style_com.example.chat"])
+        assertEquals("CUSTOM_1", restored["contact_visual_style_com.example.chat_YWxpY2U"])
+    }
+
+    @Test
+    fun refusesToSilentlyOmitUnsupportedPreferenceValues() {
+        val result = runCatching {
+            SettingsBackup.encode(mapOf("unexpected" to Any()))
+        }
+
+        assertFalse(result.isSuccess)
+    }
+
+    @Test
     fun rejectsInvalidOrUnsupportedDocuments() {
         assertNull(SettingsBackup.decode("not json"))
         assertNull(SettingsBackup.decode("""{"format":"other","version":1,"preferences":{}}"""))

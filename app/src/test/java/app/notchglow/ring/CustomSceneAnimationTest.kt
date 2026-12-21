@@ -196,4 +196,41 @@ class CustomSceneAnimationTest {
         assertNull(CustomSceneSpec.parse(badSegment))
     }
 
+    @Test
+    fun rejectsGeometricNamesAsNodeTypesAndAcceptsCanonicalShapeTypes() {
+        for (invalidType in listOf("circle", "star", "ellipse", "rectangle")) {
+            val invalid = """{"format":"notchglow-scene","version":1,"scene":{"objects":[
+                {"id":"bad","type":"$invalidType","size":8,"fill":"#FFFFFF"}]}}"""
+            assertNull("Geometric name $invalidType must not be used as node type",
+                CustomSceneSpec.parse(invalid))
+        }
+
+        val valid = """{"format":"notchglow-scene","version":1,"scene":{"objects":[
+            {"id":"disc","type":"shape","shape":"circle","size":8,"fill":"#FFFFFF"},
+            {"id":"spark","type":"shape","shape":"star","size":8,"sides":4,"fill":"#FFD700"}
+        ]}}"""
+        val spec = CustomSceneSpec.parse(valid)
+        assertNotNull(spec)
+        assertEquals(2, spec!!.nodes.size)
+        assertEquals(SceneShape.CIRCLE, spec.nodes[0].shape)
+        assertEquals(SceneShape.STAR, spec.nodes[1].shape)
+    }
+
+    @Test
+    fun readsMotionPropertiesOnlyFromTheNestedMotionObject() {
+        val misplaced = """{"format":"notchglow-scene","version":1,"scene":{"objects":[
+            {"id":"spark","type":"shape","shape":"star","size":8,"fill":"#FFFFFF","rotateSpeed":60}
+        ]}}"""
+        val nested = """{"format":"notchglow-scene","version":1,"scene":{"objects":[
+            {"id":"spark","type":"shape","shape":"star","size":8,"fill":"#FFFFFF",
+             "motion":{"rotateSpeed":60}}
+        ]}}"""
+        val misplacedSpec = CustomSceneSpec.parse(misplaced)
+        val nestedSpec = CustomSceneSpec.parse(nested)
+        assertNotNull(misplacedSpec)
+        assertNotNull(nestedSpec)
+        assertEquals(0f, misplacedSpec!!.nodes.single().motion.rotateSpeed, 0.001f)
+        assertEquals(60f, nestedSpec!!.nodes.single().motion.rotateSpeed, 0.001f)
+    }
+
 }

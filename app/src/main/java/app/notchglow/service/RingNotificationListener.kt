@@ -275,10 +275,10 @@ class RingNotificationListener : NotificationListenerService() {
     @Suppress("DEPRECATION")
     private fun extractSenderName(notification: Notification): String? {
         val extras = notification.extras ?: return null
-        val messages = runCatching {
+        val messageSender = runCatching {
             extras.getParcelableArray(Notification.EXTRA_MESSAGES)
         }.getOrNull()
-        messages?.asSequence()
+            ?.asSequence()
             ?.filterIsInstance<Bundle>()
             ?.mapNotNull { message ->
                 val personName = runCatching {
@@ -289,13 +289,21 @@ class RingNotificationListener : NotificationListenerService() {
                 }.getOrNull()?.takeIf(String::isNotBlank)
             }
             ?.lastOrNull()
-            ?.let { return it.trim() }
 
-        return sequenceOf(
-            extras.getCharSequence(Notification.EXTRA_TITLE),
-            extras.getCharSequence(Notification.EXTRA_TITLE_BIG)
-        ).mapNotNull { it?.toString()?.trim()?.takeIf(String::isNotBlank) }
-            .firstOrNull()
+        val conversationTitle = runCatching {
+            extras.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)?.toString()
+        }.getOrNull()
+        val isGroupConversation = runCatching {
+            extras.getBoolean(Notification.EXTRA_IS_GROUP_CONVERSATION, false)
+        }.getOrDefault(false) || !conversationTitle.isNullOrBlank()
+
+        return NotificationConversationName.resolve(
+            isGroupConversation = isGroupConversation,
+            conversationTitle = conversationTitle,
+            messageSender = messageSender,
+            title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString(),
+            titleBig = extras.getCharSequence(Notification.EXTRA_TITLE_BIG)?.toString()
+        )
     }
     companion object {
         private const val TAG = "NotchGlow"
