@@ -366,10 +366,10 @@ class RingSettings(context: Context) {
         return pixelArtDesign(appId ?: pixelArtDefaultDesignId)
     }
 
-    /** Export all preferences, including app/contact rules and the complete Pixel Art gallery. */
+    /** Export all preferences, including Pixel Art designs, custom animation JSON, names, and app/contact assignments. */
     fun exportBackupJson(): String = SettingsBackup.encode(prefs.all)
 
-    /** Restore a validated NotchGlow backup, replacing the complete preference set. */
+    /** Restore a validated NotchGlow backup, replacing the complete preference set, including user-created artwork and animations. */
     fun restoreBackupJson(json: String): Boolean = runCatching {
         val values = SettingsBackup.decode(json) ?: error("Invalid or unsupported NotchGlow backup")
         val editor = prefs.edit().clear()
