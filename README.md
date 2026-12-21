@@ -1,69 +1,42 @@
-# NotchGlow
+# NotchGlow — Android Notification LED for Punch-Hole Cameras
 
-NotchGlow is a notification-light app for Android phones with a punch-hole or display notch. It draws a configurable glowing ring around the front-camera cutout when a notification arrives while the display is off. It is designed with Xiaomi, HyperOS and MIUI devices in mind, but may work on other Android devices whose cutout and lock-screen behavior are compatible.
+**Bring back the notification LED.** NotchGlow turns the front-camera cutout on compatible Android phones into a customizable notification light, with animated rings, per-app colors, Pixel Art and AI-assisted custom scenes.
+
+<p align="center">
+  <a href="https://github.com/AriyanD/NotchGlow/releases"><img src="https://img.shields.io/github/v/release/AriyanD/NotchGlow?display_name=tag&label=latest%20release" alt="Latest GitHub release"></a>
+  <a href="https://github.com/AriyanD/NotchGlow/actions/workflows/build-apk.yml"><img src="https://img.shields.io/github/actions/workflow/status/AriyanD/NotchGlow/build-apk.yml?branch=main&label=build" alt="Build status"></a>
+  <a href="https://github.com/AriyanD/NotchGlow/stargazers"><img src="https://img.shields.io/github/stars/AriyanD/NotchGlow?style=social" alt="GitHub stars"></a>
+</p>
 
 <p align="center">
   <img src="docs/media/poster-1-features-animated.webp" alt="NotchGlow animated feature overview" width="100%">
 </p>
 
-**Prepared release:** 1.3.1 (pending signed publication)  
-**Android requirement:** Android 10 (API 29) or newer  
-**Application ID:** `app.notchglow`
+<p align="center">
+  <a href="https://github.com/AriyanD/NotchGlow/releases"><strong>Get NotchGlow from GitHub Releases</strong></a>
+  ·
+  <a href="#features">Explore features</a>
+  ·
+  <a href="#installation">Installation guide</a>
+</p>
 
-## 💜 Support NotchGlow
-
-NotchGlow is free and built in spare time. If it is useful to you and you would like to support further development:
-
-<div align="center" dir="ltr">
-
-<table width="100%">
-<tr>
-<td width="33%" align="center" valign="top">
-
-<b dir="ltr">USDT · TRC-20</b><br><sub dir="ltr">TRON network</sub><br>&nbsp;<br>
-<img src="https://raw.githubusercontent.com/AriyanD/SpeakCoach/main/docs/QR/Tron.jpg" width="180" alt="TRON donation QR"><br>&nbsp;<br>
-<sub>TA1Sy5jxd1EM6tMiuAV186ginYpVCdE6TP</sub>
-
-</td>
-<td width="33%" align="center" valign="top">
-
-<b dir="ltr">BNB · BEP-20</b><br><sub dir="ltr">BNB Smart Chain</sub><br>&nbsp;<br>
-<img src="https://raw.githubusercontent.com/AriyanD/SpeakCoach/main/docs/QR/BNB.jpg" width="180" alt="BNB Smart Chain donation QR"><br>&nbsp;<br>
-<sub>0x8417CBbeafDB90Cd92105DEA44eEEb2434901b39</sub>
-
-</td>
-<td width="33%" align="center" valign="top">
-
-<b dir="ltr">Rial · CoffeeBede</b><br><sub dir="ltr">Donate in rials</sub><br>&nbsp;<br>
-<a href="https://www.coffeebede.com/ariyand"><img src="https://raw.githubusercontent.com/AriyanD/SpeakCoach/main/docs/QR/coffeebede.png" width="180" alt="CoffeeBede donation QR"></a><br>&nbsp;<br>
-<a href="https://www.coffeebede.com/ariyand"><b dir="ltr">☕ Buy me a coffee</b></a>
-
-</td>
-</tr>
-</table>
-
-<sub dir="ltr">⚠️ Always choose the matching network in your wallet; a transfer on the wrong network can be lost.</sub>
-
-</div>
-
-Support is entirely optional. Starring the repository, reporting bugs and sharing the app with a friend help just as much. 💜
+**Latest version:** 1.3.1 · **Android:** 10 (API 29) or newer · **Application ID:** `app.notchglow`
 
 > NotchGlow relies on Android notification access and an Accessibility overlay service. The Accessibility service is used as the overlay host; it does not inspect screen content. Notification access is required to detect incoming notifications and apply your rules.
 
-
 ## Features
 
-- Notification ring around the camera cutout, rather than a conventional full-screen notification light.
+- A customizable notification LED around the front-camera punch-hole or display cutout, instead of a conventional full-screen notification light.
 - Per-app color rules, with a default color for apps without a custom rule.
 - Multiple visual styles, including LED, Neon, Soft, Tungsten, Electric, Crystal, Frosted and Liquid.
 - Motion effects such as pulse and sweep, with appearance and motion settings that can be combined.
 - Fine control over ring size, thickness, spacing, position and other appearance settings.
 - Per-app appearance and ring configuration, including multi-color and nested-ring options where supported.
 - Updated Pixel Art experience with a refreshed collection of built-in designs, a 25-colour palette and pan/pinch-to-zoom canvas navigation.
-- Create your own custom animations with an AI chatbot: describe a scene, generate its animation JSON, then import it into NotchGlow.
+- AI-assisted custom scene animations: describe a scene in an AI chatbot, import the generated animation JSON, and create detailed moving artwork around the camera cutout.
 - Three notification display modes with different screen-on and battery-use trade-offs.
 - Refined LED glow rendering shared by the Pixel Art preview and notification ring.
-- AI-assisted Pixel Art: describe an image in an AI chat and import the generated design.
+- AI-assisted Pixel Art: describe an image in an AI chat and import the generated design into the built-in editor.
 - Preview and test actions to check the appearance before relying on live notifications.
 - Background recovery support to help restore notification monitoring after device restarts or app updates.
 
@@ -108,7 +81,7 @@ Google Play Protect may block installation of an APK downloaded outside Google P
 
 ## Installation
 
-1. Download the latest **NotchGlow-<version>.apk** from the [GitHub Releases](https://github.com/AriyanD/NotchGlow/releases) page.
+1. Open the [GitHub Releases](https://github.com/AriyanD/NotchGlow/releases) page and download the APK attached to the latest release. If a release has no APK asset yet, use the most recent release that includes one.
 2. Open the downloaded APK on your phone and approve installation from that source if Android asks.
 3. Launch NotchGlow and follow the in-app setup guide.
 4. Grant **Notification access** and enable the **NotchGlow Accessibility service**.
