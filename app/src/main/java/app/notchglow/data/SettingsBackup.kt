@@ -6,10 +6,9 @@ import org.json.JSONObject
 /**
  * Serialises the complete preference set to a portable JSON document.
  *
- * The Pixel Art gallery lives in the `pixel_art_designs` preference (plus the current canvas in
- * `pixel_art_*` and the app/contact assignments in `pixel_app_design_*` /
- * `pixel_contact_design_*`), so iterating every preference is what guarantees that user artwork
- * travels with the backup.
+ * Pixel Art designs, custom animation JSON/name records, and their app/contact assignments are
+ * stored in SharedPreferences. Serialising every supported preference therefore carries the
+ * complete user-created galleries and the rules that select them into the backup.
  */
 object SettingsBackup {
     const val FORMAT = "notchglow-settings-backup"
@@ -30,10 +29,11 @@ object SettingsBackup {
                 is Long -> entry.put("type", "long").put("value", value)
                 is Float -> entry.put("type", "float").put("value", value.toDouble())
                 is Set<*> -> {
+                    require(value.all { it is String }) { "Unsupported string-set value for key: $key" }
                     entry.put("type", "string_set")
-                    entry.put("value", JSONArray(value.filterIsInstance<String>()))
+                    entry.put("value", JSONArray(value.map { it as String }))
                 }
-                else -> return@forEach
+                else -> error("Unsupported preference type for key: $key")
             }
             values.put(key, entry)
         }
