@@ -44,6 +44,45 @@
   <img src="docs/media/poster-2-contacts-animated.webp" alt="NotchGlow per-contact notification color settings" width="100%">
 </p>
 
+<a id="support"></a>
+
+<div align="center" dir="ltr">
+
+### 💜 Support NotchGlow
+
+<sub dir="ltr">NotchGlow is free and built in spare time. If it is useful to you and you would like to support further development:</sub>
+
+<sub dir="ltr">⭐ Can't donate? You can still support NotchGlow by starring this repository, sharing the project with someone who may find it useful, or reporting a bug. Every bit of support helps!</sub>
+
+<table width="100%">
+<tr>
+<td width="33%" align="center" valign="top">
+
+<b dir="ltr">USDT · TRC-20</b><br><sub dir="ltr">TRON network</sub><br>&nbsp;<br>
+<img src="https://raw.githubusercontent.com/AriyanD/SpeakCoach/main/docs/QR/Tron.jpg" width="240" height="240" alt="TRON donation QR"><br>&nbsp;<br>
+<sub><sub>TA1Sy5jxd1EM6tMiuAV186ginYpVCdE6TP</sub></sub>
+
+</td>
+<td width="33%" align="center" valign="top">
+
+<b dir="ltr">BNB · BEP-20</b><br><sub dir="ltr">BNB Smart Chain</sub><br>&nbsp;<br>
+<img src="https://raw.githubusercontent.com/AriyanD/SpeakCoach/main/docs/QR/BNB.jpg" width="240" height="240" alt="BNB Smart Chain donation QR"><br>&nbsp;<br>
+<sub><sub>0x8417CBbeafDB90Cd92105DEA44eEEb2434901b39</sub></sub>
+
+</td>
+<td width="33%" align="center" valign="top">
+
+<b dir="ltr">Rial · CoffeeBede</b><br><sub dir="ltr">Donate in rials</sub><br>&nbsp;<br>
+<a href="https://www.coffeebede.com/ariyand"><img src="https://raw.githubusercontent.com/AriyanD/SpeakCoach/main/docs/QR/coffeebede.png" width="240" height="240" alt="CoffeeBede donation QR"></a><br>&nbsp;<br>
+<a href="https://www.coffeebede.com/ariyand"><b dir="ltr">☕ Buy me a coffee</b></a>
+
+</td>
+</tr>
+</table>
+
+<sub dir="ltr">⚠️ Always choose the matching network in your wallet; a transfer on the wrong network can be lost.</sub>
+
+</div>
 
 ## AI-assisted Pixel Art
 
@@ -170,41 +209,3 @@ Orbiting subjects automatically face along their path tangent, and unsafe root-l
 | `app/src/main/java/app/notchglow/ui/MainScreen.kt` | Settings, preview and Pixel Art interface |
 | `.github/workflows/build-apk.yml` | CI tests and APK artifacts |
 | `.github/workflows/release.yml` | Signed, versioned GitHub Releases |
-
-## 💜 Support NotchGlow
-
-NotchGlow is free and built in spare time. If it is useful to you and you would like to support further development:
-
-<div align="center" dir="ltr">
-
-<table width="100%">
-<tr>
-<td width="33%" align="center" valign="top">
-
-<b dir="ltr">USDT · TRC-20</b><br><sub dir="ltr">TRON network</sub><br>&nbsp;<br>
-<img src="https://raw.githubusercontent.com/AriyanD/SpeakCoach/main/docs/QR/Tron.jpg" width="180" alt="TRON donation QR"><br>&nbsp;<br>
-<sub>TA1Sy5jxd1EM6tMiuAV186ginYpVCdE6TP</sub>
-
-</td>
-<td width="33%" align="center" valign="top">
-
-<b dir="ltr">BNB · BEP-20</b><br><sub dir="ltr">BNB Smart Chain</sub><br>&nbsp;<br>
-<img src="https://raw.githubusercontent.com/AriyanD/SpeakCoach/main/docs/QR/BNB.jpg" width="180" alt="BNB Smart Chain donation QR"><br>&nbsp;<br>
-<sub>0x8417CBbeafDB90Cd92105DEA44eEEb2434901b39</sub>
-
-</td>
-<td width="33%" align="center" valign="top">
-
-<b dir="ltr">Rial · CoffeeBede</b><br><sub dir="ltr">Donate in rials</sub><br>&nbsp;<br>
-<a href="https://www.coffeebede.com/ariyand"><img src="https://raw.githubusercontent.com/AriyanD/SpeakCoach/main/docs/QR/coffeebede.png" width="180" alt="CoffeeBede donation QR"></a><br>&nbsp;<br>
-<a href="https://www.coffeebede.com/ariyand"><b dir="ltr">☕ Buy me a coffee</b></a>
-
-</td>
-</tr>
-</table>
-
-<sub dir="ltr">⚠️ Always choose the matching network in your wallet; a transfer on the wrong network can be lost.</sub>
-
-</div>
-
-Support is entirely optional. Starring the repository, reporting bugs and sharing the app with a friend help just as much. 💜
