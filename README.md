@@ -40,10 +40,6 @@
 - Preview and test actions to check the appearance before relying on live notifications.
 - Background recovery support to help restore notification monitoring after device restarts or app updates.
 
-<p align="center">
-  <img src="docs/media/poster-2-contacts-animated.webp" alt="NotchGlow per-contact notification color settings" width="100%">
-</p>
-
 <a id="support"></a>
 
 <div align="center" dir="ltr">
@@ -83,6 +79,12 @@
 <sub dir="ltr">⚠️ Always choose the matching network in your wallet; a transfer on the wrong network can be lost.</sub>
 
 </div>
+
+
+<p align="center">
+  <img src="docs/media/poster-2-contacts-animated.webp" alt="NotchGlow per-contact notification color settings" width="100%">
+</p>
+
 
 ## AI-assisted Pixel Art
 
