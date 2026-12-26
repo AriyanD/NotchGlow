@@ -14,11 +14,19 @@ import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import app.notchglow.data.RingSettings
 import app.notchglow.data.PixelArtMode
+import app.notchglow.ring.ColorSource
+import app.notchglow.ring.sharedPalette
 import app.notchglow.util.ServiceHealth
 
 class RingNotificationListener : NotificationListenerService() {
-    private data class ActiveNotificationColor(val packageName: String, val color: Int)
+    private data class ActiveNotificationColor(val source: ColorSource, val addedAt: Long)
     private val activeColorNotifications = LinkedHashMap<String, ActiveNotificationColor>()
+
+    /** Notifications received since the last unlock that are still posted. */
+    private fun colorSources(): List<ColorSource> {
+        activeColorNotifications.values.removeAll { it.addedAt <= unlockedAt }
+        return activeColorNotifications.values.map { it.source }
+    }
 
     // Value = when the key was registered (elapsedRealtime), so stale entries can be dropped.
     private val activeCallKeys = HashMap<String, Long>()
@@ -81,11 +89,7 @@ class RingNotificationListener : NotificationListenerService() {
         activeCallKeys.remove(sbn.key)
         trackRingNotificationRemoved(sbn)
         if (RingSettings(this).splitNotificationColors) {
-            val remainingColors = activeColorNotifications.values
-                .distinctBy { it.packageName }
-                .takeLast(5)
-                .map { it.color }
-            RingAccessibilityService.instance?.updateNotificationColors(remainingColors)
+            RingAccessibilityService.instance?.updateNotificationColors(colorSources())
         }
         super.onNotificationRemoved(sbn, rankingMap)
     }
@@ -169,14 +173,12 @@ class RingNotificationListener : NotificationListenerService() {
         if (isDuplicate(sbn, sender)) return
         val color = settings.resolveColor(pkg, notification.color, sender)
         val notificationColors = if (settings.splitNotificationColors) {
-            activeColorNotifications[sbn.key] = ActiveNotificationColor(pkg, color)
+            activeColorNotifications[sbn.key] = ActiveNotificationColor(
+                ColorSource(pkg, sender, color), SystemClock.elapsedRealtime())
             while (activeColorNotifications.size > 32) {
                 activeColorNotifications.remove(activeColorNotifications.keys.first())
             }
-            activeColorNotifications.values
-                .distinctBy { it.packageName }
-                .takeLast(5)
-                .map { it.color }
+            settings.sharedPalette(pkg, sender, colorSources())
         } else {
             activeColorNotifications.clear()
             emptyList()
@@ -321,6 +323,8 @@ class RingNotificationListener : NotificationListenerService() {
             "com.oneplus.deskclock", "com.coloros.alarmclock", "com.huawei.deskclock"
         )
         @Volatile var connected = false
+        /** elapsedRealtime of the last unlock; older notifications no longer mix colors. */
+        @Volatile var unlockedAt = 0L
         /** Number of still-posted notifications that triggered a ring (read by the overlay service). */
         @Volatile var trackedRingKeyCount = 0
     }

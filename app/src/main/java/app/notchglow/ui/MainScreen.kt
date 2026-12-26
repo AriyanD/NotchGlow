@@ -708,7 +708,7 @@ fun MainScreen(settings: RingSettings) {
                             settings.splitNotificationColors = it
                         }
                         if (splitNotificationColors) {
-                            Text("When 2–5 different apps have active notifications, the ring can be divided into sections using each app's color. This global behavior is used only when the notifying app has no app-specific appearance or contact color.", style = MaterialTheme.typography.bodySmall)
+                            Text("When apps or contacts with the same effect and motion have pending notifications, the ring combines their colors (up to 5). Different effects are never mixed.", style = MaterialTheme.typography.bodySmall)
                         }
                     }
                 }
