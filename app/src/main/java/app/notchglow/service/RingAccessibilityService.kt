@@ -32,6 +32,9 @@ import android.view.View
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import androidx.core.graphics.drawable.toBitmap
+import app.notchglow.ring.ColorSource
+import app.notchglow.ring.ringLook
+import app.notchglow.ring.sharedPalette
 import app.notchglow.data.BlinkRenderQuality
 import app.notchglow.data.NotificationMergeStyle
 import app.notchglow.data.PixelArtDesign
@@ -264,6 +267,7 @@ class RingAccessibilityService : AccessibilityService() {
                     }
                 }
                 Intent.ACTION_USER_PRESENT -> handler.post {
+                    RingNotificationListener.unlockedAt = SystemClock.elapsedRealtime()
                     cancelPeriodicSchedule()
                     cooldownUntil.clear()
                     suppressed.clear()
@@ -790,22 +794,15 @@ class RingAccessibilityService : AccessibilityService() {
             val designs = requests.map { settings.resolvePixelArtDesign(it.sourcePackage, it.senderName)?.id }
             if (designs.distinct().size > 1) return false
         }
-        for (request in requests) {
+        val looks = requests.map { request ->
             val pkg = request.sourcePackage ?: return false
-            if (settings.hasAppAppearanceOverride(pkg)) return false
-            if (settings.appColor(pkg) != null) return false
-            if (settings.appPixelArtDesign(pkg) != null) return false
-            val sender = request.senderName
-            if (!sender.isNullOrBlank() && settings.isContactCustomized(pkg, sender)) return false
+            settings.ringLook(pkg, request.senderName)
         }
-        return requests.map { it.color }.distinct().size in 2..5
+        // Different effects or motions keep their separate (sequential) rings.
+        return looks.distinct().size == 1 && requests.last().notificationColors.size > 1
     }
 
-    private fun mergeSpecs(requests: List<RingRequest>): OverlaySpec {
-        val primary = requests.last()
-        val colors = requests.map { it.color }.distinct().take(5)
-        return OverlaySpec(primary.color, primary.sourcePackage, colors, primary.senderName)
-    }
+    private fun mergeSpecs(requests: List<RingRequest>): OverlaySpec = requests.last().toSpec()
 
     private fun suppressForCooldown(request: RingRequest, until: Long) {
         val pkg = request.sourcePackage ?: return
@@ -985,19 +982,30 @@ class RingAccessibilityService : AccessibilityService() {
     }
 
     /** Re-resolve the visible ring after one of the active notifications is dismissed. */
-    fun updateNotificationColors(colors: List<Int>) {
+    fun updateNotificationColors(sources: List<ColorSource>) {
         handler.post {
             if (previewActive || userWakePending) return@post
             val settings = RingSettings(this)
-            if (colors.size == 1) {
-                val pkg = currentSourcePackage
-                val sender = currentSenderName
-                val hasContactRule = pkg != null && !sender.isNullOrBlank() &&
-                    settings.contactColor(pkg, sender) != null
-                val hasAppRule = pkg?.let(settings::hasAppAppearanceOverride) == true
-                if (!hasContactRule && !hasAppRule) currentBaseColor = colors.first()
+            val pkg = currentSourcePackage ?: return@post
+            // If the shown notification is gone, hand the ring to a remaining one with the same look.
+            if (currentSpecs.size == 1 && sources.none { it.pkg == pkg && it.sender == currentSenderName }) {
+                val look = settings.ringLook(pkg, currentSenderName)
+                sources.lastOrNull { settings.ringLook(it.pkg, it.sender) == look }?.let {
+                    currentSourcePackage = it.pkg
+                    currentSenderName = it.sender
+                    currentBaseColor = it.color
+                    currentSpecs = listOf(OverlaySpec(it.color, it.pkg, emptyList(), it.sender))
+                    currentSpecIndex = 0
+                    periodicSpecs = periodicSpecs.take(1).map { _ -> currentSpecs[0] }
+                }
             }
-            currentNotificationColors = colors
+            val recolor = { spec: OverlaySpec ->
+                spec.pkg?.let { spec.copy(colors = settings.sharedPalette(it, spec.sender, sources)) } ?: spec
+            }
+            currentSpecs = currentSpecs.map(recolor)
+            periodicSpecs = periodicSpecs.map(recolor)
+            val shownPkg = currentSourcePackage ?: return@post
+            currentNotificationColors = settings.sharedPalette(shownPkg, currentSenderName, sources)
             val view = ringView ?: return@post
             configureAppearance(view, settings, currentSourcePackage, currentSenderName,
                 currentBaseColor, currentNotificationColors)
