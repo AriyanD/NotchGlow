@@ -3,6 +3,10 @@ package app.notchglow.ring
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
+import android.graphics.Matrix
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
+import android.graphics.SweepGradient
 import android.graphics.RadialGradient
 import android.graphics.Shader
 import android.graphics.Paint
@@ -18,17 +22,46 @@ import kotlin.math.sin
  * Renders a hierarchical scene graph. Parent transforms are inherited by child parts, so a
  * character can travel as one object while its tail/fins animate locally.
  */
-internal class CustomSceneAnimationRenderer(private val spec: CustomSceneSpec) : ThemeRenderer() {
+internal class CustomSceneAnimationRenderer(
+    private val spec: CustomSceneSpec,
+    /** Lower bound of the drawing area, for artwork whose path points reach past their `size`. */
+    private val minExtent: Float = 0f,
+    /** Whether the "Sweep" motion effect adds a rotating highlight over the artwork. */
+    private val sweepHighlight: Boolean = false
+) : ThemeRenderer() {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val path = Path()
     private val oval = RectF()
+    private val sweepPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val sweepMatrix = Matrix()
+    private var sweepShader: SweepGradient? = null
 
-    override fun extent(p: ThemeParams): Float = spec.extent
+    override fun extent(p: ThemeParams): Float = max(spec.extent, minExtent)
 
     override fun render(canvas: Canvas, p: ThemeParams) {
         val time = if (spec.animated) t else 0f
         spec.nodes.forEach { drawNode(canvas, it, time, p, 0) }
         paint.shader = null
+        if (sweepHighlight && p.sweep) drawSweep(canvas, extent(p))
+    }
+
+    /**
+     * A highlight with a fading tail that circles the camera once every 1.8 s. SRC_ATOP limits it
+     * to pixels the scene already painted (the caller draws each theme into its own layer).
+     */
+    private fun drawSweep(canvas: Canvas, radius: Float) {
+        val shader = sweepShader ?: SweepGradient(
+            0f, 0f,
+            intArrayOf(0xB3FFFFFF.toInt(), 0x00FFFFFF, 0x00FFFFFF, 0x2EFFFFFF, 0xB3FFFFFF.toInt()),
+            floatArrayOf(0f, 0.03f, 0.69f, 0.85f, 1f)
+        ).also {
+            sweepShader = it
+            sweepPaint.shader = it
+            sweepPaint.xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_ATOP)
+        }
+        sweepMatrix.setRotate(-90f + (t % SWEEP_SECONDS) / SWEEP_SECONDS * 360f)
+        shader.setLocalMatrix(sweepMatrix)
+        canvas.drawCircle(0f, 0f, radius * 1.5f, sweepPaint)
     }
 
     private fun drawNode(
@@ -276,4 +309,8 @@ internal class CustomSceneAnimationRenderer(private val spec: CustomSceneSpec) :
 
     private fun withAlpha(color: Int, alpha: Float): Int =
         Color.argb((Color.alpha(color) * alpha).toInt().coerceIn(0, 255), Color.red(color), Color.green(color), Color.blue(color))
+
+    private companion object {
+        const val SWEEP_SECONDS = 1.8f
+    }
 }

@@ -20,7 +20,7 @@
   <a href="#installation">Installation guide</a>
 </p>
 
-**Latest version:** 1.3.1 · **Android:** 10 (API 29) or newer · **Application ID:** `app.notchglow`
+**Latest version:** 1.3.2 · **Android:** 10 (API 29) or newer · **Application ID:** `app.notchglow`
 
 > NotchGlow relies on Android notification access and an Accessibility overlay service. The Accessibility service is used as the overlay host; it does not inspect screen content. Notification access is required to detect incoming notifications and apply your rules.
 
@@ -28,7 +28,7 @@
 
 - A customizable notification LED around the front-camera punch-hole or display cutout, instead of a conventional full-screen notification light.
 - Per-app color rules, with a default color for apps without a custom rule.
-- Multiple visual styles, including LED, Neon, Soft, Tungsten, Electric, Crystal, Frosted and Liquid.
+- Multiple visual styles, including LED, Neon, Tungsten, Soft Light, Frosted, Water Waves, Liquid, Volcano and Crystal.
 - Motion effects such as pulse and sweep, with appearance and motion settings that can be combined.
 - Fine control over ring size, thickness, spacing, position and other appearance settings.
 - Per-app appearance and ring configuration, including multi-color and nested-ring options where supported.
