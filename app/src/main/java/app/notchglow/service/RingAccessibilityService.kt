@@ -1116,7 +1116,11 @@ class RingAccessibilityService : AccessibilityService() {
             if (!continuePeriodic) cancelPeriodicSchedule()
             // A new notification starts a fresh overlay session; do not carry
             // a stale black-screen state over from the previous ring.
-            removeOverlay(clearBlackSession = true)
+            // Keep the outgoing black overlay attached until its replacement has drawn.
+            val outgoing = if (ownSessionActive) ringView else null
+            if (outgoing != null) ringView = null
+            removeOverlay(clearBlackSession = true, handover = outgoing != null)
+            retiringView = outgoing
             previewActive = preview
             activeMode = if (preview) null else mode
             currentSpecs = specs
@@ -1169,6 +1173,7 @@ class RingAccessibilityService : AccessibilityService() {
             try {
                 wm.addView(view, layoutParams)
                 ringView = view
+                if (outgoing != null) handler.postDelayed(retireViewRunnable, HANDOVER_MS)
                 if (!preview) refreshOverlayBrightness()
                 if (!preview && keyguardLocked && settings.doubleTapReveal) addRevealCatcher()
                 // Attach the black, show-when-locked overlay before waking the panel.
@@ -1554,7 +1559,21 @@ class RingAccessibilityService : AccessibilityService() {
         removeOverlay(clearBlackSession = true)
     }
 
-    private fun removeOverlay(clearBlackSession: Boolean) {
+    /** Previous overlay, kept underneath until its replacement has drawn. */
+    private var retiringView: RingView? = null
+    private val retireViewRunnable = Runnable { removeRetiringView() }
+
+    private fun removeRetiringView() {
+        handler.removeCallbacks(retireViewRunnable)
+        retiringView?.let {
+            it.stop()
+            runCatching { wm.removeView(it) }
+        }
+        retiringView = null
+    }
+
+    private fun removeOverlay(clearBlackSession: Boolean, handover: Boolean = false) {
+        removeRetiringView()
         handler.removeCallbacks(sleepFallbackRunnable)
         sleepingAfterClear = false
         handler.removeCallbacks(displayEndRunnable)
@@ -1566,7 +1585,8 @@ class RingAccessibilityService : AccessibilityService() {
         ringView = null
         removeRevealCatcher()
         releaseWake()
-        restoreSystemBrightness()
+        // Keep the current brightness during a seamless overlay handover.
+        if (!handover) restoreSystemBrightness()
         if (clearBlackSession) {
             keepBlackScreenSessionCleanup()
         }
@@ -1602,6 +1622,7 @@ class RingAccessibilityService : AccessibilityService() {
     }
 
     companion object {
+        private const val HANDOVER_MS = 350L
         private const val TAG = "NotchGlow"
         private const val PENDING_TTL_MS = 15_000L
         /** Must match the preferences file used by RingSettings. */
