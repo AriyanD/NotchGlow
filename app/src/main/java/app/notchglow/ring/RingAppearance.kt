@@ -44,7 +44,6 @@ fun configureRingAppearance(
     val appColor = pkg?.let(settings::appColor)
     val appMultiColor = pkg?.let(settings::isAppMultiColorEnabled) == true
     val appNestedRings = pkg?.let(settings::isAppNestedRingsEnabled) == true
-    val hasAppOverride = pkg?.let(settings::hasAppAppearanceOverride) == true
 
     val baseColor = contactColor ?: appColor ?: notificationColor
     view.ringColor = baseColor or (0xFF shl 24)
@@ -53,6 +52,12 @@ fun configureRingAppearance(
         (settings.hasCustomDefaultColor() && notificationColor == settings.defaultColor)
 
     when {
+        // Already filtered by sharedPalette(): only same-looking notifications are combined.
+        notificationColors.size > 1 -> {
+            view.segmentCount = notificationColors.size
+            view.segmentColors = notificationColors
+            view.blendSegments = false
+        }
         contactMultiColor && hasSender -> {
             val count = if (draft != null) draft.segmentCount else settings.contactSegmentCount(pkg!!, senderName!!)
             view.segmentCount = count
@@ -77,11 +82,6 @@ fun configureRingAppearance(
         appColor != null -> {
             view.segmentCount = 1
             view.segmentColors = emptyList()
-            view.blendSegments = false
-        }
-        settings.splitNotificationColors && !hasAppOverride && !contactCustomized && notificationColors.size in 2..5 -> {
-            view.segmentCount = notificationColors.size
-            view.segmentColors = notificationColors.take(5)
             view.blendSegments = false
         }
         else -> {
