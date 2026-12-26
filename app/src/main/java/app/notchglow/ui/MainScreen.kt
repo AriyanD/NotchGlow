@@ -603,7 +603,7 @@ fun MainScreen(settings: RingSettings) {
 
             item {
                 SectionCard("Ring structure") {
-                    val customScene = visualStyle in RingStyle.customSlots
+                    val customScene = visualStyle in RingStyle.customSlots || visualStyle in RingStyle.sceneStyles
                     Column(verticalArrangement = Arrangement.spacedBy(LabelGap)) {
                         SubHeading("Multi-color ring")
                         Text(
@@ -789,7 +789,7 @@ fun MainScreen(settings: RingSettings) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                         Button(onClick = { exportBackupLauncher.launch("notchglow-settings-backup.json") }) { Text("Export backup") }
                         Spacer(Modifier.width(10.dp))
-                        TextButton(onClick = { importBackupLauncher.launch(arrayOf("application/json", "text/*")) }) { Text("Restore backup") }
+                        Button(onClick = { importBackupLauncher.launch(arrayOf("application/json", "text/*")) }) { Text("Restore backup") }
                     }
                 }
             }
@@ -3034,8 +3034,12 @@ private val LabelGap = 6.dp
 /** Gap between unrelated groups (always larger than [LabelGap]). */
 private val GroupGap = 16.dp
 
-private fun styleLabel(style: RingStyle) =
-    style.name.lowercase().replace('_', ' ').replaceFirstChar { it.uppercase() }
+private fun styleLabel(style: RingStyle) = when (style) {
+    RingStyle.LED -> "LED"
+    RingStyle.SOFT -> "Soft Light"
+    RingStyle.WAVES -> "Water Waves"
+    else -> style.name.lowercase().replace('_', ' ').replaceFirstChar { it.uppercase() }
+}
 private val motionOptions = listOf(RingStyle.SOLID, RingStyle.PULSE, RingStyle.SWEEP)
 
 @Composable
@@ -3792,9 +3796,10 @@ private fun AddAnimationsPanel(store: RingSettings, usedSlots: Int, onChanged: (
 private fun VisualStyleNote(style: RingStyle) {
     val text = when (style) {
         RingStyle.GALAXY -> "Galaxy: Earth is blue and green by default. Pick an app color, a contact color or a default ring color (with \"Use notification app's accent color\" off) to recolor it. More rings add Mars, Jupiter and Saturn; a thicker ring moves the orbits further from the Sun."
-        RingStyle.ELECTRIC -> "Electric: a bright animated plasma halo with branching arcs and jagged lightning bolts that crackle around the camera. Multi-color sections give the arcs and branches different hues."
-        RingStyle.CRYSTAL -> "Crystal: a cluster of faceted quartz-like crystals grows around the camera. The facets catch shifting highlights as the sweep motion moves around the camera."
-        RingStyle.LIQUID -> "Liquid: a flowing, fluid ring with a shifting contour and a smooth color sheen that moves continuously around the camera."
+        RingStyle.WAVES -> "Water Waves: rain drops ripple across a pond around the camera. More rings add wider waves."
+        RingStyle.CRYSTAL -> "Crystal: a quartz crown grows around the camera. Sweep sends a highlight around the crystals. More rings add crystal layers."
+        RingStyle.LIQUID -> "Liquid: fluid segments pulse and flow around the camera. More rings add outer layers."
+        RingStyle.VOLCANO -> "Volcano: a smoking crater with glowing lava around the camera. More rings add detail."
         RingStyle.FROSTED -> "Frosted: a translucent frosted-glass layer with soft highlights and a flowing color sheen. Multi-color sections flow around every ring, and up to four nested rings can each keep their own color."
         RingStyle.AQUARIUM -> "Aquarium: animated clownfish, bubbles and sea anemones surround the camera. Choose a ring color to recolor the anemone tentacles, or enable multi-color sections to give each tentacle cluster its own color; the fish and water retain their natural colors."
         RingStyle.JELLYFISH -> "Jellyfish: a glowing jellyfish swims around the camera with seven flowing tentacles. Multi-color sections assign different colors to its tentacles."

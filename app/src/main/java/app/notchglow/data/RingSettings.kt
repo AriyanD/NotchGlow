@@ -527,7 +527,6 @@ class RingSettings(context: Context) {
         val alreadyMigratedV2 = prefs.getBoolean("visual_style_names_migrated_v2", false)
         val stored = prefs.getString("visual_style", null) ?: prefs.getString("style", null)
         val migrated = when (stored) {
-            "CRYSTAL" -> RingStyle.ELECTRIC
             "GLASS", "FROSTED_GLASS", "PRISM" -> if (!alreadyMigratedV2) RingStyle.NEON else null
             "NEON" -> if (!alreadyMigratedV2) RingStyle.LED else null
             "SOFT" -> if (!alreadyMigratedV2) RingStyle.SOFT else null
