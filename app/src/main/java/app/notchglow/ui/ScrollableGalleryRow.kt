@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -159,7 +158,7 @@ fun ScrollableGalleryRow(
 @Composable
 private fun GalleryArrow(glyph: String, label: String, modifier: Modifier, onClick: () -> Unit) {
     Box(
-        modifier.size(28.dp).clip(CircleShape)
+        modifier.size(34.dp).clip(RoundedCornerShape(9.dp))
             .background(Color(0xCC000000))
             .clickable(onClickLabel = label, onClick = onClick),
         contentAlignment = Alignment.Center

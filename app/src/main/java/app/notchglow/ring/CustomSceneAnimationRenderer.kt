@@ -38,8 +38,11 @@ internal class CustomSceneAnimationRenderer(
 
     override fun extent(p: ThemeParams): Float = max(spec.extent, minExtent)
 
+    // Only the offscreen gallery renderer sets this. Live overlays keep using the animation clock.
+    internal var thumbnailTimeSeconds: Float? = null
+
     override fun render(canvas: Canvas, p: ThemeParams) {
-        val time = if (spec.animated) t else 0f
+        val time = if (spec.animated) (thumbnailTimeSeconds ?: t) else 0f
         spec.nodes.forEach { drawNode(canvas, it, time, p, 0) }
         paint.shader = null
         if (sweepHighlight && p.sweep) drawSweep(canvas, extent(p))
