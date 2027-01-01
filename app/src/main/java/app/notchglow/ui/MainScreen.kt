@@ -39,8 +39,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -291,7 +290,6 @@ private fun loadApps(ctx: Context): List<AppInfo> {
         .sortedBy { it.label.lowercase() }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun MainScreen(settings: RingSettings) {
     val ctx = LocalContext.current
@@ -1034,6 +1032,10 @@ fun MainScreen(settings: RingSettings) {
                         active = displayMode == RingDisplayMode.ALWAYS_ON,
                         onEnable = { displayMode = RingDisplayMode.ALWAYS_ON; settings.ringDisplayMode = RingDisplayMode.ALWAYS_ON }
                     ) {
+                        Text(
+                            "OLED tip: Leaving a bright, static effect on for a long time can cause burn-in. Try a moving effect, lower the brightness or set a time limit.",
+                            style = MaterialTheme.typography.bodySmall, color = StudioColors.tertiary
+                        )
                         Text("Stay on for", style = MaterialTheme.typography.titleSmall)
                         OptionGrid(listOf(2, 5, 10, 15, 0), 3,
                             isSelected = { alwaysTimeoutMinutes == it },
@@ -1137,9 +1139,17 @@ fun MainScreen(settings: RingSettings) {
             item {
                 SectionCard("Backup and restore") {
                     Text("Backup includes all preferences, app/contact customizations, the complete saved Pixel Art gallery, the current Pixel Art canvas and every app/contact Pixel Art assignment. Built-in Pixel Art presets are part of the app and are always available after a restore.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = { exportBackupLauncher.launch("notchglow-settings-backup.json") }) { Text("Export backup") }
-                        Button(onClick = { importBackupLauncher.launch(arrayOf("application/json", "text/*")) }) { Text("Restore backup") }
+                    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        val half = Modifier.weight(1f).fillMaxHeight()
+                        val inset = PaddingValues(horizontal = 8.dp, vertical = 10.dp)
+                        androidx.compose.material3.Button(
+                            onClick = { exportBackupLauncher.launch("notchglow-settings-backup.json") },
+                            modifier = half, shape = ControlShape, contentPadding = inset
+                        ) { Text("Export backup", textAlign = TextAlign.Center) }
+                        androidx.compose.material3.Button(
+                            onClick = { importBackupLauncher.launch(arrayOf("application/json", "text/*")) },
+                            modifier = half, shape = ControlShape, contentPadding = inset
+                        ) { Text("Restore backup", textAlign = TextAlign.Center) }
                     }
                 }
             }
@@ -3536,7 +3546,7 @@ private fun VisualEffects(
         }
         EffectGallery(store, customs, selected, expanded, allowDelete = expanded && showCustomManager,
             label = ::styleLabel, onSelect = onSelect, onDelete = { pendingDelete = it })
-        if (expanded && showCustomManager) {
+        if (showCustomManager) {
             AddAnimationsPanel(store, customs.size) { customs = store.customAnimations() }
         }
         footer()
@@ -3591,13 +3601,14 @@ private fun AddAnimationsPanel(store: RingSettings, usedSlots: Int, onChanged: (
         Modifier.fillMaxWidth().clip(cardShape)
             .background(StudioColors.surfaceVariant)
             .border(1.dp, MaterialTheme.colorScheme.outlineVariant, cardShape)
-            .padding(12.dp),
+            .padding(bottom = if (expanded) 12.dp else 0.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Box(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
-                .clickable { expanded = !expanded }
-                .padding(vertical = 6.dp),
+            Modifier.fillMaxWidth()
+                .semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" }
+                .clickable(role = Role.Button) { expanded = !expanded }
+                .heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 6.dp),
             contentAlignment = Alignment.Center
         ) {
             Text(
@@ -3610,19 +3621,22 @@ private fun AddAnimationsPanel(store: RingSettings, usedSlots: Int, onChanged: (
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (expanded) {
-            Text("Copy the prompt below and send it to any AI chat exactly as it is. It guides the AI to create a complete illustrated character scene with coordinated movement, camera clearance, tangent-oriented orbiting, and optional ring and multi-color assignments. Import the generated scene JSON file; it will appear in the list above.",
+            Text("Copy the prompt into an AI chat, then import the scene JSON it creates. Your animation will appear in the gallery above.",
+                modifier = Modifier.padding(horizontal = 12.dp),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ChipGap)) {
-                OptionChip("Copy prompt", selected = false, modifier = Modifier.weight(1f)) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(ChipGap)) {
+                val inset = PaddingValues(horizontal = 6.dp, vertical = 10.dp)
+                OutlinedButton(shape = ControlShape, modifier = Modifier.weight(1f), contentPadding = inset, onClick = {
                     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                     clipboard.setPrimaryClip(ClipData.newPlainText("Animation AI prompt", AI_ANIMATION_PROMPT))
                     Toast.makeText(context, "Prompt copied. Paste it into an AI chat and send it as it is.", Toast.LENGTH_LONG).show()
-                }
-                OptionChip("Import animation", selected = false, modifier = Modifier.weight(1f)) {
+                }) { Text("Copy prompt", textAlign = TextAlign.Center) }
+                OutlinedButton(shape = ControlShape, modifier = Modifier.weight(1f), contentPadding = inset, onClick = {
                     importLauncher.launch(arrayOf("application/json", "text/plain", "text/*", "*/*"))
-                }
+                }) { Text("Import animation", textAlign = TextAlign.Center) }
             }
-            Text("$usedSlots of ${RingStyle.customSlots.size} slots used. Delete an animation with the × on its button to free a slot.",
+            Text("$usedSlots of ${RingStyle.customSlots.size} slots used. To delete an animation, open All effects and tap × on its tile.",
+                modifier = Modifier.padding(horizontal = 12.dp),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
