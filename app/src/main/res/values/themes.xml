@@ -1,3 +1,6 @@
 <resources>
-    <style name="Theme.NotchGlow" parent="android:Theme.Material.NoActionBar" />
+    <style name="Theme.NotchGlow" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#050706</item>
+        <item name="android:colorAccent">#7FAE7A</item>
+    </style>
 </resources>

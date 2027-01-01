@@ -99,7 +99,8 @@ class RingSettings(context: Context) {
         // Per-app on/off choices are now stored separately for the all-on and all-off modes so
         // switching the global default no longer wipes the individual choices. Move the old
         // single-mode overrides into the mode that is active right now.
-        val legacyRingOverrides = prefs.all.keys.filter { it.startsWith("app_enabled_") }
+        val saved = prefs.all
+        val legacyRingOverrides = saved.keys.filter { it.startsWith("app_enabled_") }
         if (legacyRingOverrides.isNotEmpty()) {
             val editor = prefs.edit()
             val prefix = if (prefs.getBoolean("all_apps_default_enabled", true)) "app_override_on_" else "app_override_off_"
@@ -110,7 +111,7 @@ class RingSettings(context: Context) {
             }
             editor.apply()
         }
-        val legacyPixelOverrides = prefs.all.keys.filter { it.startsWith("pixel_app_enabled_") }
+        val legacyPixelOverrides = saved.keys.filter { it.startsWith("pixel_app_enabled_") }
         if (legacyPixelOverrides.isNotEmpty()) {
             val editor = prefs.edit()
             legacyPixelOverrides.forEach { key ->
@@ -122,7 +123,24 @@ class RingSettings(context: Context) {
             }
             editor.apply()
         }
+        if (saved.containsValue("SOFT")) {
+            prefs.edit().also { migrateRetiredEffect(saved, it) }.apply()
+        }
         purgeInvalidCustomSceneData()
+    }
+
+    // Only change effect selections, never user-provided names or scene data.
+    private fun migrateRetiredEffect(values: Map<String, *>, editor: android.content.SharedPreferences.Editor) {
+        for ((key, value) in values) {
+            if (value != "SOFT") continue
+            when {
+                key == "style" -> editor.remove(key)
+                key == "visual_style" -> editor.putString(key, RingStyle.NEON.name)
+                    .putBoolean("visual_style_names_migrated_v3", true)
+                key.startsWith("app_visual_style_") || key.startsWith("contact_visual_style_") ->
+                    editor.putString(key, RingStyle.NEON.name)
+            }
+        }
     }
 
     /** Permanently removes obsolete or broken custom-animation records without touching other settings. */
@@ -384,6 +402,7 @@ class RingSettings(context: Context) {
                 else -> error("Unsupported preference type")
             }
         }
+        migrateRetiredEffect(values, editor)
         editor.commit()
     }.getOrDefault(false)
 
@@ -529,7 +548,6 @@ class RingSettings(context: Context) {
         val migrated = when (stored) {
             "GLASS", "FROSTED_GLASS", "PRISM" -> if (!alreadyMigratedV2) RingStyle.NEON else null
             "NEON" -> if (!alreadyMigratedV2) RingStyle.LED else null
-            "SOFT" -> if (!alreadyMigratedV2) RingStyle.SOFT else null
             "LED" -> if (!alreadyMigratedV2) RingStyle.LED else null
             else -> null
         }

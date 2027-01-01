@@ -2,7 +2,7 @@ package app.notchglow.ring
 
 enum class RingStyle {
     SOLID, PULSE, SWEEP,
-    NEON, LED, SOFT, TUNGSTEN, CRYSTAL,
+    NEON, LED, TUNGSTEN, CRYSTAL,
     FROSTED, LIQUID,
     // Animated themes (artwork-style effects around the camera).
     GALAXY, FIRE, HEARTS, POOP, AQUARIUM, VINES, BLACK_HOLE, JELLYFISH,
@@ -15,7 +15,7 @@ enum class RingStyle {
     GLASS, FROSTED_GLASS, PRISM;
 
     val supportsMultiColor: Boolean
-        get() = this in setOf(SOLID, PULSE, SWEEP, NEON, LED, SOFT, TUNGSTEN, FROSTED,
+        get() = this in setOf(SOLID, PULSE, SWEEP, NEON, LED, TUNGSTEN, FROSTED,
             AQUARIUM, VINES, FIRE, JELLYFISH, LIGHTNING, SPIDER_WEB) || this in sceneStyles || this in customSlots
 
     /**
@@ -34,7 +34,7 @@ enum class RingStyle {
      * ignore it must disable the Sweep button instead of pretending to run it.
      */
     val supportsSweep: Boolean
-        get() = this in setOf(LED, NEON, SOFT, TUNGSTEN, CRYSTAL, FROSTED,
+        get() = this in setOf(LED, NEON, TUNGSTEN, CRYSTAL, FROSTED,
             FIRE, LIGHTNING)
 
     companion object {
@@ -46,7 +46,7 @@ enum class RingStyle {
         /** The built-in styles shown in the fixed "Visual effects" grid. */
         val builtinVisualStyles: List<RingStyle> =
             listOf(
-                LED, NEON, TUNGSTEN, SOFT, FROSTED,
+                LED, NEON, TUNGSTEN, FROSTED,
                 LIGHTNING, WAVES, JELLYFISH, AQUARIUM, LIQUID, VINES, SPIDER_WEB,
                 GALAXY, BLACK_HOLE, VOLCANO, FIRE, CRYSTAL, HEARTS, POOP
             )

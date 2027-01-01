@@ -30,7 +30,7 @@ import kotlin.math.min
 import kotlin.math.sin
 
 /** Visual styles whose artwork stays inside the ring bounds, so a partial invalidate is safe. */
-private val SIMPLE_RING_STYLES = setOf(RingStyle.LED, RingStyle.NEON, RingStyle.SOFT, RingStyle.TUNGSTEN)
+private val SIMPLE_RING_STYLES = setOf(RingStyle.LED, RingStyle.NEON, RingStyle.TUNGSTEN)
 
 class RingView(context: Context) : View(context) {
     var ringColor: Int = Color.CYAN
@@ -407,7 +407,6 @@ class RingView(context: Context) : View(context) {
                 oval.set(cx - radius, cy - radius, cx + radius, cy + radius)
                 var alpha = if (previewMode) 1f else env
                 if (motionStyle == RingStyle.PULSE) alpha *= pulse
-                if (!previewMode && visualStyle == RingStyle.SOFT) alpha *= 0.72f
                 val baseColor = if (nestedColors.isNotEmpty()) nestedColors[ringIndex] else ringColor
                 drawLayer(canvas, radius, baseColor, alpha, ringIndex)
             }
@@ -663,13 +662,6 @@ class RingView(context: Context) : View(context) {
                     paint.clearShadowLayer()
                 }
                 RingStyle.TUNGSTEN -> drawTungstenArc(canvas, radius, start, sweep, segmentColor, alpha)
-                RingStyle.SOFT -> {
-                    paint.strokeWidth = thicknessPx * 1.25f
-                    paint.color = ColorUtils.setAlphaComponent(segmentColor, (alpha * 170).toInt().coerceIn(0,255))
-                    paint.setShadowLayer(thicknessPx * 3.5f, 0f, 0f, ColorUtils.setAlphaComponent(segmentColor, (alpha * 170).toInt().coerceIn(0, 255)))
-                    canvas.drawArc(oval, start, sweep, false, paint)
-                    paint.clearShadowLayer()
-                }
                 else -> {
                     paint.strokeWidth = thicknessPx
                     paint.color = ColorUtils.setAlphaComponent(segmentColor, (alpha * 255).toInt().coerceIn(0,255))
@@ -903,7 +895,6 @@ class RingView(context: Context) : View(context) {
         paint.style = Paint.Style.STROKE
         paint.strokeWidth = when (visualStyle) {
             RingStyle.NEON -> thicknessPx * 0.82f
-            RingStyle.SOFT -> thicknessPx * 1.12f
             RingStyle.TUNGSTEN -> max(1.2f, thicknessPx * 0.48f)
             else -> thicknessPx
         }
@@ -944,7 +935,6 @@ class RingView(context: Context) : View(context) {
         val glowColor = blended.first()
         val blur = when (visualStyle) {
             RingStyle.LED -> thicknessPx * 4f
-            RingStyle.SOFT -> thicknessPx * 5f
             RingStyle.NEON -> thicknessPx * 2.8f
             else -> thicknessPx * 2f
         }

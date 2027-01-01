@@ -25,6 +25,7 @@ on:
       - final
       - final3
       - feature/battery-modes
+      - feature/notchglow-ui-v3
       - main
   workflow_dispatch:
 
