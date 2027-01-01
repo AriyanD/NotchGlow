@@ -16,8 +16,10 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -2317,7 +2319,7 @@ private fun PixelArtScreen(settings: RingSettings, apps: List<AppInfo>, modifier
                                 Modifier.requiredWidth(canvasWidth).requiredHeight(canvasHeight)
                                     .offset { IntOffset(panX.roundToInt(), panY.roundToInt()) }
                                     .clip(RoundedCornerShape(10.dp))
-                                    .background(Color(0xFF18191B))
+                                    .background(StudioColors.surfaceVariant)
                                     .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(10.dp))
                                     .then(
                                         if (canvasTool == CanvasTool.PAINT) Modifier.pointerInput(rows, columns, selectedColor, locked) {
@@ -2970,7 +2972,6 @@ private val GroupGap = 12.dp
 
 private fun styleLabel(style: RingStyle) = when (style) {
     RingStyle.LED -> "LED"
-    RingStyle.SOFT -> "Soft Light"
     RingStyle.WAVES -> "Water Waves"
     else -> style.name.lowercase().replace('_', ' ').replaceFirstChar { it.uppercase() }
 }
@@ -3145,20 +3146,41 @@ private fun NotchBottomBar(selectedTab: MainTab, onSelect: (MainTab) -> Unit) {
     NavigationBar(containerColor = StudioColors.surface, tonalElevation = 0.dp) {
         listOf(MainTab.NOTCH_GLOW to "Glow", MainTab.PIXEL_ART to "Pixel Art",
             MainTab.SETTINGS to "Settings", MainTab.ABOUT_APP to "About").forEach { (tab, label) ->
-            NavigationBarItem(
-                selected = selectedTab == tab, onClick = { onSelect(tab) },
-                icon = {
-                    Box(Modifier.size(58.dp, 32.dp)
-                        .then(if (selectedTab == tab) Modifier.background(SelectedBrush, ControlShape) else Modifier),
-                        contentAlignment = Alignment.Center) {
-                        Icon(painterResource(tabIconRes(tab)), contentDescription = null)
-                    }
-                },
-                label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                colors = NavigationBarItemDefaults.colors(selectedIconColor = StudioColors.primary,
-                    selectedTextColor = StudioColors.primary, indicatorColor = Color.Transparent,
-                    unselectedIconColor = StudioColors.onSurfaceVariant, unselectedTextColor = StudioColors.onSurfaceVariant)
-            )
+            val selected = tab == selectedTab
+            val interactions = remember(tab) { MutableInteractionSource() }
+            val pressed by interactions.collectIsPressedAsState()
+            val focused by interactions.collectIsFocusedAsState()
+            val hovered by interactions.collectIsHoveredAsState()
+            // Keep the whole tab clickable, but draw all feedback on the same rectangular icon plate.
+            Column(
+                Modifier.weight(1f).heightIn(min = 80.dp).selectable(
+                    selected = selected, interactionSource = interactions, indication = null,
+                    role = Role.Tab, onClick = { onSelect(tab) }
+                ).padding(vertical = 6.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically)
+            ) {
+                val plate = when {
+                    pressed -> Modifier.background(ActiveBrush)
+                    selected -> Modifier.background(SelectedBrush)
+                    hovered -> Modifier.background(StudioColors.surfaceVariant)
+                    else -> Modifier
+                }
+                Box(Modifier.size(58.dp, 32.dp).clip(ControlShape).then(plate)
+                    .then(if (focused) Modifier.border(2.dp, StudioColors.primary, ControlShape) else Modifier),
+                    contentAlignment = Alignment.Center) {
+                    Icon(painterResource(tabIconRes(tab)), contentDescription = null,
+                        tint = when {
+                            pressed -> StudioColors.onPrimary
+                            selected -> StudioColors.primary
+                            else -> StudioColors.onSurfaceVariant
+                        })
+                }
+                Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                    color = if (selected) StudioColors.primary else StudioColors.onSurfaceVariant)
+            }
         }
     }
 }

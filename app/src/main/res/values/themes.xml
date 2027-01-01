@@ -1,6 +1,6 @@
 <resources>
     <style name="Theme.NotchGlow" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/neon_graphite</item>
-        <item name="android:colorAccent">#5DD62C</item>
+        <item name="android:colorAccent">#A3C585</item>
     </style>
 </resources>

@@ -21,6 +21,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -33,30 +34,30 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-private val Ink = Color(0xFF0F0F0F)
-private val Graphite = Color(0xFF202020)
-private val Lime = Color(0xFF5DD62C)
-private val Leaf = Color(0xFF337418)
-private val Paper = Color(0xFFF8F8F8)
+private val Pine = Color(0xFF0B2416)
+private val Forest = Color(0xFF1F4D2E)
+private val Leaf = Color(0xFF4C8C4A)
+private val Sage = Color(0xFFA3C585)
+private val Paper = Color(0xFFE4F0D0)
 
 internal val StudioColors = darkColorScheme(
-    primary = Lime, onPrimary = Ink, surfaceTint = Lime, inversePrimary = Leaf,
-    primaryContainer = Leaf, onPrimaryContainer = Paper,
-    secondary = Lime, onSecondary = Ink,
-    secondaryContainer = Color(0xFF28431F), onSecondaryContainer = Paper,
-    tertiary = Color(0xFFFFA65C), onTertiary = Color(0xFF3A1900),
-    background = Ink, onBackground = Paper, surface = Graphite, onSurface = Paper,
-    surfaceVariant = Color(0xFF303030), onSurfaceVariant = Color(0xFFC2C6BF),
-    surfaceContainerLowest = Ink, surfaceContainerLow = Color(0xFF191919),
-    surfaceContainer = Graphite, surfaceContainerHigh = Color(0xFF292929),
-    surfaceContainerHighest = Color(0xFF353535), surfaceDim = Ink, surfaceBright = Color(0xFF383838),
-    inverseSurface = Paper, inverseOnSurface = Ink,
-    outline = Color(0xFF80867C), outlineVariant = Color(0xFF40443D)
+    primary = Sage, onPrimary = Pine, surfaceTint = Sage, inversePrimary = Forest,
+    primaryContainer = Forest, onPrimaryContainer = Paper,
+    secondary = Sage, onSecondary = Pine,
+    secondaryContainer = Pine, onSecondaryContainer = Paper,
+    tertiary = Color(0xFFFFC187), onTertiary = Color(0xFF3A1900),
+    background = Pine, onBackground = Paper, surface = Forest, onSurface = Paper,
+    surfaceVariant = lerp(Pine, Forest, .52f), onSurfaceVariant = lerp(Sage, Paper, .60f),
+    surfaceContainerLowest = Pine, surfaceContainerLow = lerp(Pine, Forest, .45f),
+    surfaceContainer = Forest, surfaceContainerHigh = lerp(Forest, Leaf, .10f),
+    surfaceContainerHighest = lerp(Forest, Leaf, .18f), surfaceDim = Pine, surfaceBright = Forest,
+    inverseSurface = Paper, inverseOnSurface = Pine,
+    outline = Sage, outlineVariant = lerp(Forest, Leaf, .68f)
 )
 internal val ControlShape = RoundedCornerShape(10.dp)
-internal val ActiveBrush = Brush.linearGradient(listOf(Color(0xFF78E34C), Lime))
-internal val SelectedBrush = Brush.linearGradient(listOf(Color(0xFF294820), Color(0xFF1C3018)))
-private val Frost = Brush.verticalGradient(listOf(Color(0xF1E1EEDA), Color(0xE8B7D5AB)))
+internal val ActiveBrush = Brush.linearGradient(listOf(lerp(Sage, Paper, .32f), Sage))
+internal val SelectedBrush = Brush.linearGradient(listOf(lerp(Pine, Forest, .72f), Pine))
+private val Frost = Brush.verticalGradient(listOf(Paper.copy(alpha = .97f), lerp(Sage, Paper, .42f).copy(alpha = .92f)))
 
 @Composable
 internal fun StudioTitle(title: String, modifier: Modifier = Modifier) {
@@ -111,7 +112,7 @@ internal fun StudioSlider(
         thumb = {
             val lens = RoundedCornerShape(8.dp)
             Box(Modifier.size(23.dp, 29.dp).clip(lens).background(Frost)
-                .border(1.dp, if (held) Lime else Paper.copy(alpha = .60f), lens),
+                .border(1.dp, if (held) Sage else Paper.copy(alpha = .60f), lens),
                 contentAlignment = Alignment.Center) {
                 Box(Modifier.size(2.dp, 10.dp)
                     .background(Leaf.copy(alpha = if (held) .95f else .54f), RoundedCornerShape(1.dp)))
@@ -122,7 +123,7 @@ internal fun StudioSlider(
                 val f = ((state.value - valueRange.start) / (valueRange.endInclusive - valueRange.start)).coerceIn(0f, 1f)
                 scale(if (rtl) -1f else 1f, 1f, center) {
                     val start = Offset(0f, center.y)
-                    drawLine(Color(0xFF565953), start, Offset(size.width, center.y), size.height, StrokeCap.Round)
+                    drawLine(Leaf, start, Offset(size.width, center.y), size.height, StrokeCap.Round)
                     drawLine(ActiveBrush, start, Offset(size.width * f, center.y), size.height, StrokeCap.Round)
                     if (steps in 1..12) for (i in 1..steps) {
                         val tick = i.toFloat() / (steps + 1)

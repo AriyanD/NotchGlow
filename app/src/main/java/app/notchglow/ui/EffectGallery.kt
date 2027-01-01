@@ -40,10 +40,10 @@ import app.notchglow.ring.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-// Static frames drawn by RingView at default colors. Do not run 19 frame clocks while scrolling.
+// Static frames drawn by RingView at default colors. Avoid running a frame clock per tile while scrolling.
 internal val effectFrames = mapOf(
     RingStyle.LED to R.drawable.fx_led, RingStyle.NEON to R.drawable.fx_neon,
-    RingStyle.TUNGSTEN to R.drawable.fx_tungsten, RingStyle.SOFT to R.drawable.fx_soft,
+    RingStyle.TUNGSTEN to R.drawable.fx_tungsten,
     RingStyle.FROSTED to R.drawable.fx_frosted, RingStyle.LIGHTNING to R.drawable.fx_lightning,
     RingStyle.WAVES to R.drawable.fx_waves, RingStyle.JELLYFISH to R.drawable.fx_jellyfish,
     RingStyle.AQUARIUM to R.drawable.fx_aquarium, RingStyle.LIQUID to R.drawable.fx_liquid,
