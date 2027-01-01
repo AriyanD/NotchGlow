@@ -12,7 +12,13 @@ import android.widget.Toast
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.offset
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.material3.NavigationBar
@@ -147,6 +153,7 @@ import app.notchglow.util.ServiceHealth
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
@@ -2750,13 +2757,15 @@ private fun AboutAppScreen(modifier: Modifier = Modifier) {
     }
     val updateScope = rememberCoroutineScope()
     var isCheckingForUpdates by remember { mutableStateOf(false) }
-    var updateMessage by remember { mutableStateOf("Tap Check for updates to look for the latest public release.") }
+    var updateMessage by remember { mutableStateOf("") }
     var latestRelease by remember { mutableStateOf<GithubReleaseInfo?>(null) }
     var updateAvailable by remember { mutableStateOf(false) }
     fun checkForUpdates() {
         if (isCheckingForUpdates) return
         isCheckingForUpdates = true
-        updateMessage = "Checking the official GitHub releases…"
+        updateMessage = ""
+        latestRelease = null
+        updateAvailable = false
         updateScope.launch {
             val result = runCatching { withContext(Dispatchers.IO) { fetchLatestGithubRelease() } }
             result.onSuccess { release ->
@@ -2768,11 +2777,14 @@ private fun AboutAppScreen(modifier: Modifier = Modifier) {
                     }
                     in 1..Int.MAX_VALUE -> {
                         updateAvailable = true
-                        updateMessage = "A newer version is available: ${release.tag}."
+                        val name = release.title.trim()
+                        val version = release.tag.removePrefix("v")
+                        val summary = if (name.contains(version, ignoreCase = true)) name else "$name (${release.tag})"
+                        updateMessage = "Update available: $summary"
                     }
                     else -> {
                         updateAvailable = false
-                        updateMessage = "You're up to date. Latest version: ${release.tag}."
+                        updateMessage = "You're up to date."
                     }
                 }
             }.onFailure { error ->
@@ -2852,31 +2864,28 @@ private fun AboutAppScreen(modifier: Modifier = Modifier) {
                     colors = CardDefaults.cardColors(containerColor = Color.Transparent)
                 ) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Developer", style = MaterialTheme.typography.titleLarge)
-                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.75f))
-                Text("Designed and developed by AriyanD", style = MaterialTheme.typography.bodyMedium)
-                TextButton(shape = ControlShape, onClick = { openUrl("https://github.com/AriyanD") }) { Text("GitHub profile · github.com/AriyanD") }
-                TextButton(shape = ControlShape, onClick = { openUrl("https://github.com/AriyanD/NotchGlow") }) { Text("NotchGlow repository") }
-            }
-        }
-        Card(
-                    modifier = Modifier.fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(CardGray),
-                    colors = CardDefaults.cardColors(containerColor = Color.Transparent)
-                ) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("App updates", style = MaterialTheme.typography.titleLarge)
-                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.75f))
-                Text("Installed version: $installedVersion", style = MaterialTheme.typography.bodyMedium)
-                Text(updateMessage, style = MaterialTheme.typography.bodySmall,
-                    color = if (updateAvailable) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                SectionHeading("Developer & updates")
+                HorizontalDivider(color = StudioColors.outlineVariant)
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Design & development", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                    TextButton(shape = ControlShape, onClick = { openUrl("https://github.com/AriyanD") },
+                        modifier = Modifier.semantics { contentDescription = "AriyanD on GitHub" }) {
+                        Text("AriyanD")
+                    }
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("Installed version", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                    Text(installedVersion, style = MaterialTheme.typography.titleSmall)
+                }
+                if (updateMessage.isNotBlank()) {
+                    Text(updateMessage, style = MaterialTheme.typography.bodySmall,
+                        color = if (updateAvailable) StudioColors.primary else StudioColors.onSurfaceVariant)
+                }
                 Button(onClick = { checkForUpdates() }, enabled = !isCheckingForUpdates,
                     modifier = Modifier.fillMaxWidth()) {
                     Text(if (isCheckingForUpdates) "Checking…" else "Check for updates")
                 }
                 latestRelease?.let { release ->
-                    Text("Latest release: ${release.title} (${release.tag})", style = MaterialTheme.typography.bodyMedium)
                     if (updateAvailable) {
                         if (release.notes.isNotBlank()) {
                             Text("Release notes", style = MaterialTheme.typography.titleSmall)
@@ -2890,8 +2899,18 @@ private fun AboutAppScreen(modifier: Modifier = Modifier) {
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
-                TextButton(shape = ControlShape, onClick = { openUrl("https://github.com/AriyanD/NotchGlow/releases") },
-                    modifier = Modifier.fillMaxWidth()) { Text("View all releases") }
+                Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val half = Modifier.weight(1f).fillMaxHeight()
+                    val inset = PaddingValues(horizontal = 6.dp, vertical = 8.dp)
+                    OutlinedButton(onClick = { openUrl("https://github.com/AriyanD/NotchGlow") },
+                        modifier = half, shape = ControlShape, contentPadding = inset) {
+                        Text("Repository", textAlign = TextAlign.Center)
+                    }
+                    OutlinedButton(onClick = { openUrl("https://github.com/AriyanD/NotchGlow/releases") },
+                        modifier = half, shape = ControlShape, contentPadding = inset) {
+                        Text("View all releases", textAlign = TextAlign.Center)
+                    }
+                }
             }
         }
         Spacer(Modifier.height(8.dp))
@@ -3704,8 +3723,39 @@ private fun SizeSlider(label: String, value: Float, range: ClosedFloatingPointRa
 
 @Composable
 private fun SwitchRow(label: String, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
-        .toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = onChange),
+    val interactions = remember { MutableInteractionSource() }
+    val focused by interactions.collectIsFocusedAsState()
+    val hovered by interactions.collectIsHoveredAsState()
+    val highlight = remember { Animatable(0f) }
+    LaunchedEffect(interactions, enabled) {
+        highlight.snapTo(0f)
+        if (enabled) interactions.interactions.filterIsInstance<PressInteraction>().collectLatest { event ->
+            when (event) {
+                is PressInteraction.Press -> highlight.snapTo(.15f)
+                is PressInteraction.Release -> {
+                    // Scrollable parents can dispatch the press and release together on a quick tap.
+                    highlight.snapTo(.15f)
+                    highlight.animateTo(0f, tween(220))
+                }
+                is PressInteraction.Cancel -> highlight.snapTo(0f)
+            }
+        }
+    }
+    Row(Modifier.fillMaxWidth()
+        // Borrow the card's inner gutter without moving the label or switch.
+        .layout { measurable, constraints ->
+            val gutter = 8.dp.roundToPx()
+            val row = measurable.measure(constraints.offset(horizontal = 2 * gutter))
+            layout(row.width - 2 * gutter, row.height) { row.place(-gutter, 0) }
+        }
+        .clip(ControlShape)
+        .drawBehind {
+            val baseline = if (focused) .12f else if (hovered) .08f else 0f
+            if (enabled) drawRect(StudioColors.primary.copy(alpha = maxOf(baseline, highlight.value)))
+        }
+        .toggleable(value = checked, interactionSource = interactions, indication = null,
+            enabled = enabled, role = Role.Switch, onValueChange = onChange)
+        .heightIn(min = 48.dp).padding(horizontal = 8.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Text(label, Modifier.weight(1f).padding(end = 12.dp), style = MaterialTheme.typography.bodyLarge)
         StudioSwitch(checked, enabled)

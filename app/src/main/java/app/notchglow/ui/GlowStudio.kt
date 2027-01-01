@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
+private val Charcoal = Color(0xFF0F0F0F)
 private val Pine = Color(0xFF0B2416)
 private val Forest = Color(0xFF1F4D2E)
 private val Leaf = Color(0xFF4C8C4A)
@@ -44,15 +45,15 @@ internal val StudioColors = darkColorScheme(
     primary = Sage, onPrimary = Pine, surfaceTint = Sage, inversePrimary = Forest,
     primaryContainer = Forest, onPrimaryContainer = Paper,
     secondary = Sage, onSecondary = Pine,
-    secondaryContainer = Pine, onSecondaryContainer = Paper,
+    secondaryContainer = Forest, onSecondaryContainer = Paper,
     tertiary = Color(0xFFFFC187), onTertiary = Color(0xFF3A1900),
-    background = Pine, onBackground = Paper, surface = Forest, onSurface = Paper,
-    surfaceVariant = lerp(Pine, Forest, .52f), onSurfaceVariant = lerp(Sage, Paper, .60f),
-    surfaceContainerLowest = Pine, surfaceContainerLow = lerp(Pine, Forest, .45f),
-    surfaceContainer = Forest, surfaceContainerHigh = lerp(Forest, Leaf, .10f),
-    surfaceContainerHighest = lerp(Forest, Leaf, .18f), surfaceDim = Pine, surfaceBright = Forest,
+    background = Charcoal, onBackground = Paper, surface = Pine, onSurface = Paper,
+    surfaceVariant = lerp(Charcoal, Pine, .52f), onSurfaceVariant = lerp(Sage, Paper, .60f),
+    surfaceContainerLowest = Charcoal, surfaceContainerLow = lerp(Charcoal, Pine, .45f),
+    surfaceContainer = Pine, surfaceContainerHigh = lerp(Pine, Forest, .25f),
+    surfaceContainerHighest = lerp(Pine, Forest, .50f), surfaceDim = Charcoal, surfaceBright = Forest,
     inverseSurface = Paper, inverseOnSurface = Pine,
-    outline = Sage, outlineVariant = lerp(Forest, Leaf, .68f)
+    outline = Sage, outlineVariant = lerp(Pine, Leaf, .72f)
 )
 internal val ControlShape = RoundedCornerShape(10.dp)
 internal val ActiveBrush = Brush.linearGradient(listOf(lerp(Sage, Paper, .32f), Sage))
