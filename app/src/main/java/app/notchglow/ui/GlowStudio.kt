@@ -21,7 +21,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -34,31 +34,37 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-private val Charcoal = Color(0xFF0F0F0F)
-private val Pine = Color(0xFF0B2416)
-private val Forest = Color(0xFF1F4D2E)
-private val Leaf = Color(0xFF4C8C4A)
-private val Sage = Color(0xFFA3C585)
-private val Paper = Color(0xFFE4F0D0)
+private val Charcoal = Color(0xFF050706)
+private val Pine = Color(0xFF0B110E)
+private val Forest = Color(0xFF1B3524)
+private val Leaf = Color(0xFF3A5A42)
+private val Sage = Color(0xFF7FAE7A)
+private val Paper = Color(0xFFCBD5C4)
+private val Raised = Color(0xFF121A15)
+private val Muted = Color(0xFF8E9C8B)
+private val Edge = Color(0xFF5F7565)
+private val Hairline = Color(0xFF1F2A23)
+private val Ink = Color(0xFF06140A)
 
 internal val StudioColors = darkColorScheme(
-    primary = Sage, onPrimary = Pine, surfaceTint = Sage, inversePrimary = Forest,
+    primary = Sage, onPrimary = Ink, surfaceTint = Sage, inversePrimary = Forest,
     primaryContainer = Forest, onPrimaryContainer = Paper,
-    secondary = Sage, onSecondary = Pine,
+    secondary = Sage, onSecondary = Ink,
     secondaryContainer = Forest, onSecondaryContainer = Paper,
-    tertiary = Color(0xFFFFC187), onTertiary = Color(0xFF3A1900),
+    tertiary = Color(0xFFD4A95C), onTertiary = Color(0xFF2A1C00),
+    error = Color(0xFFE08A7D), onError = Color(0xFF2A0B07),
     background = Charcoal, onBackground = Paper, surface = Pine, onSurface = Paper,
-    surfaceVariant = lerp(Charcoal, Pine, .52f), onSurfaceVariant = lerp(Sage, Paper, .60f),
-    surfaceContainerLowest = Charcoal, surfaceContainerLow = lerp(Charcoal, Pine, .45f),
-    surfaceContainer = Pine, surfaceContainerHigh = lerp(Pine, Forest, .25f),
-    surfaceContainerHighest = lerp(Pine, Forest, .50f), surfaceDim = Charcoal, surfaceBright = Forest,
+    surfaceVariant = Raised, onSurfaceVariant = Muted,
+    surfaceContainerLowest = Charcoal, surfaceContainerLow = Pine,
+    surfaceContainer = Pine, surfaceContainerHigh = Raised,
+    surfaceContainerHighest = Color(0xFF16211A), surfaceDim = Charcoal, surfaceBright = Forest,
     inverseSurface = Paper, inverseOnSurface = Pine,
-    outline = Sage, outlineVariant = lerp(Pine, Leaf, .72f)
+    outline = Edge, outlineVariant = Hairline
 )
 internal val ControlShape = RoundedCornerShape(10.dp)
-internal val ActiveBrush = Brush.linearGradient(listOf(lerp(Sage, Paper, .32f), Sage))
-internal val SelectedBrush = Brush.linearGradient(listOf(lerp(Pine, Forest, .72f), Pine))
-private val Frost = Brush.verticalGradient(listOf(Paper.copy(alpha = .97f), lerp(Sage, Paper, .42f).copy(alpha = .92f)))
+internal val ActiveBrush: Brush = SolidColor(Color(0xFF2C5138))
+internal val SelectedBrush: Brush = SolidColor(Forest)
+private val ThumbColor = Color(0xFF9DB59A)
 
 @Composable
 internal fun StudioTitle(title: String, modifier: Modifier = Modifier) {
@@ -74,10 +80,10 @@ internal fun PanelSelector(current: RingPanel, onChange: (RingPanel) -> Unit) {
         RingPanel.entries.forEach { panel ->
             val active = panel == current
             Box(Modifier.weight(1f).clip(ControlShape)
-                .then(if (active) Modifier.background(ActiveBrush) else Modifier)
+                .then(if (active) Modifier.background(SelectedBrush) else Modifier)
                 .selectable(active, role = Role.Tab) { onChange(panel) }
                 .heightIn(min = 48.dp).padding(3.dp), contentAlignment = Alignment.Center) {
-                Text(panel.title, color = if (active) StudioColors.onPrimary else StudioColors.onSurfaceVariant,
+                Text(panel.title, color = if (active) StudioColors.onPrimaryContainer else StudioColors.onSurfaceVariant,
                     style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
             }
         }
@@ -93,7 +99,7 @@ internal fun StudioSwitch(checked: Boolean, enabled: Boolean) {
         .then(if (checked) Modifier.background(ActiveBrush) else Modifier.background(StudioColors.surfaceVariant))
         .border(1.dp, if (checked) StudioColors.primary else StudioColors.outline, track).padding(4.dp)) {
         Box(Modifier.offset(x = 20.dp * fraction).size(18.dp)
-            .background(if (checked) StudioColors.onPrimary else StudioColors.onSurfaceVariant, RoundedCornerShape(5.dp)))
+            .background(if (checked) StudioColors.onPrimaryContainer else StudioColors.onSurfaceVariant, RoundedCornerShape(5.dp)))
     }
 }
 
@@ -112,11 +118,11 @@ internal fun StudioSlider(
         modifier = modifier.fillMaxWidth().alpha(if (enabled) 1f else .42f),
         thumb = {
             val lens = RoundedCornerShape(8.dp)
-            Box(Modifier.size(23.dp, 29.dp).clip(lens).background(Frost)
+            Box(Modifier.size(23.dp, 29.dp).clip(lens).background(ThumbColor)
                 .border(1.dp, if (held) Sage else Paper.copy(alpha = .60f), lens),
                 contentAlignment = Alignment.Center) {
                 Box(Modifier.size(2.dp, 10.dp)
-                    .background(Leaf.copy(alpha = if (held) .95f else .54f), RoundedCornerShape(1.dp)))
+                    .background(Ink.copy(alpha = if (held) .95f else .6f), RoundedCornerShape(1.dp)))
             }
         },
         track = { state ->
@@ -125,7 +131,7 @@ internal fun StudioSlider(
                 scale(if (rtl) -1f else 1f, 1f, center) {
                     val start = Offset(0f, center.y)
                     drawLine(Leaf, start, Offset(size.width, center.y), size.height, StrokeCap.Round)
-                    drawLine(ActiveBrush, start, Offset(size.width * f, center.y), size.height, StrokeCap.Round)
+                    drawLine(Sage, start, Offset(size.width * f, center.y), size.height, StrokeCap.Round)
                     if (steps in 1..12) for (i in 1..steps) {
                         val tick = i.toFloat() / (steps + 1)
                         drawCircle(if (tick <= f) StudioColors.onPrimary else StudioColors.onSurfaceVariant,

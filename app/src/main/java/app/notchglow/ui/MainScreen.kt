@@ -845,7 +845,7 @@ fun MainScreen(settings: RingSettings) {
                         }
                         if (permissionsExpanded) {
                             Text("Tap a permission name to learn what it does.",
-                                style = MaterialTheme.typography.bodySmall, color = Color(0xFFFFDF65))
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
                             if (showServiceHelp) {
                                 AlertDialog(
                                     onDismissRequest = { showServiceHelp = false },
@@ -2822,7 +2822,7 @@ private fun AboutAppScreen(modifier: Modifier = Modifier) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Icon(painterResource(R.drawable.ic_heart), contentDescription = null,
-                        tint = Color.White, modifier = Modifier.size(24.dp))
+                        tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(24.dp))
                     Text("Support NotchGlow", style = MaterialTheme.typography.titleLarge)
                 }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.75f))
@@ -2926,7 +2926,7 @@ private fun AccessibilityLostBanner(
     Card(
         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
             .border(1.5.dp, StudioColors.tertiary, RoundedCornerShape(16.dp)),
-        colors = CardDefaults.cardColors(containerColor = Color(0xFF30231C))
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF1C1710))
     ) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Accessibility was turned off", style = MaterialTheme.typography.titleMedium)
@@ -3045,9 +3045,7 @@ private fun DisplayModeOption(
             }
             Spacer(Modifier.width(8.dp))
             OptionChip(if (active) "Enabled" else "Enable", selected = active,
-                modifier = Modifier.width(92.dp),
-                labelColor = if (active) MaterialTheme.colorScheme.onPrimary else Color.Unspecified,
-                selectedContainerColor = MaterialTheme.colorScheme.primary) {
+                modifier = Modifier.width(92.dp)) {
                 if (!active) onEnable()
             }
         }
@@ -3125,6 +3123,10 @@ private fun Button(
         modifier = modifier,
         enabled = enabled,
         shape = ControlShape,
+        colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+            containerColor = StudioColors.primaryContainer,
+            contentColor = StudioColors.onPrimaryContainer
+        ),
         content = content
     )
 }
@@ -3190,7 +3192,7 @@ private fun NotchBottomBar(selectedTab: MainTab, onSelect: (MainTab) -> Unit) {
                     contentAlignment = Alignment.Center) {
                     Icon(painterResource(tabIconRes(tab)), contentDescription = null,
                         tint = when {
-                            pressed -> StudioColors.onPrimary
+                            pressed -> StudioColors.onPrimaryContainer
                             selected -> StudioColors.primary
                             else -> StudioColors.onSurfaceVariant
                         })
@@ -3794,7 +3796,7 @@ private fun ColorPalette(
                         Box(Modifier.size(dotSize).clip(RoundedCornerShape(7.dp))
                             .semantics { contentDescription = "Color $hex" }
                             .selectable(color == selected, enabled = enabled, role = Role.RadioButton) { onPick(color) }
-                            .border(2.dp, if (color == selected) Color.White else Color.Transparent, RoundedCornerShape(7.dp))
+                            .border(2.dp, if (color == selected) MaterialTheme.colorScheme.onSurface else Color.Transparent, RoundedCornerShape(7.dp))
                             .padding(if (color == selected) 4.dp else 1.dp)
                             .background(Color(color), RoundedCornerShape(7.dp)))
                     }
